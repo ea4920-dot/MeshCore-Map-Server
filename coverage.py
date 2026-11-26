@@ -1,0 +1,80 @@
+"""MeshCore flood-path last-hop candidates. Never identifies an authenticated RF transmitter."""
+import re
+
+def decode_route(payload_hex):
+    if not isinstance(payload_hex, str):
+        return None
+    try:
+        raw = bytes.fromhex(payload_hex)
+    except ValueError:
+        return None
+    if len(raw) < 2 or len(raw) > 512:
+        return None
+    header = raw[0]
+    if header >> 6:
+        return None
+    route_type = header & 3
+    offset = 5 if route_type in (0, 3) else 1
+    if offset >= len(raw):
+        return None
+    encoded = raw[offset]
+    width = (encoded >> 6) + 1
+    count = encoded & 63
+    offset += 1
+    if width > 3 or count * width > 64 or offset + count * width > len(raw):
+        return None
+    hops = [raw[offset + i * width:offset + (i + 1) * width].hex() for i in range(count)]
+    return {'route_type': route_type, 'width': width, 'hops': hops}
+
+def classify(payload_hex, prefix_index):
+    route = decode_route(payload_hex)
+    if not route or route['route_type'] not in (0, 1) or not route['hops']:
+        return {'evidence': 'unknown', 'repeater_key': None, 'width': None}
+    width = route['width']
+    matches = prefix_index.get((width, route['hops'][-1]), [])
+    if len(matches) == 1:
+        return {'evidence': 'likely', 'repeater_key': matches[0], 'width': width}
+    return {'evidence': 'ambiguous' if len(matches) > 1 else 'unknown', 'repeater_key': None, 'width': width}
+
+def build_index(repeaters):
+    index = {}
+    for repeater in repeaters:
+        key = repeater['public_key']
+        for width in (1, 2, 3):
+            index.setdefault((width, key[:width * 2]), []).append(key)
+    return index
+
+def normalize_directory(document):
+    entries = document.get('discovered_contacts') if isinstance(document, dict) else document
+    if not isinstance(entries, list):
+        raise ValueError('Expected discovered_contacts array or repeater array')
+    if len(entries) > 100000:
+        raise ValueError('Directory too large')
+    result = {}
+    for item in entries:
+        if not isinstance(item, dict):
+            continue
+        try:
+            if int(item.get('type', -1)) != 2:
+                continue
+        except (ValueError, TypeError):
+            continue
+        key = str(item.get('public_key', '')).lower()
+        if not re.fullmatch(r'[a-f0-9]{64}', key):
+            continue
+        def coordinate(*names):
+            for name in names:
+                value = item.get(name)
+                if value is not None and value != '':
+                    try:
+                        number = float(value)
+                        if number == number and abs(number) != float('inf'):
+                            return number
+                    except (ValueError, TypeError):
+                        pass
+            return None
+        lat, lon = coordinate('latitude', 'adv_lat', 'lat'), coordinate('longitude', 'adv_lon', 'lon')
+        if lat is not None and not -90 <= lat <= 90: lat = None
+        if lon is not None and not -180 <= lon <= 180: lon = None
+        result[key] = {'public_key': key, 'name': str(item.get('name') or item.get('adv_name') or 'Unnamed repeater')[:100], 'lat': lat, 'lon': lon}
+    return list(result.values())

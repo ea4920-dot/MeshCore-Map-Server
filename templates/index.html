@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MeshCore Coverage Map v0.3.0</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+*{box-sizing:border-box}html,body{height:100%;margin:0;background:#101820;color:#e9f1f6;font:14px system-ui,-apple-system,sans-serif}body{display:flex;flex-direction:column}header{display:flex;gap:8px;align-items:center;padding:10px;flex-wrap:wrap;background:#172631}strong{margin-right:8px}select,input,button{padding:9px;background:#263d4d;color:white;border:1px solid #587080;border-radius:7px;font:inherit}input{font-size:16px;min-width:100px;flex:1}button{cursor:pointer}button.active{background:#197c55;border-color:#43b78a}button:disabled{opacity:.45;cursor:default}.toolbar{display:flex;align-items:center;gap:7px;flex-wrap:wrap;padding:7px 10px;background:#1c2b36}.toolbar label{display:flex;align-items:center;gap:4px}#map{flex:1;min-height:230px}.leaflet-container{background:#253b4a}#status{font-size:12px;color:#c4d6e1}#notice{padding:5px 10px;color:#f1c078;font-size:12px}.legend{background:#142631;color:#fff;padding:8px;border-radius:6px;font-size:12px;line-height:1.7;max-width:260px}.legend-row{display:flex;align-items:center;gap:6px}.swatch{display:inline-block;width:12px;height:12px;border-radius:50%;flex:none}.muted{color:#9aafbd}#repeaterChooser{position:relative;flex:1 1 300px;max-width:510px}#search{width:100%}#choices{position:absolute;z-index:1200;top:100%;left:0;right:0;max-height:230px;overflow-y:auto;background:#1a303d;border:1px solid #587080;border-radius:7px;box-shadow:0 6px 20px #0008}#choices[hidden]{display:none}.choice{display:flex;align-items:center;gap:9px;width:100%;text-align:left;border:0;border-radius:0;background:transparent;padding:10px}.choice:hover,.choice:focus-visible{background:#304e5e}.choice .swatch{width:13px;height:13px}.choice small{margin-left:auto;color:#bbccd5}#selected{display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-height:25px} .chip{display:flex;align-items:center;gap:6px;background:#304451;border:1px solid #4a6677;border-radius:20px;padding:4px 7px;font-size:12px}.chip button{padding:0 3px;border:0;background:none;font-size:16px;line-height:1}#overlapCount{font-size:12px;color:#f0d787}#limitNote{font-size:12px;color:#f0d787}@media(max-width:620px){header{padding:7px}.toolbar{padding:6px}select,button{padding:7px}#repeaterChooser{max-width:100%;flex-basis:100%}}
+</style></head><body>
+<header><strong>MeshCore Coverage Map <span class="muted">v0.3.0</span></strong><select id="session" aria-label="Session"><option value="">All sessions</option></select><span id="status">Loading...</span></header>
+<div class="toolbar"><label for="search">Heard repeaters:</label><div id="repeaterChooser"><input id="search" type="search" placeholder="Search and select up to 8..." autocomplete="off" aria-label="Search heard repeaters" aria-expanded="false"><div id="choices" hidden></div></div><span id="selectionCount">0 / 8 selected</span><button id="clear" type="button">Clear</button><span id="limitNote" role="status"></span></div>
+<div class="toolbar" id="selected" aria-label="Selected repeaters"><span class="muted">All receptions (no repeater filter)</span></div>
+<div class="toolbar"><span>Layer:</span><button data-layer="heatmap" class="active">Heatmap</button><button data-layer="dots">Dots</button><button data-layer="both">Both</button><label><input type="checkbox" id="overlap" checked> Highlight overlap</label><span id="summary" class="muted"></span><span id="overlapCount"></span></div>
+<div id="notice">Likely last-hop identifications are estimates, not confirmed RF transmitters. Heatmap only covers sampled locations.</div>
+<div id="map"></div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const map=L.map('map',{preferCanvas:true}).setView([54.5,-2.5],6);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap contributors'}).addTo(map);
+const heatLayer=L.layerGroup().addTo(map),dotLayer=L.layerGroup().addTo(map),overlapLayer=L.layerGroup().addTo(map),repeaterLayer=L.layerGroup().addTo(map);
+const canvas=L.canvas({padding:.3});
+let allPoints=[],heard=[],layerMode='heatmap',requestVersion=0,firstLoad=true;
+const selected=new Set(),MAX_SELECTED=8;
+const palette=['#2e9afe','#ff9f43','#2ecc71','#d478ff','#ff617f','#00c9c2','#f4d35e','#a6b5ff'];
+const color=r=>r>=-90?'#2acb79':r>=-110?'#e4c83d':r>=-120?'#ef8d36':'#e4515c';
+function repeaterColor(key){const index=heard.findIndex(r=>r.public_key===key);return palette[(index<0?0:index)%palette.length]}
+function opacity(rssi){return Math.max(.18,Math.min(.9,.18+(Math.max(-130,Math.min(-75,rssi))+130)/55*.72))}
+function escapeHTML(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function cellSize(){const z=map.getZoom();return z>=15?.00045:z>=12?.001:z>=9?.004:.016}
+function render(){
+ heatLayer.clearLayers();dotLayer.clearLayers();overlapLayer.clearLayers();repeaterLayer.clearLayers();
+ const points=allPoints.filter(p=>Number.isFinite(p.rssi)&&(!selected.size||selected.has(p.repeater_key)));
+ const cellDeg=cellSize(),cells=new Map();
+ for(const p of points){
+  const key=Math.floor(p.lat/cellDeg)+','+Math.floor(p.lon/cellDeg);
+  let c=cells.get(key);if(!c){c={lat:0,lon:0,sum:0,count:0,perRepeater:new Map()};cells.set(key,c)}
+  c.lat+=p.lat;c.lon+=p.lon;c.sum+=p.rssi;c.count++;
+  if(p.repeater_key){let x=c.perRepeater.get(p.repeater_key);if(!x){x={sum:0,count:0};c.perRepeater.set(p.repeater_key,x)}x.sum+=p.rssi;x.count++}
+ }
+ if(layerMode!=='dots'){
+  for(const c of cells.values()){
+   const lat=c.lat/c.count,lon=c.lon/c.count,avg=c.sum/c.count;
+   if(!selected.size){
+    L.circleMarker([lat,lon],{radius:Math.min(15,5+Math.log2(c.count+1)*2),color:color(avg),weight:0,fillColor:color(avg),fillOpacity:.52,renderer:canvas})
+     .bindPopup('Sampled cell: '+c.count+' receptions<br>Mean RSSI: '+avg.toFixed(1)+' dBm').addTo(heatLayer);
+   }else{
+    const entries=[...c.perRepeater.entries()];
+    // Offset coloured markers around the measured centroid so overlapping repeaters remain distinguishable.
+    entries.forEach(([key,x],i)=>{
+     const ringRadius=entries.length>1?Math.max(4,18-i*2):Math.min(18,6+Math.log2(x.count+1)*2);
+     const marker=L.circleMarker([lat,lon],{radius:ringRadius,color:repeaterColor(key),weight:1,fillColor:repeaterColor(key),fillOpacity:opacity(x.sum/x.count),renderer:canvas});
+     marker.bindPopup(escapeHTML(heard.find(r=>r.public_key===key)?.name||key.slice(0,8))+'<br>Sampled cell: '+x.count+' receptions<br>Mean RSSI: '+(x.sum/x.count).toFixed(1)+' dBm');
+     marker.addTo(heatLayer);
+    });
+   }
+  }
+ }
+ if(layerMode!=='heatmap'){
+  for(const p of points){
+   const tint=selected.size?repeaterColor(p.repeater_key):color(p.rssi);
+   L.circleMarker([p.lat,p.lon],{radius:3,color:tint,fillColor:tint,fillOpacity:selected.size?opacity(p.rssi):.8,weight:1,renderer:canvas})
+    .bindPopup('RSSI: '+p.rssi+' dBm<br>SNR: '+(p.snr??'--')+' dB<br>Evidence: '+escapeHTML(p.evidence)+'<br>Hash width: '+(p.hash_width??'--')+' bytes<br>Time: '+escapeHTML(p.ts||'--')).addTo(dotLayer);
+  }
+ }
+ let overlaps=0;
+ if(selected.size>1){
+  for(const c of cells.values()){
+   if(c.perRepeater.size<2)continue;
+   overlaps++;
+   if($('overlap').checked){
+    const lat=c.lat/c.count,lon=c.lon/c.count;
+    const names=[...c.perRepeater.keys()].map(key=>heard.find(r=>r.public_key===key)?.name||key.slice(0,8));
+    L.circleMarker([lat,lon],{radius:21,color:'#fff',weight:2,fill:false,dashArray:'5 4',renderer:canvas})
+     .bindPopup('Observed overlap: '+c.perRepeater.size+' repeaters in this sampled cell.<br>'+names.map(escapeHTML).join('<br>')+'<br>Not a predicted coverage area.').addTo(overlapLayer);
+   }
+  }
+ }
+ for(const r of heard){
+  if(selected.size&&!selected.has(r.public_key))continue;
+  if(r.lat==null||r.lon==null||(r.lat===0&&r.lon===0))continue;
+  const tint=selected.size?repeaterColor(r.public_key):'#72c5ff';
+  L.circleMarker([r.lat,r.lon],{radius:5,color:tint,fillColor:tint,fillOpacity:.5,weight:2})
+   .bindPopup(escapeHTML(r.name)+'<br>Likely last-hop receptions: '+r.likely_count+'<br>Published directory location (not measured)').addTo(repeaterLayer);
+ }
+ const avg=points.length?(points.reduce((s,p)=>s+p.rssi,0)/points.length).toFixed(1):'--';
+ $('summary').textContent=points.length+' RX · '+cells.size+' sampled cells · mean '+avg+' dBm';
+ $('overlapCount').textContent=selected.size>1?overlaps+' observed overlap cells':'';
+}
+function renderSelected(){
+ const container=$('selected');container.replaceChildren();
+ if(!selected.size){const t=document.createElement('span');t.className='muted';t.textContent='All receptions (no repeater filter)';container.appendChild(t)}
+ for(const key of selected){
+  const r=heard.find(x=>x.public_key===key);if(!r)continue;
+  const chip=document.createElement('span');chip.className='chip';
+  const dot=document.createElement('span');dot.className='swatch';dot.style.background=repeaterColor(key);
+  const label=document.createElement('span');label.textContent=r.name;
+  const remove=document.createElement('button');remove.type='button';remove.textContent='×';remove.setAttribute('aria-label','Remove '+r.name);remove.onclick=()=>toggle(key);
+  chip.append(dot,label,remove);container.appendChild(chip);
+ }
+ $('selectionCount').textContent=selected.size+' / 8 selected';
+}
+function renderChoices(){
+ const query=$('search').value.trim().toLocaleLowerCase();const box=$('choices');box.replaceChildren();
+ const matches=heard.filter(r=>r.name.toLocaleLowerCase().includes(query)||r.public_key.startsWith(query)).slice(0,100);
+ for(const r of matches){
+  const b=document.createElement('button');b.type='button';b.className='choice';
+  const dot=document.createElement('span');dot.className='swatch';dot.style.background=repeaterColor(r.public_key);
+  const name=document.createElement('span');name.textContent=(selected.has(r.public_key)?'✓ ':'')+r.name;
+  const count=document.createElement('small');count.textContent=r.likely_count+' RX';
+  b.append(dot,name,count);b.onclick=()=>{toggle(r.public_key);$('search').value='';renderChoices()};box.appendChild(b);
+ }
+ if(!matches.length){const x=document.createElement('div');x.className='muted';x.style.padding='10px';x.textContent='No matching heard repeaters';box.appendChild(x)}
+ box.hidden=false;$('search').setAttribute('aria-expanded','true');
+}
+function toggle(key){
+ if(selected.has(key)){selected.delete(key);$('limitNote').textContent=''}
+ else if(selected.size>=MAX_SELECTED){$('limitNote').textContent='Maximum 8 repeaters selected';return}
+ else{selected.add(key);$('limitNote').textContent=''}
+ renderSelected();renderChoices();render();
+}
+async function load(){
+ const version=++requestVersion;$('status').textContent='Loading...';
+ try{
+  const sid=$('session').value,q=new URLSearchParams();if(sid)q.set('session',sid);
+  const res=await fetch('/api/coverage?'+q.toString(),{cache:'no-store'});
+  if(!res.ok)throw Error('Coverage API returned HTTP '+res.status);
+  const data=await res.json();if(version!==requestVersion)return;
+  allPoints=data.points;heard=data.heard_repeaters;
+  for(const key of [...selected])if(!heard.some(r=>r.public_key===key))selected.delete(key);
+  renderSelected();if(!$('choices').hidden)renderChoices();
+  $('status').textContent=data.shown+' receptions · '+heard.length+' heard repeaters'+(data.capped?' · latest sample limit':'');
+  $('notice').textContent=data.directory_count?'Likely last-hop = estimated. Coloured samples and overlap outlines represent measured locations only; overlapping cells do not imply continuous coverage.':'No server repeater directory imported yet. General reception heatmap remains available; ask the server administrator to import the type-2 directory.';
+  render();
+  if(firstLoad&&allPoints.length){map.fitBounds(L.latLngBounds(allPoints.map(p=>[p.lat,p.lon])).pad(.08));firstLoad=false}
+ }catch(err){if(version===requestVersion)$('status').textContent=err.message}
+}
+$('session').onchange=()=>{firstLoad=true;load()};
+$('search').oninput=renderChoices;$('search').onfocus=renderChoices;
+document.addEventListener('click',e=>{if(!$('repeaterChooser').contains(e.target)){$('choices').hidden=true;$('search').setAttribute('aria-expanded','false')}});
+$('clear').onclick=()=>{selected.clear();$('search').value='';$('choices').hidden=true;$('limitNote').textContent='';renderSelected();render()};
+$('overlap').onchange=render;
+document.querySelectorAll('[data-layer]').forEach(b=>b.onclick=()=>{layerMode=b.dataset.layer;document.querySelectorAll('[data-layer]').forEach(x=>x.classList.toggle('active',x===b));render()});
+map.on('zoomend',render);
+(async()=>{try{const r=await fetch('/api/sessions');if(!r.ok)throw Error('Sessions unavailable');const sessions=await r.json();for(const s of sessions)$('session').add(new Option(s.id+' ('+s.packets+' RX)',s.id));await load()}catch(e){$('status').textContent=e.message}})();
+</script></body></html>
