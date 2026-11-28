@@ -1,0 +1,947 @@
+"""Explainable, passive candidate-site planning from reception and survey data."""
+
+import math
+import time
+from datetime import datetime
+
+from location_lab import (
+    EARTH_RADIUS_M,
+    _finite_number,
+    _local_xy,
+    _open_dem,
+    _sample_elevation,
+    distance_km,
+)
+from coverage import build_index, classify
+
+MAX_PLANNING_ROWS = 10_000
+MAX_GRID_SIZE = 21
+MIN_GRID_SIZE = 5
+MAX_PLANNING_AREA_KM2 = 2_500
+MAX_PLANNING_SIDE_KM = 80
+MAX_CANDIDATE_COUNT = 5
+MIN_CANDIDATE_COUNT = 3
+MAX_MAP_POINTS = 500
+MAX_TRACK_POINTS = 800
+MAX_TERRAIN_CANDIDATES = 40
+MAX_TERRAIN_TARGETS = 36
+MAX_SCORING_TARGETS = 500
+MAX_BACKHAUL_REPEATERS = 100
+MAX_CONNECTION_ASSESSMENTS = 40
+CONNECTION_TIME_LIMIT_SECONDS = 5.0
+PLANNING_TIME_LIMIT_SECONDS = 12.0
+SURVEY_CELL_SIZE_M = 500
+WEAK_RSSI_DBM = -110
+WEAK_SNR_DB = -5
+UNCERTAIN_RECEPTION_RADIUS_M = 250
+EARTH_EFFECTIVE_RADIUS_M = EARTH_RADIUS_M
+SCORING_WEIGHTS = {
+    "surveyed_weak_or_uncertain_area_access": 0.35,
+    "geographic_backhaul_potential": 0.20,
+    "terrain_visibility": 0.20,
+    "observed_strong_reception_overlap_proxy": 0.10,
+    "survey_evidence_quality": 0.10,
+    "relative_candidate_elevation": 0.05,
+}
+
+
+class PlanningLimitError(ValueError):
+    """Raised when area or grid limits would allow excessive planning work."""
+
+
+def validate_plan_request(document):
+    if not isinstance(document, dict):
+        raise ValueError("Expected JSON object")
+    allowed = {
+        "area",
+        "candidate_height_m",
+        "existing_height_m",
+        "max_radius_km",
+        "recommendation_count",
+        "grid_size",
+        "score_weights",
+    }
+    if set(document) - allowed:
+        raise ValueError("Request contains unsupported planning options")
+    area = document.get("area")
+    if not isinstance(area, dict) or set(area) != {"south", "west", "north", "east"}:
+        raise ValueError("area must contain south, west, north, and east coordinates")
+    values = {name: _finite_number(area.get(name)) for name in ("south", "west", "north", "east")}
+    if any(isinstance(area.get(name), bool) or value is None for name, value in values.items()):
+        raise ValueError("Planning area coordinates must be finite numbers")
+    south, west, north, east = values["south"], values["west"], values["north"], values["east"]
+    if not (-90 <= south < north <= 90 and -180 <= west < east <= 180):
+        raise ValueError("Planning area coordinates are invalid; antimeridian-crossing bounds are not supported")
+    center_lat, center_lon = (south + north) / 2, (west + east) / 2
+    corners = [
+        _local_xy(lat, lon, center_lat, center_lon)
+        for lat, lon in ((south, west), (south, east), (north, west), (north, east))
+    ]
+    width_km = (max(x for x, _ in corners) - min(x for x, _ in corners)) / 1000
+    height_km = (max(y for _, y in corners) - min(y for _, y in corners)) / 1000
+    area_km2 = width_km * height_km
+    if width_km > MAX_PLANNING_SIDE_KM or height_km > MAX_PLANNING_SIDE_KM or area_km2 > MAX_PLANNING_AREA_KM2:
+        raise PlanningLimitError(
+            f"Planning area exceeds limits ({MAX_PLANNING_SIDE_KM} km per side and "
+            f"{MAX_PLANNING_AREA_KM2} km² maximum)"
+        )
+
+    def bounded_number(name, default, minimum, maximum):
+        if isinstance(document.get(name, default), bool):
+            raise ValueError(f"{name} must be a number between {minimum} and {maximum}")
+        value = _finite_number(document.get(name, default))
+        if value is None or not minimum <= value <= maximum:
+            raise ValueError(f"{name} must be between {minimum} and {maximum}")
+        return value
+
+    candidate_height = bounded_number("candidate_height_m", 10, 0, 1000)
+    existing_height = bounded_number("existing_height_m", 10, 0, 1000)
+    radius = bounded_number("max_radius_km", 15, 0.5, 50)
+    recommendation_count = document.get("recommendation_count", 5)
+    if (
+        isinstance(recommendation_count, bool)
+        or not isinstance(recommendation_count, int)
+        or not MIN_CANDIDATE_COUNT <= recommendation_count <= MAX_CANDIDATE_COUNT
+    ):
+        raise ValueError(
+            f"recommendation_count must be an integer between {MIN_CANDIDATE_COUNT} and {MAX_CANDIDATE_COUNT}"
+        )
+    grid_size = document.get("grid_size", 15)
+    if (
+        isinstance(grid_size, bool)
+        or not isinstance(grid_size, int)
+        or not MIN_GRID_SIZE <= grid_size <= MAX_GRID_SIZE
+        or grid_size % 2 == 0
+    ):
+        raise ValueError(f"grid_size must be an odd integer between {MIN_GRID_SIZE} and {MAX_GRID_SIZE}")
+    score_weights = dict(SCORING_WEIGHTS)
+    supplied_weights = document.get("score_weights")
+    if supplied_weights is not None:
+        if not isinstance(supplied_weights, dict) or set(supplied_weights) - set(SCORING_WEIGHTS):
+            raise ValueError("score_weights must be an object containing supported score factors")
+        for name, raw_value in supplied_weights.items():
+            if isinstance(raw_value, bool):
+                raise ValueError(f"score_weights.{name} must be between 0 and 1")
+            value = _finite_number(raw_value)
+            if value is None or not 0 <= value <= 1:
+                raise ValueError(f"score_weights.{name} must be between 0 and 1")
+            score_weights[name] = value
+        weight_total = sum(score_weights.values())
+        if weight_total <= 0:
+            raise ValueError("At least one score weight must be greater than zero")
+        score_weights = {name: value / weight_total for name, value in score_weights.items()}
+    return {
+        "area": {"south": south, "west": west, "north": north, "east": east},
+        "candidate_height_m": candidate_height,
+        "existing_height_m": existing_height,
+        "max_radius_km": radius,
+        "recommendation_count": recommendation_count,
+        "grid_size": grid_size,
+        "area_width_km": width_km,
+        "area_height_km": height_km,
+        "area_km2": area_km2,
+        "score_weights": score_weights,
+    }
+
+
+def _inside_area(lat, lon, area):
+    return area["south"] <= lat <= area["north"] and area["west"] <= lon <= area["east"]
+
+
+def _row_position(row):
+    lat, lon = _finite_number(row.get("lat")), _finite_number(row.get("lon"))
+    if lat is None or lon is None or not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        return None
+    return lat, lon
+
+
+def _parse_time(value):
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
+    except (ValueError, OverflowError, OSError):
+        return None
+
+
+def _point_in_cell(lat, lon, origin_lat, origin_lon):
+    x, y = _local_xy(lat, lon, origin_lat, origin_lon)
+    return math.floor(x / SURVEY_CELL_SIZE_M), math.floor(y / SURVEY_CELL_SIZE_M)
+
+
+def _sample_evenly(values, maximum):
+    if len(values) <= maximum:
+        return values
+    if maximum <= 1:
+        return values[:maximum]
+    return [values[round(index * (len(values) - 1) / (maximum - 1))] for index in range(maximum)]
+
+
+def _survey_summary(track_by_session):
+    total_distance_km = 0.0
+    durations = []
+    for session, points in track_by_session.items():
+        points.sort(key=lambda point: point["order"])
+        total_distance_km += sum(
+            distance_km(first["lat"], first["lon"], second["lat"], second["lon"])
+            for first, second in zip(points, points[1:])
+        )
+        times = [point["time"] for point in points if point["time"] is not None]
+        if len(times) >= 2:
+            durations.append(max(times) - min(times))
+    return {
+        "track_sessions": len(track_by_session),
+        "route_distance_km": total_distance_km,
+        "survey_duration_seconds": sum(durations) if durations else None,
+        "duration_sessions": len(durations),
+        "track_sample_count": sum(len(points) for points in track_by_session.values()),
+    }
+
+
+def collect_planning_evidence(rows, directory, area):
+    """Build bounded map/evidence layers without treating route hashes as identity."""
+    origin_lat = (area["south"] + area["north"]) / 2
+    origin_lon = (area["west"] + area["east"]) / 2
+    index = build_index(directory)
+    seen = set()
+    receptions = []
+    tracks = []
+    track_by_session = {}
+    diagnostics = {
+        "invalid_gps": 0,
+        "invalid_rssi": 0,
+        "ambiguous_route_hash": 0,
+        "unique_last_hop_matches": 0,
+        "unmatched_route": 0,
+        "duplicates": 0,
+    }
+    for order, row in enumerate(rows):
+        row = dict(row)
+        position = _row_position(row)
+        if position is None:
+            diagnostics["invalid_gps"] += 1
+            continue
+        lat, lon = position
+        if not _inside_area(lat, lon, area):
+            continue
+        session_id = row.get("session_id")
+        if row.get("kind") == "track":
+            point = {
+                "lat": lat,
+                "lon": lon,
+                "session": session_id,
+                "ts": row.get("ts"),
+                "order": order,
+                "time": _parse_time(row.get("ts")),
+            }
+            tracks.append(point)
+            track_by_session.setdefault(session_id, []).append(point)
+            continue
+        if row.get("kind") != "packet":
+            continue
+        rssi = _finite_number(row.get("rssi"))
+        if rssi is None or not -200 <= rssi <= 20:
+            diagnostics["invalid_rssi"] += 1
+            continue
+        snr = _finite_number(row.get("snr"))
+        signature = (
+            session_id, row.get("ts"), round(lat, 6), round(lon, 6),
+            round(rssi, 2), (row.get("payload_hex") or "").lower(), row.get("node_id"),
+        )
+        if signature in seen:
+            diagnostics["duplicates"] += 1
+            continue
+        seen.add(signature)
+        identity = classify(row.get("payload_hex"), index)
+        if identity["evidence"] == "ambiguous":
+            diagnostics["ambiguous_route_hash"] += 1
+        elif identity["repeater_key"]:
+            diagnostics["unique_last_hop_matches"] += 1
+        else:
+            diagnostics["unmatched_route"] += 1
+        receptions.append({
+            "lat": lat,
+            "lon": lon,
+            "rssi": rssi,
+            "snr": snr,
+            "session": session_id,
+            "ts": row.get("ts"),
+            "route_evidence": identity["evidence"],
+            "weak": rssi <= WEAK_RSSI_DBM or (snr is not None and snr <= WEAK_SNR_DB),
+        })
+
+    cells = {}
+    for point in tracks:
+        key = _point_in_cell(point["lat"], point["lon"], origin_lat, origin_lon)
+        cell = cells.setdefault(key, {"track_count": 0, "sessions": set(), "packets": [], "track_points": []})
+        cell["track_count"] += 1
+        cell["sessions"].add(point["session"])
+        cell["track_points"].append(point)
+    for point in receptions:
+        key = _point_in_cell(point["lat"], point["lon"], origin_lat, origin_lon)
+        cell = cells.setdefault(key, {"track_count": 0, "sessions": set(), "packets": [], "track_points": []})
+        cell["packets"].append(point)
+
+    targets = []
+    weak_cells = 0
+    uncertain_cells = 0
+    for key, cell in cells.items():
+        packets = cell["packets"]
+        if packets:
+            mean_rssi = sum(point["rssi"] for point in packets) / len(packets)
+            valid_snr = [point["snr"] for point in packets if point["snr"] is not None]
+            mean_snr = sum(valid_snr) / len(valid_snr) if valid_snr else None
+            weak = mean_rssi <= WEAK_RSSI_DBM or (mean_snr is not None and mean_snr <= WEAK_SNR_DB)
+            category = "weak_receptions" if weak else "received_packets"
+            if weak:
+                weak_cells += 1
+            center_x = (key[0] + 0.5) * SURVEY_CELL_SIZE_M
+            center_y = (key[1] + 0.5) * SURVEY_CELL_SIZE_M
+            lat, lon = _lat_lon_from_local(center_x, center_y, origin_lat, origin_lon)
+            if weak:
+                targets.append({
+                    "lat": lat, "lon": lon, "category": "weak",
+                    "weight": 1.0, "reception_count": len(packets),
+                    "survey_sessions": len(cell["sessions"]),
+                })
+        elif cell["track_points"]:
+            uncertain_cells += 1
+            center_x = (key[0] + 0.5) * SURVEY_CELL_SIZE_M
+            center_y = (key[1] + 0.5) * SURVEY_CELL_SIZE_M
+            lat, lon = _lat_lon_from_local(center_x, center_y, origin_lat, origin_lon)
+            targets.append({
+                "lat": lat, "lon": lon, "category": "uncertain_survey",
+                "weight": 0.35, "reception_count": 0,
+                "survey_sessions": len(cell["sessions"]),
+            })
+
+    summary = _survey_summary(track_by_session)
+    summary["track_samples_per_km"] = (
+        summary["track_sample_count"] / summary["route_distance_km"]
+        if summary["route_distance_km"] > 0 else None
+    )
+    summary["receptions_per_track_km"] = (
+        len(receptions) / summary["route_distance_km"]
+        if summary["route_distance_km"] > 0 else None
+    )
+    unique_cells = len(cells)
+    session_quality = min(1.0, summary["track_sessions"] / 3) if summary["track_sessions"] else 0
+    spatial_quality = min(1.0, unique_cells / 12) if unique_cells else 0
+    duration_quality = (
+        min(1.0, summary["survey_duration_seconds"] / 1800)
+        if summary["survey_duration_seconds"] is not None else 0.5
+    )
+    evidence_quality = 100 * session_quality * spatial_quality * duration_quality
+    targets = _sample_evenly(targets, MAX_SCORING_TARGETS)
+    return {
+        "receptions": _sample_evenly(receptions, MAX_MAP_POINTS),
+        "tracks": _sample_evenly(tracks, MAX_TRACK_POINTS),
+        "targets": targets,
+        "track_by_session": track_by_session,
+        "diagnostics": diagnostics,
+        "survey": {
+            **summary,
+            "unique_survey_cells": unique_cells,
+            "weak_reception_cells": weak_cells,
+            "surveyed_uncertain_cells": uncertain_cells,
+            "packet_reception_count": len(receptions),
+            "evidence_quality_score": evidence_quality,
+            "duration_quality_is_estimated": summary["survey_duration_seconds"] is None,
+        },
+        "evidence_note": (
+            "Packet markers mean a packet was received at that recorded location. "
+            "No packet at a surveyed point is uncertain survey evidence, not proof of a dead zone. "
+            "Last-hop hash matches are probabilistic route evidence, not confirmed transmitter identity."
+        ),
+    }
+
+
+def _lat_lon_from_local(x, y, origin_lat, origin_lon):
+    scale = math.cos(math.radians(origin_lat))
+    lat = origin_lat + math.degrees(y / EARTH_RADIUS_M)
+    lon = origin_lon + math.degrees(x / (EARTH_RADIUS_M * max(abs(scale), 1e-6)))
+    return lat, lon
+
+
+def _candidate_grid(request):
+    area = request["area"]
+    origin_lat = (area["south"] + area["north"]) / 2
+    origin_lon = (area["west"] + area["east"]) / 2
+    southwest = _local_xy(area["south"], area["west"], origin_lat, origin_lon)
+    northeast = _local_xy(area["north"], area["east"], origin_lat, origin_lon)
+    west_x, south_y = southwest
+    east_x, north_y = northeast
+    size = request["grid_size"]
+    xs = [west_x + (east_x - west_x) * index / (size - 1) for index in range(size)]
+    ys = [south_y + (north_y - south_y) * index / (size - 1) for index in range(size)]
+    return [
+        {
+            "lat": _lat_lon_from_local(x, y, origin_lat, origin_lon)[0],
+            "lon": _lat_lon_from_local(x, y, origin_lat, origin_lon)[1],
+            "_x": x,
+            "_y": y,
+        }
+        for y in ys for x in xs
+    ]
+
+
+def _valid_directory_positions(directory, area, radius_km):
+    valid = []
+    center_lat = (area["south"] + area["north"]) / 2
+    center_lon = (area["west"] + area["east"]) / 2
+    for repeater in directory:
+        lat, lon = _finite_number(repeater.get("lat")), _finite_number(repeater.get("lon"))
+        if lat is None or lon is None or not (-90 <= lat <= 90 and -180 <= lon <= 180):
+            continue
+        if distance_km(lat, lon, center_lat, center_lon) <= radius_km + 60:
+            valid.append({"lat": lat, "lon": lon, "name": repeater["name"], "public_key": repeater["public_key"]})
+    valid.sort(
+        key=lambda repeater: distance_km(
+            repeater["lat"], repeater["lon"], center_lat, center_lon
+        )
+    )
+    return valid[:MAX_BACKHAUL_REPEATERS]
+
+
+def _relative_proximity_score(distance, radius):
+    return max(0.0, min(100.0, 100 * (1 - distance / radius)))
+
+
+def _base_candidate_score(candidate, targets, strong_receptions, repeaters, request, evidence_quality):
+    radius = request["max_radius_km"]
+    total_weight = sum(target["weight"] for target in targets)
+    covered_weight = 0.0
+    for target in targets:
+        distance = distance_km(candidate["lat"], candidate["lon"], target["lat"], target["lon"])
+        if distance <= radius:
+            covered_weight += target["weight"] * (1 - 0.5 * distance / radius)
+    improvement = 100 * covered_weight / total_weight if total_weight else 0.0
+
+    links = sorted(
+        [
+            (
+                distance_km(candidate["lat"], candidate["lon"], repeater["lat"], repeater["lon"]),
+                repeater,
+            )
+            for repeater in repeaters
+        ],
+        key=lambda item: item[0],
+    )
+    in_range = [(distance, repeater) for distance, repeater in links if distance <= radius]
+    backhaul_distance = in_range[0][0] if in_range else None
+    backhaul_geographic = _relative_proximity_score(backhaul_distance, radius) if backhaul_distance is not None else 0.0
+
+    near_strong = sum(
+        1 for point in strong_receptions
+        if distance_km(candidate["lat"], candidate["lon"], point["lat"], point["lon"]) <= 1.0
+    )
+    overlap = max(0.0, 100.0 - min(100.0, near_strong * 20))
+    breakdown = {
+        "surveyed_weak_or_uncertain_area_access": improvement,
+        "geographic_backhaul_potential": backhaul_geographic,
+        "terrain_visibility": None,
+        "observed_strong_reception_overlap_proxy": overlap,
+        "survey_evidence_quality": evidence_quality,
+        "relative_candidate_elevation": None,
+    }
+    available = [
+        (name, weight) for name, weight in request["score_weights"].items()
+        if breakdown[name] is not None
+    ]
+    score = sum(breakdown[name] * weight for name, weight in available) / sum(weight for _, weight in available)
+    return {
+        **{key: value for key, value in candidate.items() if not key.startswith("_")},
+        "score": score,
+        "score_type": "heuristic planning priority, not a probability",
+        "score_breakdown": breakdown,
+        "score_weights": dict(request["score_weights"]),
+        "nearest_existing_repeater_km": backhaul_distance,
+        "geographic_backhaul_available": bool(in_range),
+        "terrain_assessed": False,
+        "terrain_visibility_targets": [],
+        "warnings": [],
+        "_base_rank": score,
+    }
+
+
+def _los(datasets, first, second, first_height, second_height):
+    first_elevation = _sample_elevation(datasets, first[0], first[1])
+    second_elevation = _sample_elevation(datasets, second[0], second[1])
+    if first_elevation is None or second_elevation is None:
+        return None
+    distance_m = distance_km(first[0], first[1], second[0], second[1]) * 1000
+    steps = max(3, min(8, math.ceil(distance_m / 2500)))
+    curvature_radius = EARTH_EFFECTIVE_RADIUS_M
+    for step in range(1, steps):
+        fraction = step / steps
+        lat = first[0] + (second[0] - first[0]) * fraction
+        lon = first[1] + (second[1] - first[1]) * fraction
+        terrain = _sample_elevation(datasets, lat, lon)
+        if terrain is None:
+            return None
+        line_height = first_elevation + first_height + (
+            second_elevation + second_height - first_elevation - first_height
+        ) * fraction
+        curvature_drop = (distance_m * fraction) * (distance_m * (1 - fraction)) / (2 * curvature_radius)
+        if terrain > line_height - curvature_drop:
+            return False
+    return True
+
+
+def validate_connection_request(document):
+    if not isinstance(document, dict):
+        raise ValueError("Expected JSON object")
+    allowed = {
+        "candidate",
+        "area",
+        "candidate_height_m",
+        "existing_height_m",
+        "max_radius_km",
+    }
+    if set(document) != allowed:
+        raise ValueError("Request must contain candidate, area, antenna heights, and max_radius_km")
+    plan = validate_plan_request({
+        "area": document["area"],
+        "candidate_height_m": document["candidate_height_m"],
+        "existing_height_m": document["existing_height_m"],
+        "max_radius_km": document["max_radius_km"],
+    })
+    candidate = document["candidate"]
+    if not isinstance(candidate, dict) or set(candidate) != {"lat", "lon"}:
+        raise ValueError("candidate must contain lat and lon")
+    lat, lon = _finite_number(candidate.get("lat")), _finite_number(candidate.get("lon"))
+    if (
+        isinstance(candidate.get("lat"), bool)
+        or isinstance(candidate.get("lon"), bool)
+        or lat is None
+        or lon is None
+        or not (-90 <= lat <= 90 and -180 <= lon <= 180)
+    ):
+        raise ValueError("Candidate coordinates must be valid finite latitude and longitude values")
+    if not _inside_area(lat, lon, plan["area"]):
+        raise ValueError("Candidate coordinates must lie within the planning area")
+    return {
+        "candidate": {"lat": lat, "lon": lon},
+        "area": plan["area"],
+        "candidate_height_m": plan["candidate_height_m"],
+        "existing_height_m": plan["existing_height_m"],
+        "max_radius_km": plan["max_radius_km"],
+    }
+
+
+def assess_candidate_connections(candidate, directory, request, dem_dir=None):
+    """Assess bounded terrain visibility from one selected candidate to nearby repeaters."""
+    nearby = []
+    for repeater in directory:
+        lat = _finite_number(repeater.get("lat"))
+        lon = _finite_number(repeater.get("lon"))
+        if lat is None or lon is None or not (-90 <= lat <= 90 and -180 <= lon <= 180):
+            continue
+        distance = distance_km(candidate["lat"], candidate["lon"], lat, lon)
+        if distance <= request["max_radius_km"]:
+            nearby.append({
+                "name": str(repeater.get("name") or "Unnamed repeater")[:160],
+                "lat": lat,
+                "lon": lon,
+                "distance_km": distance,
+            })
+    nearby.sort(key=lambda item: (item["distance_km"], item["name"].casefold(), item["lat"], item["lon"]))
+    assessed_items = nearby[:MAX_CONNECTION_ASSESSMENTS]
+
+    datasets, _, _ = _open_dem(dem_dir)
+    deadline = time.monotonic() + CONNECTION_TIME_LIMIT_SECONDS
+    connections = []
+    try:
+        for index, repeater in enumerate(assessed_items):
+            connection = {**repeater, "connection_id": index}
+            if not datasets:
+                connection.update(
+                    status="terrain_unavailable",
+                    detail="No usable local DEM is available.",
+                )
+            elif time.monotonic() >= deadline:
+                connection.update(
+                    status="unassessed",
+                    detail="The per-candidate terrain calculation time budget was reached.",
+                )
+            else:
+                visible = _los(
+                    datasets,
+                    (candidate["lat"], candidate["lon"]),
+                    (repeater["lat"], repeater["lon"]),
+                    request["candidate_height_m"],
+                    request["existing_height_m"],
+                )
+                if visible is True:
+                    connection.update(
+                        status="terrain_clear",
+                        detail="No obstruction was found in the sampled terrain profile.",
+                    )
+                elif visible is False:
+                    connection.update(
+                        status="terrain_blocked",
+                        detail="The sampled terrain profile obstructs the modelled path.",
+                    )
+                else:
+                    connection.update(
+                        status="terrain_unavailable",
+                        detail="Required DEM elevation is missing at an endpoint or along the path.",
+                    )
+            connections.append(connection)
+    finally:
+        for dataset in datasets:
+            dataset.close()
+
+    counts = {
+        "terrain_clear": 0,
+        "terrain_blocked": 0,
+        "unassessed": max(0, len(nearby) - len(assessed_items)),
+        "terrain_unavailable": 0,
+    }
+    for connection in connections:
+        counts[connection["status"]] += 1
+    return {
+        "candidate": candidate,
+        "antenna_heights_m": {
+            "candidate": request["candidate_height_m"],
+            "existing_repeater": request["existing_height_m"],
+        },
+        "max_radius_km": request["max_radius_km"],
+        "terrain_status": (
+            "Terrain unavailable" if not datasets else
+            "No nearby repeaters" if not nearby else
+            "Terrain coverage partial"
+            if counts["terrain_unavailable"] or counts["unassessed"] else
+            "Terrain visibility assessed"
+        ),
+        "connections": connections,
+        "connection_count": len(nearby),
+        "assessment_count": len(assessed_items),
+        "assessment_limit": MAX_CONNECTION_ASSESSMENTS,
+        "omitted_connection_count": max(0, len(nearby) - len(assessed_items)),
+        "counts": counts,
+        "interpretation": (
+            "Terrain visibility only; a clear path does not establish MeshCore radio connectivity."
+        ),
+    }
+
+
+def _assess_terrain(candidates, targets, repeaters, request, datasets, deadline):
+    selected_targets = _sample_evenly(targets, MAX_TERRAIN_TARGETS)
+    selected_candidates = sorted(candidates, key=lambda item: (-item["_base_rank"], item["lat"], item["lon"]))[
+        :MAX_TERRAIN_CANDIDATES
+    ]
+    selected_ids = {id(candidate) for candidate in selected_candidates}
+    assessed = []
+    for candidate in candidates:
+        if time.monotonic() > deadline:
+            raise PlanningLimitError("Terrain planning exceeded its 12-second calculation budget")
+        elevation = _sample_elevation(datasets, candidate["lat"], candidate["lon"])
+        candidate["terrain_assessed"] = elevation is not None
+        candidate["elevation_m"] = elevation
+    for candidate in selected_candidates:
+        candidate["_terrain_path_selected"] = True
+        if time.monotonic() > deadline:
+            raise PlanningLimitError("Terrain planning exceeded its 12-second calculation budget")
+        candidate_position = (candidate["lat"], candidate["lon"])
+        elevation = candidate["elevation_m"]
+        visible_targets = []
+        tested_target_weight = 0.0
+        visible_weight = 0.0
+        unassessed_target_count = 0
+        for target in selected_targets:
+            if time.monotonic() > deadline:
+                raise PlanningLimitError("Terrain planning exceeded its 12-second calculation budget")
+            distance = distance_km(*candidate_position, target["lat"], target["lon"])
+            if distance > request["max_radius_km"]:
+                continue
+            visible = _los(
+                datasets,
+                candidate_position,
+                (target["lat"], target["lon"]),
+                request["candidate_height_m"],
+                2.0,
+            )
+            if visible is None:
+                unassessed_target_count += 1
+                continue
+            tested_target_weight += target["weight"]
+            if visible:
+                visible_weight += target["weight"]
+                visible_targets.append({
+                    "lat": target["lat"], "lon": target["lon"],
+                    "category": target["category"], "distance_km": distance,
+                })
+        links = sorted(
+            [
+                (
+                    distance_km(*candidate_position, repeater["lat"], repeater["lon"]),
+                    repeater,
+                )
+                for repeater in repeaters
+            ],
+            key=lambda item: item[0],
+        )
+        visible_links = []
+        tested_links = 0
+        for distance, repeater in links:
+            if time.monotonic() > deadline:
+                raise PlanningLimitError("Terrain planning exceeded its 12-second calculation budget")
+            if distance > request["max_radius_km"]:
+                continue
+            visible = _los(
+                datasets,
+                candidate_position,
+                (repeater["lat"], repeater["lon"]),
+                request["candidate_height_m"],
+                request["existing_height_m"],
+            )
+            if visible is not None:
+                tested_links += 1
+            if visible:
+                visible_links.append({
+                    "name": repeater["name"],
+                    "lat": repeater["lat"],
+                    "lon": repeater["lon"],
+                    "distance_km": distance,
+                })
+        candidate["terrain_assessed"] = elevation is not None
+        candidate["elevation_m"] = elevation
+        candidate["terrain_visibility_targets"] = visible_targets[:20]
+        candidate["terrain_visible_existing_repeaters"] = visible_links[:10]
+        candidate["terrain_unassessed_target_count"] = unassessed_target_count
+        candidate["backhaul_terrain_assessed"] = tested_links > 0
+        candidate["score_breakdown"]["terrain_visibility"] = (
+            100 * visible_weight / tested_target_weight if tested_target_weight else None
+        )
+        candidate["score_breakdown"]["relative_candidate_elevation"] = None
+        candidate["_visible_target_weight"] = visible_weight
+        candidate["_visible_target_total"] = tested_target_weight
+        candidate["_link_visible"] = bool(visible_links) if tested_links else None
+        if elevation is not None:
+            assessed.append(candidate)
+
+    if assessed:
+        elevations = [candidate["elevation_m"] for candidate in assessed]
+        low, high = min(elevations), max(elevations)
+        for candidate in assessed:
+            candidate["score_breakdown"]["relative_candidate_elevation"] = (
+                50.0 if high == low else 100 * (candidate["elevation_m"] - low) / (high - low)
+            )
+            candidate["backhaul_terrain_visible"] = candidate["_link_visible"]
+            candidate["score_breakdown"]["geographic_backhaul_potential"] = (
+                candidate["score_breakdown"]["geographic_backhaul_potential"]
+                if candidate["_link_visible"] else 0.0
+            )
+            breakdown = candidate["score_breakdown"]
+            available = [
+                (name, weight) for name, weight in request["score_weights"].items()
+                if breakdown[name] is not None
+            ]
+            candidate["score"] = sum(breakdown[name] * weight for name, weight in available) / sum(weight for _, weight in available)
+    for candidate in candidates:
+        if id(candidate) not in selected_ids:
+            candidate["warnings"].append(
+                f"Terrain line-of-sight checks were limited to the top {MAX_TERRAIN_CANDIDATES} candidates; "
+                "this candidate retains its geographic-only score."
+            )
+        elif not candidate["terrain_assessed"]:
+            candidate["warnings"].append("Terrain not assessed for this grid candidate.")
+        if candidate["geographic_backhaul_available"] and candidate.get("backhaul_terrain_assessed") and not candidate.get("backhaul_terrain_visible"):
+            candidate["warnings"].append("No terrain line of sight to a known repeater within the selected radius.")
+        elif candidate["geographic_backhaul_available"] and not candidate.get("backhaul_terrain_assessed"):
+            candidate["warnings"].append("Geographic backhaul is plausible by distance only; terrain visibility is not established.")
+        elif not candidate["geographic_backhaul_available"]:
+            candidate["warnings"].append("No known repeater is within the selected geographic backhaul radius.")
+    return candidates
+
+
+def plan_repeater_sites(rows, directory, request, dem_dir=None):
+    """Return bounded candidate areas with evidence-aware, explainable scores."""
+    if len(rows) > MAX_PLANNING_ROWS:
+        raise PlanningLimitError(f"Planning evidence scan is limited to {MAX_PLANNING_ROWS} rows")
+    area = request["area"]
+    evidence = collect_planning_evidence(rows, directory, area)
+    candidates = _candidate_grid(request)
+    if len(candidates) > MAX_GRID_SIZE * MAX_GRID_SIZE:
+        raise PlanningLimitError("Candidate grid exceeds the configured maximum")
+    targets = evidence["targets"]
+    strong_receptions = [
+        point for point in evidence["receptions"]
+        if not point["weak"] and point["rssi"] >= -100
+    ]
+    repeaters = _valid_directory_positions(directory, area, request["max_radius_km"])
+    deadline = time.monotonic() + PLANNING_TIME_LIMIT_SECONDS
+    candidate_scores = []
+    for candidate in candidates:
+        if time.monotonic() > deadline:
+            raise PlanningLimitError("Planning exceeded its 12-second calculation budget")
+        candidate_scores.append(_base_candidate_score(
+            candidate,
+            targets,
+            strong_receptions,
+            repeaters,
+            request,
+            evidence["survey"]["evidence_quality_score"],
+        ))
+    datasets, terrain_status, terrain_warning = _open_dem(dem_dir)
+    terrain_used = False
+    terrain_coverage = {
+        "candidate_sites_assessed": 0,
+        "candidate_paths_checked": 0,
+        "candidate_path_limit": MAX_TERRAIN_CANDIDATES,
+        "candidate_sites_without_elevation": 0,
+        "target_paths_unavailable": 0,
+    }
+    if datasets:
+        try:
+            terrain_candidates = _assess_terrain(
+                candidate_scores, targets, repeaters, request, datasets, deadline
+            )
+        finally:
+            for dataset in datasets:
+                dataset.close()
+        terrain_coverage["candidate_sites_assessed"] = sum(
+            candidate["terrain_assessed"] for candidate in terrain_candidates
+        )
+        terrain_coverage["candidate_paths_checked"] = sum(
+            candidate.get("_terrain_path_selected", False) for candidate in terrain_candidates
+        )
+        terrain_coverage["candidate_sites_without_elevation"] = sum(
+            not candidate["terrain_assessed"] for candidate in terrain_candidates
+        )
+        terrain_coverage["target_paths_unavailable"] = sum(
+            candidate.get("terrain_unassessed_target_count", 0) for candidate in terrain_candidates
+        )
+        terrain_used = terrain_coverage["candidate_sites_assessed"] > 0
+        if terrain_used:
+            candidate_scores = terrain_candidates
+            partial_reasons = []
+            if len(candidates) > MAX_TERRAIN_CANDIDATES:
+                partial_reasons.append(
+                    f"line-of-sight checks were capped at {MAX_TERRAIN_CANDIDATES} candidate sites"
+                )
+            if terrain_coverage["candidate_sites_without_elevation"]:
+                partial_reasons.append(
+                    f"{terrain_coverage['candidate_sites_without_elevation']} candidate grid points lack elevation data"
+                )
+            if terrain_coverage["target_paths_unavailable"]:
+                partial_reasons.append(
+                    f"{terrain_coverage['target_paths_unavailable']} target paths lack complete elevation data"
+                )
+            if partial_reasons:
+                terrain_status = "Terrain analysis partial"
+                terrain_warning = "Incomplete terrain assessment: " + "; ".join(partial_reasons) + "."
+        else:
+            terrain_status = "Terrain unavailable"
+            terrain_warning = "Configured DEM does not cover candidate locations; using geographic analysis only"
+            datasets = []
+            candidate_scores = [
+                _base_candidate_score(
+                    candidate,
+                    targets,
+                    strong_receptions,
+                    repeaters,
+                    request,
+                    evidence["survey"]["evidence_quality_score"],
+                )
+                for candidate in _candidate_grid(request)
+            ]
+    ranked = sorted(candidate_scores, key=lambda item: (-item["score"], item["lat"], item["lon"]))
+    if not terrain_used:
+        for candidate in ranked:
+            candidate["warnings"].append("Geographic-only planning; DEM terrain visibility is unavailable.")
+            if candidate["geographic_backhaul_available"]:
+                candidate["warnings"].append("Backhaul is based on distance only, not a verified link.")
+            else:
+                candidate["warnings"].append("No known repeater is within the selected geographic backhaul radius.")
+
+    grid_distance = max(
+        request["area_width_km"] / (request["grid_size"] - 1),
+        request["area_height_km"] / (request["grid_size"] - 1),
+    )
+    min_separation_km = max(0.5, grid_distance * 0.7)
+    selected = []
+    for candidate in ranked:
+        if any(
+            distance_km(candidate["lat"], candidate["lon"], chosen["lat"], chosen["lon"]) < min_separation_km
+            for chosen in selected
+        ):
+            continue
+        candidate["rank"] = len(selected) + 1
+        candidate["site_inspection_required"] = True
+        candidate["warnings"].append(
+            "Candidate area only: access, permissions, power, mounting, interference, and physical suitability are unknown."
+        )
+        if not targets:
+            candidate["warnings"].append("No weak/uncertain surveyed targets were identified in this planning area.")
+        if evidence["survey"]["evidence_quality_score"] < 20:
+            candidate["warnings"].append("Survey evidence is sparse; ranking is especially uncertain.")
+        visibility_score = candidate["score_breakdown"]["terrain_visibility"]
+        if candidate["terrain_assessed"] and visibility_score == 0:
+            candidate["warnings"].append("No sampled weak/uncertain survey target had terrain line of sight from this candidate.")
+        elif candidate["terrain_assessed"] and targets and visibility_score is None:
+            candidate["warnings"].append("Terrain coverage was insufficient to assess visibility to surveyed targets.")
+        selected.append(candidate)
+        if len(selected) >= request["recommendation_count"]:
+            break
+    for candidate in selected:
+        for key in list(candidate):
+            if key.startswith("_"):
+                del candidate[key]
+
+    return {
+        "planning_mode": "PASSIVE REPEATER PLACEMENT PLANNER",
+        "planning_area": area,
+        "area_dimensions_km": {
+            "width": request["area_width_km"],
+            "height": request["area_height_km"],
+            "area": request["area_km2"],
+        },
+        "settings": {
+            "candidate_height_m": request["candidate_height_m"],
+            "existing_repeater_height_m": request["existing_height_m"],
+            "max_radius_km": request["max_radius_km"],
+            "recommendation_count": request["recommendation_count"],
+            "grid_size": request["grid_size"],
+            "candidate_count_evaluated": len(candidates),
+            "candidate_count_terrain_assessed": terrain_coverage["candidate_sites_assessed"],
+        },
+        "terrain_status": terrain_status if terrain_used else "Terrain unavailable",
+        "terrain_warning": terrain_warning,
+        "terrain_coverage": terrain_coverage,
+        "score_note": (
+            "Composite score is an explainable relative planning priority, not a probability, "
+            "radio coverage prediction, or guarantee of connectivity."
+        ),
+        "scoring_weights": dict(request["score_weights"]),
+        "evidence_thresholds": {
+            "weak_rssi_dbm_or_lower": WEAK_RSSI_DBM,
+            "weak_snr_db_or_lower": WEAK_SNR_DB,
+            "survey_cell_size_m": SURVEY_CELL_SIZE_M,
+            "uncertain_cell": "GPS survey samples without a recorded packet in the same 500 m cell",
+        },
+        "coverage_footprint_status": (
+            "No validated radio coverage footprint is produced. Terrain-visible target links are geographic line-of-sight only and do not establish radio connectivity."
+            if terrain_used else
+            "No coverage footprint or terrain visibility is available. Results are preliminary geographic analysis only."
+        ),
+        "evidence_note": evidence["evidence_note"],
+        "survey": evidence["survey"],
+        "evidence_diagnostics": evidence["diagnostics"],
+        "receptions": evidence["receptions"],
+        "tracks": evidence["tracks"],
+        "uncertain_survey_targets": [
+            {"lat": target["lat"], "lon": target["lon"], "category": target["category"]}
+            for target in targets if target["category"] == "uncertain_survey"
+        ][:MAX_MAP_POINTS],
+        "weak_reception_targets": [
+            {"lat": target["lat"], "lon": target["lon"], "category": target["category"]}
+            for target in targets if target["category"] == "weak"
+        ][:MAX_MAP_POINTS],
+        "existing_repeaters": [
+            {key: value for key, value in repeater.items() if key != "public_key"}
+            for repeater in repeaters
+        ][:MAX_MAP_POINTS],
+        "candidates": selected,
+    }

@@ -1,4 +1,4 @@
-# MeshCore Map Server v0.2 — TrueNAS / Docker
+# MeshCore Map Server v0.4.0-dev — Docker
 
 A compatible update to the original WarDriver map server. It keeps the existing `/api/sessions` upload contract, session IDs, SQLite tables, and persistent `./data` directory.
 
@@ -10,8 +10,47 @@ A compatible update to the original WarDriver map server. It keeps the existing 
 - Alphabetically sorted, searchable **heard-only** repeater multi-selection (up to 8), populated from uniquely attributed receptions. Each repeater has a consistent colour within the selected dataset, with opacity determined by measured RSSI. Other directory repeaters are retained for lookup, not listed as heard.
 - Optional observed-overlap outlines for sampled map cells containing uniquely attributed receptions from two or more selected repeaters. These do not imply predicted coverage.
 - Repeater directory is imported once by an administrator; all users see consistent names.
+- Experimental **Repeater Planner** ranks candidate areas for installing new repeaters using GPS survey tracks, received packets, known repeater directory positions, and optional local terrain data.
 
 **Protocol limitation:** MeshCore's received radio event has no authenticated immediate-transmitter ID. A unique last flood-path hash is only a *likely* previous repeater. Direct-routed packets and ambiguous matches are not assigned. An unmatched packet remains on the general reception map.
+
+## Experimental Repeater Planner
+
+The separate **Repeater Planner** is a passive experimental aid for selecting areas to inspect for *new* repeaters. It does not estimate where existing repeaters are located. The map can display received packet locations, GPS survey routes, weak-reception samples, surveyed cells with few or no recorded receptions, directory repeater coordinates, and ranked candidate areas. An area with no recorded packet receptions is unknown—not proof of a dead zone, a failed transmission, or a delivery failure. Packet density is a cautious proxy for observed network activity; the database does not record all transmission attempts, delivery success, or guaranteed survey duration.
+
+Choose a planning rectangle on the map or enter its south/west/north/east bounds. Candidate antenna height, approximate existing repeater height, maximum geographic search radius, recommendation count, grid resolution, and the six score-factor weights are configurable. Weights are normalized by the API; factors unavailable without DEM data are omitted and remaining weights renormalized. Candidates are restricted to the selected rectangle. The composite score is a relative, explainable planning priority, **not** a probability of success or validated radio coverage prediction. Factors disclose surveyed weak/uncertain-area access, geographic backhaul potential, optional terrain visibility, an observed strong-reception overlap proxy, evidence quality, and relative elevation. Unique last-hop hash matches remain probabilistic route evidence and are never treated as confirmed immediate transmitter identities. Receptions are not assigned to a repeater based on proximity.
+
+With local DEM coverage, approximate terrain line of sight is sampled between candidate sites and survey targets / known repeater coordinates, including Earth curvature and configured antenna heights. Displayed LOS links are terrain geometry only—not radio connectivity or a predicted coverage footprint. Without usable DEM coverage, the planner reports **Terrain unavailable** and returns preliminary geographic analysis only; incomplete path coverage or bounded candidate checks are reported as **Terrain analysis partial**, with unassessed terrain factors disclosed. No paid or remote elevation service is used. Site access, permission, power, interference, antenna performance, and physical suitability are unknown; all candidates require on-site inspection.
+
+### Optional Ordnance Survey Terrain 50
+
+The planner supports locally prepared [OS Terrain 50](https://osdatahub.os.uk/data/downloads/open/Terrain50) grids under the Open Government Licence v3.0. The optional 50 m DEM and map hillshade are read from `DEM_DATA_DIR`; they are not copied into the Docker image or uploaded to a remote service. Missing raster coverage remains unavailable, and any terrain line of sight is only approximate.
+
+See [dem-data/README.md](./dem-data/README.md) for the official source/licence attribution, the exact 272 tiles currently prepared for the Swindon/Oxfordshire area, checksum, extraction/conversion command, and coverage notes. The local GeoTIFF is created outside the image with GDAL and mounted read-only at `/dem`. The bounded, read-only `GET /api/lab/terrain/hillshade.png` endpoint renders only a 256×256 transparent overlay for a valid planning rectangle.
+
+The experimental read-only planning API is `POST /api/lab/plan`. Its JSON body contains `area` (`south`, `west`, `north`, `east`), `candidate_height_m`, `existing_height_m`, `max_radius_km`, `recommendation_count` (3–5), and odd `grid_size` (5–21). An optional `score_weights` object accepts the six named factor weights, each between 0 and 1; omitted factors use the defaults returned in the response. It reads existing observations and directory rows only; it does not modify observations, sessions, or repeaters. Work is bounded to a 10,000-row observation scan, 10,000 directory entries, 500 scoring targets, a 21×21 candidate grid, terrain line-of-sight checks at 40 candidate sites, 36 terrain targets, 16 DEM files, and a 12-second calculation budget. Elevation is sampled at candidate grid points separately; terrain paths outside the 40-site LOS cap remain explicitly unassessed. Excessive input returns a clear error. Existing `/health`, upload, session, repeater import, and coverage APIs remain unchanged.
+
+Selecting a ranked candidate requests individual nearby repeater paths from the read-only `POST /api/lab/connections` endpoint. The JSON body contains the selected `candidate` (`lat`, `lon`), the plan `area`, `candidate_height_m`, `existing_height_m`, and `max_radius_km`. Candidate coordinates must lie inside the validated plan area. The endpoint considers only directory repeaters within that radius, assesses the nearest 40 at most, and has a five-second terrain calculation budget. Each returned path is labelled terrain clear, terrain blocked, unassessed, or terrain unavailable; repeaters omitted by the cap are counted as unassessed. Missing DEM samples are never classified as blocked. These sampled terrain paths are not evidence of radio connectivity, and no packets or pings are sent. The planner map hides unrelated candidate-to-repeater paths while a candidate is focused; ranking and score calculations are unchanged.
+
+## Local isolated Docker test
+
+Build and exercise the planner separately from production using port `8086` and the dedicated named test volume. Keep any existing test volume; do not substitute a production data mount:
+
+```sh
+docker build -t meshcore-map-server:0.4.0-dev .
+docker stop meshcore-location-lab
+docker rm meshcore-location-lab
+docker run -d --name meshcore-location-lab \
+  -p 127.0.0.1:8086:8080 \
+  -v meshcore-location-lab-test-data:/data \
+  -e DEM_DATA_DIR=/dem \
+  -v "$PWD/dem-data:/dem:ro" \
+  meshcore-map-server:0.4.0-dev
+curl --fail http://127.0.0.1:8086/health
+curl --fail http://127.0.0.1:8086/api/coverage
+```
+
+If no local DEM directory exists, omit `DEM_DATA_DIR` and the `/dem` mount; planning remains available as clearly labelled geographic-only analysis. The named test volume is persistent and these commands do not clear it. Stop/remove replaces only the named test container, not its volume. For a fresh isolated database, use a different named volume.
 
 ## Deploy / upgrade
 
@@ -68,8 +107,23 @@ curl -s 'http://localhost:8080/api/coverage'
 
 Upload a small WarDriver session with the same token and confirm the map shows its RSSI samples. Import the directory and check whether likely last-hop repeaters appear. Test on local Docker before handing over the package for TrueNAS.
 
-## v0.3.0 verification notes
+## Regression tests
 
-- Python source and browser JavaScript pass syntax checks; routing classification was exercised with synthetic cases.
-- Live TrueNAS/Docker deployment and browser UI interactions have not been tested in this build environment. Verify with recorded sessions before production use.
+Install the declared dependencies in an isolated Python environment, then run:
+
+```sh
+python -m pip install -r requirements.txt
+python -m unittest discover -s tests -v
+```
+
+The tests use temporary SQLite databases and synthetic reception fixtures; they do not read or write the persistent `data` directory.
+
+### Verification notes
+
+- All 39 existing and new regression tests pass in the Docker runtime; Python compilation and both inline JavaScript blocks pass syntax checks.
+- The rebuilt local image runs on port 8086 with the original `meshcore-location-lab-test-data` volume preserved and the local DEM mounted read-only. Health, root, coverage, planner, repeaters, and hillshade endpoints returned 200; hillshade raster coverage was 100% for the tested planning bounds.
+- Terrain rankings were compared with geographic-only rankings against the isolated local dataset; the first two sites matched while the third changed. The raster contains 272 selected tiles and no missing tile packages; the planner still limits LOS checks to 40 candidates and labels this as partial analysis when the grid is larger.
+- Local synthetic tests cover weak valley survey cells, terrain-visible ridge scenarios, geographic backhaul gaps, unsurveyed regions, sparse receptions, missing DEM, overlap, invalid GPS/RSSI, read-only database behavior, limits, and repeatability.
+- Live TrueNAS/deployment behavior and radio connectivity have not been tested.
+
 - The API now returns all sampled reception points (subject to the existing limit), allowing the browser to filter up to eight repeaters simultaneously. The original single-repeater `repeater` query parameter is no longer applied by `/api/coverage`; WarDriver upload compatibility is unaffected.

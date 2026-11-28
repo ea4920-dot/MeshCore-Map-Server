@@ -9,6 +9,8 @@ data-synthetic/
 *.json
 *.zip
 *.bak
+dem-data/*
+!dem-data/README.md
 .DS_Store
 __pycache__/
 *.pyc

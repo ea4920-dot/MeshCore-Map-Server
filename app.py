@@ -3,6 +3,27 @@ from datetime import datetime, timezone
 from pathlib import Path
 from flask import Flask, request, jsonify, render_template, Response
 from coverage import build_index, classify, normalize_directory
+from location_lab import (
+    MAX_ESTIMATE_OBSERVATIONS,
+    MAX_OBSERVATION_SCAN,
+    MAX_GRID_SIZE,
+    MIN_GRID_SIZE,
+    EstimationTimeout,
+    InsufficientEvidence,
+    attribute_receptions,
+    diagnose_observations,
+    distance_km,
+    estimate_location,
+    _open_dem,
+)
+from repeater_planner import (
+    MAX_PLANNING_ROWS,
+    PlanningLimitError,
+    assess_candidate_connections,
+    plan_repeater_sites,
+    validate_connection_request,
+    validate_plan_request,
+)
 
 DATA = Path(os.getenv('DATA_DIR', '/data'))
 DATA.mkdir(parents=True, exist_ok=True)
@@ -139,6 +160,356 @@ def coverage():
     heard = [{**r, 'likely_count': counts[r['public_key']]} for r in directory if counts.get(r['public_key'])]
     heard.sort(key=lambda r:(r['name'].casefold(),r['public_key']))
     return jsonify(points=points, heard_repeaters=heard, total_receptions=len(rows), shown=len(points), capped=len(rows)==limit, directory_count=len(directory))
+
+def lab_data():
+    with connect() as c:
+        directory = [dict(row) for row in c.execute('SELECT public_key,name FROM repeaters ORDER BY name,public_key')]
+        rows = c.execute(
+            '''SELECT kind,ts,lat,lon,rssi,payload_hex,node_id,session_id
+               FROM observations ORDER BY id DESC LIMIT ?''',
+            (MAX_OBSERVATION_SCAN + 1,),
+        ).fetchall()
+    capped = len(rows) > MAX_OBSERVATION_SCAN
+    rows = rows[:MAX_OBSERVATION_SCAN]
+    attributed, stats, diagnostics = attribute_receptions(rows, directory)
+    return directory, attributed, stats, diagnostics, capped
+
+@app.get('/api/lab/repeaters')
+def lab_repeaters():
+    directory, _, stats, diagnostics, capped = lab_data()
+    repeaters = []
+    for repeater in directory:
+        counts = stats[repeater['public_key']]
+        if counts['observation_count'] <= 0:
+            continue
+        repeaters.append({
+            'public_key': repeater['public_key'],
+            'name': repeater['name'],
+            **counts,
+        })
+    repeaters.sort(key=lambda repeater: (-repeater['observation_count'], repeater['name'].casefold(), repeater['public_key']))
+    return jsonify(
+        repeaters=repeaters,
+        empty_message=None if repeaters else 'No repeaters with reception evidence',
+        diagnostics=diagnostics,
+        scan_capped=capped,
+        max_observations=MAX_ESTIMATE_OBSERVATIONS,
+    )
+
+@app.get('/api/lab/repeaters/<repeater_key>/receptions')
+def lab_repeater_receptions(repeater_key):
+    if len(repeater_key) != 64 or any(ch not in '0123456789abcdef' for ch in repeater_key):
+        return jsonify(error='repeater_key must be a 64-character lowercase public key'), 400
+    directory, attributed, _, diagnostics, capped = lab_data()
+    if not any(repeater['public_key'] == repeater_key for repeater in directory):
+        return jsonify(error='Repeater not found in the imported directory'), 404
+    receptions = attributed.get(repeater_key, [])
+    return jsonify(
+        receptions=[
+            {
+                'lat': row['lat'],
+                'lon': row['lon'],
+                'rssi': row['rssi'],
+                'session': row['session_id'],
+                'ts': row.get('ts'),
+            }
+            for row in receptions
+        ],
+        evidence_diagnostics=diagnostics,
+        scan_capped=capped,
+    )
+
+@app.post('/api/lab/estimate')
+def lab_estimate():
+    obj = request.get_json(silent=True)
+    if not isinstance(obj, dict):
+        return jsonify(error='Expected JSON object'), 400
+    if set(obj) - {'repeater_key', 'grid_size'}:
+        return jsonify(error='Only repeater_key and grid_size are accepted'), 400
+    key = obj.get('repeater_key')
+    if not isinstance(key, str) or len(key) != 64 or any(ch not in '0123456789abcdef' for ch in key):
+        return jsonify(error='repeater_key must be a 64-character lowercase public key'), 400
+    grid_size = obj.get('grid_size', 31)
+    if (isinstance(grid_size, bool) or not isinstance(grid_size, int)
+            or grid_size < MIN_GRID_SIZE or grid_size > MAX_GRID_SIZE or grid_size % 2 == 0):
+        return jsonify(error=f'grid_size must be an odd integer between {MIN_GRID_SIZE} and {MAX_GRID_SIZE}'), 400
+
+    directory, attributed, stats, diagnostics, capped = lab_data()
+    names = {repeater['public_key']: repeater['name'] for repeater in directory}
+    if key not in names:
+        return jsonify(error='Repeater not found in the imported directory'), 404
+    receptions = attributed.get(key, [])
+    if len(receptions) > MAX_ESTIMATE_OBSERVATIONS:
+        analysis = diagnose_observations(receptions)
+        return jsonify(
+            error='Too many eligible observations',
+            detail=f'At most {MAX_ESTIMATE_OBSERVATIONS} eligible observations may be estimated',
+            **{
+                name: value for name, value in analysis.items()
+                if not name.startswith('_')
+            },
+            evidence_diagnostics=diagnostics,
+            scan_capped=capped,
+        ), 413
+
+    dem_dir = os.getenv('DEM_DATA_DIR') or None
+    try:
+        result = estimate_location(receptions, grid_size=grid_size, dem_dir=dem_dir)
+    except InsufficientEvidence as error:
+        analysis = error.diagnostics or diagnose_observations(receptions)
+        return jsonify(
+            error='Insufficient evidence',
+            detail=str(error),
+            **{
+                name: value for name, value in analysis.items()
+                if not name.startswith('_')
+            },
+            evidence_diagnostics=diagnostics,
+            scan_capped=capped,
+        ), 422
+    except EstimationTimeout as error:
+        analysis = diagnose_observations(receptions)
+        return jsonify(
+            error='Estimation limit exceeded',
+            detail=str(error),
+            **{
+                name: value for name, value in analysis.items()
+                if not name.startswith('_')
+            },
+            evidence_diagnostics=diagnostics,
+            scan_capped=capped,
+        ), 503
+    except ValueError as error:
+        return jsonify(error=str(error)), 400
+
+    # Deliberately read known coordinates only after the estimator has returned.
+    with connect() as c:
+        known = c.execute('SELECT lat,lon FROM repeaters WHERE public_key=?', (key,)).fetchone()
+    if not known or known['lat'] is None or known['lon'] is None:
+        return jsonify(error='Repeater has no known coordinates for validation'), 422
+    try:
+        known_lat, known_lon = float(known['lat']), float(known['lon'])
+    except (TypeError, ValueError):
+        return jsonify(error='Repeater has invalid known coordinates for validation'), 422
+    if not (math.isfinite(known_lat) and math.isfinite(known_lon) and -90 <= known_lat <= 90 and -180 <= known_lon <= 180):
+        return jsonify(error='Repeater has invalid known coordinates for validation'), 422
+
+    error_km = distance_km(
+        result['estimated_location']['lat'],
+        result['estimated_location']['lon'],
+        known_lat,
+        known_lon,
+    )
+    result.update({
+        'repeater': {'public_key': key, 'name': names[key]},
+        'known_location': {'lat': known_lat, 'lon': known_lon},
+        'distance_error_km': error_km,
+        'known_location_within_uncertainty': error_km <= result['uncertainty_radius_km'],
+        'evidence_attribution': 'unique last-hop hash (probabilistic; not confirmed transmitter identity)',
+        'evidence_diagnostics': diagnostics,
+        'observation_scan_capped': capped,
+        'receptions': [
+            {
+                'lat': row['lat'],
+                'lon': row['lon'],
+                'rssi': row['rssi'],
+                'session': row['session_id'],
+                'ts': row.get('ts'),
+            }
+            for row in receptions
+        ],
+    })
+    if diagnostics['ambiguous_route_hash']:
+        result['warnings'].append(
+            f"{diagnostics['ambiguous_route_hash']} receptions had ambiguous route hashes and were excluded."
+        )
+    if diagnostics['invalid_gps'] or diagnostics['invalid_rssi']:
+        result['warnings'].append(
+            f"Excluded {diagnostics['invalid_gps']} receptions with invalid GPS and "
+            f"{diagnostics['invalid_rssi']} with invalid RSSI."
+        )
+    if capped:
+        result['warnings'].append(f"Evidence scan was capped at {MAX_OBSERVATION_SCAN} most recent observations.")
+    return jsonify(result)
+
+@app.post('/api/lab/plan')
+def lab_plan():
+    try:
+        plan_request = validate_plan_request(request.get_json(silent=True))
+    except PlanningLimitError as error:
+        return jsonify(error='Planning limit exceeded', detail=str(error)), 413
+    except ValueError as error:
+        return jsonify(error='Invalid planning request', detail=str(error)), 400
+
+    with connect() as connection:
+        directory_rows = connection.execute(
+            'SELECT public_key,name,lat,lon FROM repeaters ORDER BY name,public_key LIMIT 10001'
+        ).fetchall()
+        observation_rows = connection.execute(
+            '''SELECT kind,ts,lat,lon,rssi,snr,payload_hex,node_id,session_id
+               FROM (SELECT id,kind,ts,lat,lon,rssi,snr,payload_hex,node_id,session_id
+                     FROM observations ORDER BY id DESC LIMIT ?)
+               ORDER BY id ASC''',
+            (MAX_PLANNING_ROWS + 1,),
+        ).fetchall()
+    if len(directory_rows) > 10_000:
+        return jsonify(error='Planning limit exceeded', detail='Repeater directory scan is limited to 10000 entries'), 413
+    scan_capped = len(observation_rows) > MAX_PLANNING_ROWS
+    rows = [dict(row) for row in observation_rows[:MAX_PLANNING_ROWS]]
+    directory = [dict(row) for row in directory_rows]
+    try:
+        result = plan_repeater_sites(
+            rows,
+            directory,
+            plan_request,
+            dem_dir=os.getenv('DEM_DATA_DIR') or None,
+        )
+    except PlanningLimitError as error:
+        return jsonify(error='Planning limit exceeded', detail=str(error)), 413
+    except (OSError, ValueError) as error:
+        return jsonify(error='Planning failed', detail=str(error)), 400
+    result['observation_scan_capped'] = scan_capped
+    if scan_capped:
+        result['evidence_warnings'] = [
+            f"Only the most recent {MAX_PLANNING_ROWS} observations were considered."
+        ]
+    else:
+        result['evidence_warnings'] = []
+    return jsonify(result)
+
+
+@app.post('/api/lab/connections')
+def lab_candidate_connections():
+    try:
+        connection_request = validate_connection_request(request.get_json(silent=True))
+    except PlanningLimitError as error:
+        return jsonify(error='Planning limit exceeded', detail=str(error)), 413
+    except ValueError as error:
+        return jsonify(error='Invalid connection request', detail=str(error)), 400
+
+    with connect() as connection:
+        directory_rows = connection.execute(
+            'SELECT name,lat,lon FROM repeaters ORDER BY name LIMIT 10001'
+        ).fetchall()
+    if len(directory_rows) > 10_000:
+        return jsonify(
+            error='Planning limit exceeded',
+            detail='Repeater directory scan is limited to 10000 entries',
+        ), 413
+    try:
+        result = assess_candidate_connections(
+            connection_request['candidate'],
+            [dict(row) for row in directory_rows],
+            connection_request,
+            dem_dir=os.getenv('DEM_DATA_DIR') or None,
+        )
+    except (OSError, ValueError) as error:
+        return jsonify(error='Connection assessment failed', detail=str(error)), 400
+    return jsonify(result)
+
+
+@app.get('/api/lab/terrain/hillshade.png')
+def lab_terrain_hillshade():
+    bounds = {}
+    for name in ('south', 'west', 'north', 'east'):
+        values = request.args.getlist(name)
+        if len(values) != 1:
+            return jsonify(error='Invalid hillshade bounds', detail='Provide one value for each area bound'), 400
+        try:
+            bounds[name] = float(values[0])
+        except ValueError:
+            return jsonify(error='Invalid hillshade bounds', detail='Area bounds must be finite numbers'), 400
+    try:
+        validated = validate_plan_request({'area': bounds})
+    except PlanningLimitError as error:
+        return jsonify(error='Hillshade area exceeds limits', detail=str(error)), 413
+    except ValueError as error:
+        return jsonify(error='Invalid hillshade bounds', detail=str(error)), 400
+
+    datasets, _, _ = _open_dem(os.getenv('DEM_DATA_DIR') or None)
+    if not datasets:
+        return jsonify(error='Terrain unavailable', detail='No local DEM data is available'), 404
+
+    try:
+        import numpy as np
+        from rasterio.enums import Resampling
+        from rasterio.transform import from_bounds
+        from rasterio.vrt import WarpedVRT
+
+        area = validated['area']
+        width = height = 256
+        transform = from_bounds(
+            area['west'], area['south'], area['east'], area['north'], width, height
+        )
+        elevation = np.full((height, width), np.nan, dtype=np.float32)
+        for dataset in datasets:
+            with WarpedVRT(
+                dataset,
+                crs='EPSG:4326',
+                transform=transform,
+                width=width,
+                height=height,
+                resampling=Resampling.bilinear,
+                nodata=np.nan,
+            ) as warped:
+                sampled = warped.read(1, masked=True)
+                values = np.asarray(sampled.data, dtype=np.float32)
+                valid = ~np.ma.getmaskarray(sampled) & np.isfinite(values) & ~np.isfinite(elevation)
+                elevation[valid] = values[valid]
+        valid = np.isfinite(elevation)
+        coverage = float(valid.mean())
+        if not valid.any():
+            return jsonify(error='Terrain unavailable', detail='The local DEM does not cover this area'), 422
+
+        # Placeholder zeros never enter rendered gradients: any stencil touching nodata is transparent.
+        gradient_surface = np.where(valid, elevation, 0)
+        mid_lat = (area['south'] + area['north']) / 2
+        pixel_x_m = max(
+            1.0,
+            111_320 * math.cos(math.radians(mid_lat)) * (area['east'] - area['west']) / width,
+        )
+        pixel_y_m = max(1.0, 111_132 * (area['north'] - area['south']) / height)
+        gradient_y, gradient_x = np.gradient(gradient_surface, pixel_y_m, pixel_x_m)
+        shade_valid = valid.copy()
+        shade_valid[1:, :] &= valid[:-1, :]
+        shade_valid[:-1, :] &= valid[1:, :]
+        shade_valid[:, 1:] &= valid[:, :-1]
+        shade_valid[:, :-1] &= valid[:, 1:]
+        slope = np.arctan(np.hypot(gradient_x, gradient_y))
+        aspect = np.arctan2(-gradient_x, gradient_y)
+        altitude = math.radians(45)
+        azimuth = math.radians(315)
+        illumination = (
+            math.sin(altitude) * np.cos(slope)
+            + math.cos(altitude) * np.sin(slope) * np.cos(azimuth - aspect)
+        )
+        shade = np.clip((illumination + 1) / 2, 0, 1)
+        grayscale = np.round(shade * 255).astype(np.uint8)
+        rgba = np.dstack((grayscale, grayscale, grayscale, shade_valid.astype(np.uint8) * 170))
+        scanlines = b''.join(b'\x00' + rgba[row].tobytes() for row in range(height))
+
+        import struct
+        import zlib
+
+        def chunk(name, data):
+            payload = name + data
+            return struct.pack('!I', len(data)) + payload + struct.pack('!I', zlib.crc32(payload) & 0xFFFFFFFF)
+
+        png = (
+            b'\x89PNG\r\n\x1a\n'
+            + chunk(b'IHDR', struct.pack('!2I5B', width, height, 8, 6, 0, 0, 0))
+            + chunk(b'IDAT', zlib.compress(scanlines))
+            + chunk(b'IEND', b'')
+        )
+        response = Response(png, mimetype='image/png')
+        response.headers['Cache-Control'] = 'no-store'
+        response.headers['X-DEM-Coverage-Percent'] = f'{coverage * 100:.1f}'
+        return response
+    except (ImportError, OSError, ValueError) as error:
+        return jsonify(error='Terrain rendering failed', detail=type(error).__name__), 500
+    finally:
+        for dataset in datasets:
+            dataset.close()
 
 @app.get('/')
 def home(): return render_template('index.html')

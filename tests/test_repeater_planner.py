@@ -1,0 +1,557 @@
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import numpy as np
+from rasterio.io import MemoryFile
+from rasterio.transform import from_origin
+from rasterio.warp import transform_bounds
+
+_initial_data = tempfile.TemporaryDirectory(prefix="meshcore-planner-import-")
+os.environ["DATA_DIR"] = _initial_data.name
+
+import app as server
+import repeater_planner as planner
+from location_lab import distance_km
+
+
+KEY = "aa" + "11" * 31
+AREA = {"south": 37.45, "west": -122.30, "north": 37.55, "east": -122.10}
+PLAN = {
+    "area": AREA,
+    "candidate_height_m": 12,
+    "existing_height_m": 10,
+    "max_radius_km": 15,
+    "recommendation_count": 5,
+    "grid_size": 9,
+}
+
+
+def make_rows(sessions=("survey-a", "survey-b", "survey-c"), packets=True):
+    rows = []
+    for session_index, session in enumerate(sessions):
+        for index in range(12):
+            lat = 37.46 + index * 0.007
+            lon = -122.28 + session_index * 0.025
+            ts = f"2026-01-01T00:{index:02d}:00+00:00"
+            rows.append({
+                "kind": "track", "ts": ts, "lat": lat, "lon": lon,
+                "rssi": None, "snr": None, "payload_hex": None, "node_id": None,
+                "session_id": session,
+            })
+            if packets and index in (2, 6, 10):
+                rows.append({
+                    "kind": "packet", "ts": ts + f".{session_index}", "lat": lat, "lon": lon,
+                    "rssi": -118 if index in (6, 10) else -90, "snr": -8 if index in (6, 10) else 4,
+                    "payload_hex": "000000000001aa", "node_id": f"node-{session_index}",
+                    "session_id": session,
+                })
+    return rows
+
+
+def directory(lat=37.50, lon=-122.29):
+    return [{
+        "public_key": KEY, "name": "Existing relay", "lat": lat, "lon": lon,
+    }]
+
+
+class RepeaterPlannerTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix="meshcore-planner-test-")
+        server.DB = Path(self.temp.name) / "wardriver.sqlite"
+        server.init()
+        self.client = server.app.test_client()
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_candidate_grid_and_weak_area_access_are_bounded_and_reproducible(self):
+        rows = make_rows()
+        request = planner.validate_plan_request(PLAN)
+        first = planner.plan_repeater_sites(rows, directory(), request)
+        second = planner.plan_repeater_sites(rows, directory(), request)
+        self.assertEqual(first, second)
+        self.assertEqual(first["settings"]["candidate_count_evaluated"], 81)
+        self.assertGreater(first["survey"]["weak_reception_cells"], 0)
+        self.assertGreater(first["survey"]["surveyed_uncertain_cells"], 0)
+        self.assertGreaterEqual(len(first["candidates"]), 3)
+        for candidate in first["candidates"]:
+            self.assertTrue(AREA["south"] <= candidate["lat"] <= AREA["north"])
+            self.assertTrue(AREA["west"] <= candidate["lon"] <= AREA["east"])
+            self.assertGreater(candidate["score_breakdown"]["surveyed_weak_or_uncertain_area_access"], 0)
+            self.assertIn("not a probability", candidate["score_type"])
+
+    def test_valley_scenario_ranks_candidate_near_repeated_weak_survey_cells(self):
+        area = {"south": 37.47, "west": -122.23, "north": 37.53, "east": -122.17}
+        rows = []
+        for session in ("valley-a", "valley-b", "valley-c"):
+            for index in range(-5, 6):
+                lat = 37.5 + index * 0.0015
+                lon = -122.2 + index * 0.0015
+                ts = f"2026-02-01T00:{index + 10:02d}:00+00:00"
+                rows.append({
+                    "kind": "track", "ts": ts, "lat": lat, "lon": lon,
+                    "rssi": None, "snr": None, "payload_hex": None, "node_id": None,
+                    "session_id": session,
+                })
+                rows.append({
+                    "kind": "packet", "ts": ts + ".1", "lat": lat, "lon": lon,
+                    "rssi": -119, "snr": -9, "payload_hex": "000000000001aa",
+                    "node_id": session, "session_id": session,
+                })
+        request = planner.validate_plan_request({
+            **PLAN, "area": area, "max_radius_km": 1.5, "grid_size": 11,
+        })
+        result = planner.plan_repeater_sites(rows, [], request)
+        closest_ranked = result["candidates"][0]
+        self.assertLess(distance_km(closest_ranked["lat"], closest_ranked["lon"], 37.5, -122.2), 1.5)
+        self.assertGreater(result["survey"]["weak_reception_cells"], 3)
+
+    def test_ridge_terrain_exposes_sampled_line_of_sight_without_claiming_radio_coverage(self):
+        class FakeDataset:
+            def close(self):
+                pass
+
+        with mock.patch(
+            "repeater_planner._open_dem",
+            return_value=([FakeDataset()], "Terrain analysis performed", None),
+        ), mock.patch("repeater_planner._sample_elevation", return_value=100.0):
+            result = planner.plan_repeater_sites(
+                make_rows(), directory(), planner.validate_plan_request(PLAN), dem_dir="/fake-dem"
+            )
+        self.assertEqual(result["terrain_status"], "Terrain analysis partial")
+        self.assertGreater(result["terrain_coverage"]["candidate_paths_checked"], 0)
+        self.assertIn("capped at 40", result["terrain_warning"])
+        self.assertIn("do not establish radio connectivity", result["coverage_footprint_status"])
+        self.assertTrue(result["candidates"])
+        self.assertTrue(result["candidates"][0]["terrain_assessed"])
+        self.assertGreaterEqual(len(result["candidates"][0]["terrain_visibility_targets"]), 2)
+
+    def test_synthetic_ridge_has_line_of_sight_to_two_valley_targets(self):
+        ridge = (37.5, -122.2)
+
+        def ridge_elevation(_datasets, lat, lon):
+            return 250.0 if (lat, lon) == ridge else 0.0
+
+        with mock.patch("repeater_planner._sample_elevation", side_effect=ridge_elevation):
+            west_valley = planner._los([object()], ridge, (37.5, -122.22), 12, 2)
+            east_valley = planner._los([object()], ridge, (37.5, -122.18), 12, 2)
+        self.assertTrue(west_valley)
+        self.assertTrue(east_valley)
+
+    def test_terrain_line_of_sight_accounts_for_earth_curvature(self):
+        def flat_elevation(_datasets, lat, _lon):
+            return 0.0 if lat in (0.0, 0.7) else 0.0
+
+        with mock.patch("repeater_planner._sample_elevation", side_effect=flat_elevation):
+            long_path = planner._los([object()], (0, 0), (0.7, 0), 10, 10)
+            short_path = planner._los([object()], (0, 0), (0.005, 0), 10, 10)
+        self.assertFalse(long_path)
+        self.assertTrue(short_path)
+
+    def test_no_geographic_backhaul_is_flagged_even_with_weak_area_targets(self):
+        result = planner.plan_repeater_sites(
+            make_rows(), [], planner.validate_plan_request(PLAN)
+        )
+        self.assertTrue(result["candidates"])
+        self.assertFalse(result["candidates"][0]["geographic_backhaul_available"])
+        self.assertEqual(result["candidates"][0]["score_breakdown"]["geographic_backhaul_potential"], 0)
+        self.assertGreater(result["candidates"][0]["score_breakdown"]["surveyed_weak_or_uncertain_area_access"], 0)
+        self.assertTrue(any("No known repeater" in warning for warning in result["candidates"][0]["warnings"]))
+
+    def test_unsurveyed_area_is_not_fabricated_as_a_dead_zone(self):
+        rows = [row for row in make_rows(packets=True) if row["kind"] == "packet"]
+        result = planner.plan_repeater_sites(rows, directory(), planner.validate_plan_request(PLAN))
+        self.assertEqual(result["uncertain_survey_targets"], [])
+        self.assertEqual(result["survey"]["track_sessions"], 0)
+        self.assertIn("not proof of a dead zone", result["evidence_note"])
+
+    def test_sparse_packets_invalid_gps_and_invalid_rssi_are_reported(self):
+        rows = make_rows(packets=False)
+        rows.extend([
+            {
+                "kind": "packet", "ts": "one-packet", "lat": 37.50, "lon": -122.20,
+                "rssi": -95, "snr": None, "payload_hex": "000000000001aa",
+                "node_id": "node-one", "session_id": "survey-a",
+            },
+            {
+                "kind": "packet", "ts": "bad-gps", "lat": 91, "lon": -122.2,
+                "rssi": -90, "snr": 1, "payload_hex": "", "node_id": None,
+                "session_id": "survey-a",
+            },
+            {
+                "kind": "packet", "ts": "bad-rssi", "lat": 37.5, "lon": -122.2,
+                "rssi": None, "snr": 1, "payload_hex": "", "node_id": None,
+                "session_id": "survey-a",
+            },
+        ])
+        result = planner.plan_repeater_sites(rows, directory(), planner.validate_plan_request(PLAN))
+        self.assertEqual(result["survey"]["packet_reception_count"], 1)
+        self.assertEqual(result["evidence_diagnostics"]["invalid_gps"], 1)
+        self.assertEqual(result["evidence_diagnostics"]["invalid_rssi"], 1)
+        self.assertGreater(result["survey"]["surveyed_uncertain_cells"], 0)
+
+    def test_missing_dem_falls_back_to_geographic_only_scores(self):
+        with mock.patch(
+            "repeater_planner._open_dem",
+            return_value=([], "Terrain unavailable", "No DEM_DATA_DIR is configured"),
+        ):
+            result = planner.plan_repeater_sites(
+                make_rows(), directory(), planner.validate_plan_request(PLAN), dem_dir=None
+            )
+        self.assertEqual(result["terrain_status"], "Terrain unavailable")
+        self.assertIn("preliminary geographic", result["coverage_footprint_status"])
+        self.assertIsNone(result["candidates"][0]["score_breakdown"]["terrain_visibility"])
+        self.assertTrue(any("Geographic-only" in warning for warning in result["candidates"][0]["warnings"]))
+
+    def test_partial_dem_keeps_geographic_candidates_and_reports_missing_terrain(self):
+        class FakeDataset:
+            def close(self):
+                pass
+
+        def partial_elevation(_datasets, lat, lon):
+            return 100.0 if lat < 37.5 else None
+
+        with mock.patch(
+            "repeater_planner._open_dem",
+            return_value=([FakeDataset()], "Terrain analysis performed", None),
+        ), mock.patch("repeater_planner._sample_elevation", side_effect=partial_elevation):
+            result = planner.plan_repeater_sites(
+                make_rows(), directory(), planner.validate_plan_request(PLAN), dem_dir="/fake-dem"
+            )
+        self.assertEqual(result["terrain_status"], "Terrain analysis partial")
+        self.assertGreater(result["terrain_coverage"]["candidate_sites_without_elevation"], 0)
+        self.assertTrue(result["candidates"])
+        self.assertIn("candidate grid points lack elevation data", result["terrain_warning"])
+
+    def test_observed_strong_reception_overlap_is_a_cautious_penalty_proxy(self):
+        candidate = {"lat": 37.5, "lon": -122.2}
+        request = planner.validate_plan_request(PLAN)
+        no_overlap = planner._base_candidate_score(candidate, [], [], directory(), request, 50)
+        overlap = planner._base_candidate_score(
+            candidate,
+            [],
+            [{"lat": 37.5, "lon": -122.2, "rssi": -80, "weak": False}] * 5,
+            directory(),
+            request,
+            50,
+        )
+        self.assertEqual(no_overlap["score_breakdown"]["observed_strong_reception_overlap_proxy"], 100)
+        self.assertEqual(overlap["score_breakdown"]["observed_strong_reception_overlap_proxy"], 0)
+        self.assertLess(overlap["score"], no_overlap["score"])
+
+    def test_grid_area_observation_and_field_limits(self):
+        for invalid in (
+            {**PLAN, "grid_size": 23},
+            {**PLAN, "grid_size": 8},
+            {**PLAN, "area": {"south": 0, "west": 0, "north": 2, "east": 2}},
+            {**PLAN, "max_radius_km": 51},
+            {**PLAN, "candidate_height_m": True},
+        ):
+            with self.subTest(invalid=invalid):
+                with self.assertRaises((ValueError, planner.PlanningLimitError)):
+                    planner.validate_plan_request(invalid)
+        request = planner.validate_plan_request(PLAN)
+        with self.assertRaises(planner.PlanningLimitError):
+            planner.plan_repeater_sites([{}] * (planner.MAX_PLANNING_ROWS + 1), [], request)
+
+    def test_scoring_weights_are_configurable_validated_and_normalized(self):
+        area_only = {name: 0 for name in planner.SCORING_WEIGHTS}
+        area_only["surveyed_weak_or_uncertain_area_access"] = 1
+        request = planner.validate_plan_request({**PLAN, "score_weights": area_only})
+        self.assertAlmostEqual(sum(request["score_weights"].values()), 1)
+        self.assertEqual(request["score_weights"]["surveyed_weak_or_uncertain_area_access"], 1)
+        self.assertEqual(request["score_weights"]["geographic_backhaul_potential"], 0)
+        for invalid_weights in (
+            {"not_a_factor": 0.5},
+            {"terrain_visibility": 1.5},
+            {"terrain_visibility": True},
+            {name: 0 for name in planner.SCORING_WEIGHTS},
+        ):
+            with self.subTest(invalid_weights=invalid_weights):
+                with self.assertRaises(ValueError):
+                    planner.validate_plan_request({**PLAN, "score_weights": invalid_weights})
+
+    def test_api_is_read_only_and_returns_bounded_plan(self):
+        with server.connect() as connection:
+            connection.execute(
+                "INSERT INTO repeaters(public_key,name,lat,lon) VALUES(?,?,?,?)",
+                (KEY, "Existing relay", 37.5, -122.29),
+            )
+            for row in make_rows():
+                connection.execute(
+                    """INSERT INTO observations
+                       (kind,ts,lat,lon,rssi,snr,payload_hex,node_id,session_id)
+                       VALUES(?,?,?,?,?,?,?,?,?)""",
+                    tuple(row[name] for name in (
+                        "kind", "ts", "lat", "lon", "rssi", "snr",
+                        "payload_hex", "node_id", "session_id",
+                    )),
+                )
+            before_counts = (
+                connection.execute("SELECT COUNT(*) FROM observations").fetchone()[0],
+                connection.execute("SELECT COUNT(*) FROM sessions").fetchone()[0],
+                connection.execute("SELECT COUNT(*) FROM repeaters").fetchone()[0],
+            )
+            before_schema = {
+                row["name"]: tuple(column["name"] for column in connection.execute(f"PRAGMA table_info({row['name']})"))
+                for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")
+            }
+
+        response = self.client.post("/api/lab/plan", json=PLAN)
+        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertIn("candidates", response.get_json())
+        with server.connect() as connection:
+            after_counts = (
+                connection.execute("SELECT COUNT(*) FROM observations").fetchone()[0],
+                connection.execute("SELECT COUNT(*) FROM sessions").fetchone()[0],
+                connection.execute("SELECT COUNT(*) FROM repeaters").fetchone()[0],
+            )
+            after_schema = {
+                row["name"]: tuple(column["name"] for column in connection.execute(f"PRAGMA table_info({row['name']})"))
+                for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")
+            }
+        self.assertEqual(after_counts, before_counts)
+        self.assertEqual(after_schema, before_schema)
+
+    def test_api_validates_input_and_preserves_existing_coverage_api(self):
+        self.assertEqual(self.client.post("/api/lab/plan", json=[]).status_code, 400)
+        self.assertEqual(
+            self.client.post("/api/lab/plan", json={**PLAN, "grid_size": 23}).status_code,
+            400,
+        )
+        self.assertEqual(self.client.get("/api/coverage").status_code, 200)
+        self.assertEqual(self.client.get("/health").get_json(), {"status": "ok"})
+
+    def test_candidate_connections_classify_clear_blocked_and_missing_dem(self):
+        class FakeDataset:
+            def close(self):
+                pass
+
+        candidate = {"lat": 37.5, "lon": -122.2}
+        request = planner.validate_connection_request({
+            "candidate": candidate,
+            "area": AREA,
+            "candidate_height_m": 12,
+            "existing_height_m": 10,
+            "max_radius_km": 15,
+        })
+        repeaters = [
+            {"name": "Clear relay", "lat": 37.5, "lon": -122.21},
+            {"name": "Blocked relay", "lat": 37.5, "lon": -122.22},
+            {"name": "No coverage relay", "lat": 37.5, "lon": -122.23},
+        ]
+        with mock.patch(
+            "repeater_planner._open_dem",
+            return_value=([FakeDataset()], "Terrain analysis performed", None),
+        ), mock.patch(
+            "repeater_planner._los",
+            side_effect=[True, False, None],
+        ):
+            result = planner.assess_candidate_connections(candidate, repeaters, request, "/fake-dem")
+        self.assertEqual(
+            [connection["status"] for connection in result["connections"]],
+            ["terrain_clear", "terrain_blocked", "terrain_unavailable"],
+        )
+        self.assertEqual(result["counts"], {
+            "terrain_clear": 1,
+            "terrain_blocked": 1,
+            "unassessed": 0,
+            "terrain_unavailable": 1,
+        })
+        self.assertEqual(result["connections"][0]["name"], "Clear relay")
+        self.assertGreater(result["connections"][1]["distance_km"], result["connections"][0]["distance_km"])
+        self.assertEqual(result["antenna_heights_m"], {"candidate": 12, "existing_repeater": 10})
+
+        with mock.patch(
+            "repeater_planner._open_dem",
+            return_value=([], "Terrain unavailable", "No DEM"),
+        ), mock.patch("repeater_planner._los") as los:
+            unavailable = planner.assess_candidate_connections(candidate, repeaters[:1], request)
+        los.assert_not_called()
+        self.assertEqual(unavailable["connections"][0]["status"], "terrain_unavailable")
+        self.assertIn("No usable local DEM", unavailable["connections"][0]["detail"])
+
+        with mock.patch(
+            "repeater_planner._open_dem",
+            return_value=([FakeDataset()], "Terrain analysis performed", None),
+        ), mock.patch("repeater_planner._los") as los, mock.patch(
+            "repeater_planner.time.monotonic",
+            side_effect=[0, planner.CONNECTION_TIME_LIMIT_SECONDS + 1],
+        ):
+            unassessed = planner.assess_candidate_connections(candidate, repeaters[:1], request, "/fake-dem")
+        los.assert_not_called()
+        self.assertEqual(unassessed["connections"][0]["status"], "unassessed")
+
+    def test_candidate_connections_filter_radius_and_enforce_assessment_limit(self):
+        class FakeDataset:
+            def close(self):
+                pass
+
+        candidate = {"lat": 37.5, "lon": -122.2}
+        request = planner.validate_connection_request({
+            "candidate": candidate,
+            "area": AREA,
+            "candidate_height_m": 12,
+            "existing_height_m": 10,
+            "max_radius_km": 15,
+        })
+        repeaters = [
+            {"name": f"Relay {index:02}", "lat": 37.5, "lon": -122.2 - index * 0.0001}
+            for index in range(planner.MAX_CONNECTION_ASSESSMENTS + 5)
+        ]
+        repeaters.append({"name": "Out of radius", "lat": 37.5, "lon": -122.6})
+        with mock.patch(
+            "repeater_planner._open_dem",
+            return_value=([FakeDataset()], "Terrain analysis performed", None),
+        ), mock.patch("repeater_planner._los", return_value=True) as los:
+            result = planner.assess_candidate_connections(candidate, repeaters, request, "/fake-dem")
+        self.assertEqual(los.call_count, planner.MAX_CONNECTION_ASSESSMENTS)
+        self.assertEqual(result["assessment_count"], planner.MAX_CONNECTION_ASSESSMENTS)
+        self.assertEqual(result["connection_count"], planner.MAX_CONNECTION_ASSESSMENTS + 5)
+        self.assertEqual(result["omitted_connection_count"], 5)
+        self.assertEqual(result["counts"]["unassessed"], 5)
+        self.assertNotIn("Out of radius", [item["name"] for item in result["connections"]])
+        self.assertEqual(result["connections"][0]["name"], "Relay 00")
+
+    def test_candidate_connections_api_validates_read_only_and_preserves_coverage(self):
+        class FakeDataset:
+            def close(self):
+                pass
+
+        with server.connect() as connection:
+            connection.executemany(
+                "INSERT INTO repeaters(public_key,name,lat,lon) VALUES(?,?,?,?)",
+                [
+                    (KEY, "Existing relay", 37.5, -122.29),
+                    ("bb" + "22" * 31, "Nearby relay", 37.5, -122.28),
+                ],
+            )
+            before = (
+                connection.execute("SELECT COUNT(*) FROM observations").fetchone()[0],
+                connection.execute("SELECT COUNT(*) FROM sessions").fetchone()[0],
+                connection.execute("SELECT COUNT(*) FROM repeaters").fetchone()[0],
+            )
+        body = {
+            "candidate": {"lat": 37.5, "lon": -122.2},
+            "area": AREA,
+            "candidate_height_m": 12,
+            "existing_height_m": 10,
+            "max_radius_km": 15,
+        }
+        with mock.patch(
+            "repeater_planner._open_dem",
+            return_value=([FakeDataset()], "Terrain analysis performed", None),
+        ), mock.patch("repeater_planner._los", return_value=True):
+            response = self.client.post("/api/lab/connections", json=body)
+        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertEqual([item["name"] for item in response.get_json()["connections"]], [
+            "Nearby relay", "Existing relay",
+        ])
+        self.assertTrue(all(item["status"] == "terrain_clear" for item in response.get_json()["connections"]))
+        self.assertEqual(self.client.get("/api/coverage").status_code, 200)
+        invalid = self.client.post(
+            "/api/lab/connections",
+            json={**body, "candidate": {"lat": 38, "lon": -122.2}},
+        )
+        self.assertEqual(invalid.status_code, 400)
+        with server.connect() as connection:
+            after = (
+                connection.execute("SELECT COUNT(*) FROM observations").fetchone()[0],
+                connection.execute("SELECT COUNT(*) FROM sessions").fetchone()[0],
+                connection.execute("SELECT COUNT(*) FROM repeaters").fetchone()[0],
+            )
+        self.assertEqual(after, before)
+
+    def test_hillshade_endpoint_returns_bounded_transparent_png_and_coverage(self):
+        memory = MemoryFile()
+        dataset = memory.open(
+            driver="GTiff",
+            width=100,
+            height=100,
+            count=1,
+            dtype="float32",
+            crs="EPSG:27700",
+            transform=from_origin(400_000, 220_000, 50, 50),
+            nodata=-9999,
+        )
+        values = np.indices((100, 100))[0].astype("float32") + 120
+        values[:, 50:] = -9999
+        dataset.write(values, 1)
+        west, south, east, north = transform_bounds(
+            "EPSG:27700", "EPSG:4326", 400_000, 215_000, 405_000, 220_000
+        )
+        query = {
+            "south": south,
+            "west": west,
+            "north": north,
+            "east": east,
+        }
+        try:
+            with mock.patch(
+                "app._open_dem",
+                return_value=([dataset], "Terrain analysis performed", None),
+            ):
+                response = self.client.get("/api/lab/terrain/hillshade.png", query_string=query)
+            self.assertEqual(response.status_code, 200, response.get_json())
+            self.assertEqual(response.mimetype, "image/png")
+            self.assertTrue(response.data.startswith(b"\x89PNG\r\n\x1a\n"))
+            self.assertLess(float(response.headers["X-DEM-Coverage-Percent"]), 100)
+        finally:
+            dataset.close()
+            memory.close()
+
+    def test_hillshade_endpoint_reports_unavailable_dem_invalid_bounds_and_limits(self):
+        with mock.patch("app._open_dem", return_value=([], "Terrain unavailable", "No DEM")):
+            missing = self.client.get(
+                "/api/lab/terrain/hillshade.png",
+                query_string={"south": 51.5, "west": -1.8, "north": 51.7, "east": -1.5},
+            )
+        self.assertEqual(missing.status_code, 404)
+        self.assertEqual(
+            self.client.get("/api/lab/terrain/hillshade.png").status_code,
+            400,
+        )
+        too_large = self.client.get(
+            "/api/lab/terrain/hillshade.png",
+            query_string={"south": 51, "west": -2, "north": 52, "east": -1},
+        )
+        self.assertEqual(too_large.status_code, 413)
+
+    def test_planner_ui_has_responsive_map_candidate_and_hillshade_controls(self):
+        response = self.client.get("/")
+        self.assertEqual(response.status_code, 200)
+        template = response.get_data(as_text=True)
+        for marker in (
+            'id="mapView"',
+            'id="plannerMapPanel"',
+            'max-height:75vh',
+            '@media(max-width:760px)',
+            'grid-template-rows:max-content max-content max-content',
+            'grid-template-rows:52vh max-content',
+            'width:min(32vw,260px)',
+            'id="hillshadeToggle"',
+            'aria-label="Map legend"',
+            'function selectCandidate(rank)',
+            "marker.setIcon(candidateIcon(item,item.rank===rank))",
+            "function showAllCandidates()",
+            "fetch('/api/lab/connections'",
+            'id="showAllCandidates"',
+            "Terrain unavailable",
+            "visibility-clear",
+            "labMap.closePopup()",
+            "focusConnections",
+            "marker.setOpacity(item.rank===rank?1:.24)",
+            "layers.candidates.addTo(labMap);layers.repeaters.addTo(labMap)",
+            "grid-template-columns:repeat(2,minmax(0,1fr))",
+            "labMap.invalidateSize({pan:false})",
+            "No candidates were returned for this area and evidence.",
+        ):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, template)
+
+
+if __name__ == "__main__":
+    unittest.main()
