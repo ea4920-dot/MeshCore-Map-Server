@@ -37,4 +37,4 @@ jobs:
           context: .
           push: true
           platforms: linux/amd64,linux/arm64
-          tags: ghcr.io/ea4920-dot/meshcore-map-server:0.3.0
+          tags: ghcr.io/ea4920-dot/meshcore-map-server:${{ github.ref_name }}
