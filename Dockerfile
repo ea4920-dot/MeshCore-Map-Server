@@ -1,17 +1,33 @@
+
 FROM python:3.12-slim
+
 WORKDIR /app
+ENV PYTHONPATH=/app
+
 COPY requirements.txt .
+
 RUN apt-get update \
     && apt-get install -y --no-install-recommends libexpat1 \
     && pip install --no-cache-dir --only-binary=:all: -r requirements.txt \
     && useradd -u 10001 -m appuser \
     && rm -rf /var/lib/apt/lists/*
+
 COPY app.py .
 COPY coverage.py .
 COPY location_lab.py .
 COPY repeater_planner.py .
+COPY repeater_sync.py .
+
+COPY scripts/repeater_sync_loop.py ./scripts/
+COPY scripts/start_server.sh ./scripts/
+
 COPY templates ./templates
-RUN mkdir -p /data && chown appuser:appuser /data
+
+RUN mkdir -p /data \
+    && chown appuser:appuser /data
+
 USER appuser
+
 EXPOSE 8080
-CMD ["gunicorn","--bind","0.0.0.0:8080","--workers","2","--threads","4","--timeout","60","app:app"]
+
+CMD ["sh", "scripts/start_server.sh"]

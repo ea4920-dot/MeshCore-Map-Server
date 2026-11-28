@@ -5,6 +5,7 @@ from pathlib import Path
 from flask import Flask, request, jsonify, render_template, Response
 from werkzeug.exceptions import RequestEntityTooLarge
 from coverage import build_index, classify, normalize_directory
+from repeater_sync import SOURCE_URL
 from location_lab import (
     MAX_ESTIMATE_OBSERVATIONS,
     MAX_OBSERVATION_SCAN,
@@ -297,6 +298,63 @@ def import_repeaters():
         c.execute('DELETE FROM repeaters')
         c.executemany('INSERT INTO repeaters(public_key,name,lat,lon) VALUES(:public_key,:name,:lat,:lon)', repeaters)
     return jsonify(status='saved', repeaters=len(repeaters))
+
+
+@app.get('/api/repeaters/directory')
+def repeater_directory():
+    """Read-only directory for WarDriver clients."""
+    with connect() as c:
+        rows = c.execute(
+            """
+            SELECT public_key, name, lat, lon
+            FROM repeaters
+            ORDER BY name, public_key
+            """
+        ).fetchall()
+
+    return jsonify({
+        "repeaters": [
+            {
+                "public_key": row["public_key"],
+                "name": row["name"],
+                "type": 2,
+                "latitude": row["lat"],
+                "longitude": row["lon"],
+            }
+            for row in rows
+        ],
+        "count": len(rows),
+    })
+
+
+@app.get('/api/repeaters/sync-status')
+def repeater_sync_status():
+    """Return the most recent successful directory refresh."""
+    with connect() as c:
+        table_exists = c.execute(
+            """
+            SELECT 1 FROM sqlite_master
+            WHERE type = 'table' AND name = 'repeater_sync_meta'
+            """
+        ).fetchone()
+
+        metadata = {}
+        if table_exists:
+            metadata = dict(c.execute(
+                "SELECT key, value FROM repeater_sync_meta"
+            ).fetchall())
+
+        total = c.execute(
+            "SELECT COUNT(*) FROM repeaters"
+        ).fetchone()[0]
+
+    return jsonify({
+        "source": SOURCE_URL,
+        "last_success": metadata.get("last_success"),
+        "last_count": int(metadata.get("last_count", 0)),
+        "stored_repeaters": total,
+    })
+
 
 @app.get('/api/coverage')
 def coverage():
