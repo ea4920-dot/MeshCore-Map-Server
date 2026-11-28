@@ -23,11 +23,11 @@ The OS ASCII grids have 200×200 samples at 50 m spacing and do not include a NO
 From the repository root, after downloading the official archive to `dem-data/source/terr50_gagg_gb.zip`, run:
 
 ```sh
-docker build -t meshcore-map-server:0.4.0-dev .
+docker build -t meshcore-map-server:0.4.1-dev .
 docker run --rm --user 0:0 \
   -v "$PWD/dem-data:/dem" \
   -v "$PWD/scripts/prepare_os_terrain50.py:/tools/prepare_os_terrain50.py:ro" \
-  --entrypoint python3 meshcore-map-server:0.4.0-dev \
+  --entrypoint python3 meshcore-map-server:0.4.1-dev \
   /tools/prepare_os_terrain50.py
 ```
 
@@ -37,7 +37,7 @@ To inspect the generated raster:
 
 ```sh
 docker run --rm -v "$PWD/dem-data:/dem:ro" \
-  --entrypoint gdalinfo meshcore-map-server:0.4.0-dev \
+  --entrypoint gdalinfo meshcore-map-server:0.4.1-dev \
   /dem/os_terrain50_swindon_oxfordshire.tif
 ```
 

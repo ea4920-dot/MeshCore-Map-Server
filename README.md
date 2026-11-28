@@ -1,4 +1,4 @@
-# MeshCore Map Server v0.4.0-dev — Docker
+# MeshCore Map Server v0.4.1-dev — Docker
 
 A compatible update to the original WarDriver map server. It keeps the existing `/api/sessions` upload contract, session IDs, SQLite tables, and persistent `./data` directory.
 
@@ -24,11 +24,27 @@ With local DEM coverage, approximate terrain line of sight is sampled between ca
 
 ### Optional Ordnance Survey Terrain 50
 
-The planner supports locally prepared [OS Terrain 50](https://osdatahub.os.uk/data/downloads/open/Terrain50) grids under the Open Government Licence v3.0. The optional 50 m DEM and map hillshade are read from `DEM_DATA_DIR`; they are not copied into the Docker image or uploaded to a remote service. Missing raster coverage remains unavailable, and any terrain line of sight is only approximate.
+The planner supports locally prepared [OS Terrain 50](https://osdatahub.os.uk/data/downloads/open/Terrain50) grids under the Open Government Licence v3.0. Terrain can be mounted locally or uploaded directly to the server's persistent data volume. Missing raster coverage remains unavailable, and any terrain line of sight is only approximate.
 
 See [dem-data/README.md](./dem-data/README.md) for the official source/licence attribution, the exact 272 tiles currently prepared for the Swindon/Oxfordshire area, checksum, extraction/conversion command, and coverage notes. The local GeoTIFF is created outside the image with GDAL and mounted read-only at `/dem`. The bounded, read-only `GET /api/lab/terrain/hillshade.png` endpoint renders only a 256×256 transparent overlay for a valid planning rectangle.
 
 The experimental read-only planning API is `POST /api/lab/plan`. Its JSON body contains `area` (`south`, `west`, `north`, `east`), `candidate_height_m`, `existing_height_m`, `max_radius_km`, `recommendation_count` (3–5), and odd `grid_size` (5–21). An optional `score_weights` object accepts the six named factor weights, each between 0 and 1; omitted factors use the defaults returned in the response. It reads existing observations and directory rows only; it does not modify observations, sessions, or repeaters. Work is bounded to a 10,000-row observation scan, 10,000 directory entries, 500 scoring targets, a 21×21 candidate grid, terrain line-of-sight checks at 40 candidate sites, 36 terrain targets, 16 DEM files, and a 12-second calculation budget. Elevation is sampled at candidate grid points separately; terrain paths outside the 40-site LOS cap remain explicitly unassessed. Excessive input returns a clear error. Existing `/health`, upload, session, repeater import, and coverage APIs remain unchanged.
+
+### Upload terrain from a terminal
+
+`POST /api/terrain/upload` accepts a single-band GeoTIFF as binary `application/octet-stream` and requires the same `UPLOAD_TOKEN` using `Authorization: Bearer …` as the existing upload APIs. Uploads are streamed, validated, and atomically installed as the fixed filename `uploaded-terrain.tif`; the default directory is `/data/dem` inside the existing persistent `/data` volume. Set `DEM_DATA_DIR` to another **writable** DEM directory if required. The maximum upload size defaults to 250 MiB and can be changed independently with `MAX_DEM_UPLOAD_BYTES`. No filename or path is accepted from the request, and the upload cannot target the SQLite database.
+
+```sh
+curl --fail-with-body \
+  -H "Authorization: Bearer $UPLOAD_TOKEN" \
+  -H "Content-Type: application/octet-stream" \
+  --data-binary @dem-data/os_terrain50_swindon_oxfordshire.tif \
+  http://127.0.0.1:8086/api/terrain/upload
+
+curl --fail http://127.0.0.1:8086/api/terrain/status
+```
+
+Keep the configured DEM directory writable by the application container. In particular, do not set `DEM_DATA_DIR` to a read-only mount when uploading; use `/data/dem` to install the file into the existing persistent volume. The planner and terrain status endpoint discover newly uploaded files without restarting the container. `GET /api/terrain/status` reports the installed filename and raster metadata, but never returns the configured server path or upload token.
 
 Selecting a ranked candidate requests individual nearby repeater paths from the read-only `POST /api/lab/connections` endpoint. The JSON body contains the selected `candidate` (`lat`, `lon`), the plan `area`, `candidate_height_m`, `existing_height_m`, and `max_radius_km`. Candidate coordinates must lie inside the validated plan area. The endpoint considers only directory repeaters within that radius, assesses the nearest 40 at most, and has a five-second terrain calculation budget. Each returned path is labelled terrain clear, terrain blocked, unassessed, or terrain unavailable; repeaters omitted by the cap are counted as unassessed. Missing DEM samples are never classified as blocked. These sampled terrain paths are not evidence of radio connectivity, and no packets or pings are sent. The planner map hides unrelated candidate-to-repeater paths while a candidate is focused; ranking and score calculations are unchanged.
 
@@ -37,7 +53,7 @@ Selecting a ranked candidate requests individual nearby repeater paths from the 
 Build and exercise the planner separately from production using port `8086` and the dedicated named test volume. Keep any existing test volume; do not substitute a production data mount:
 
 ```sh
-docker build -t meshcore-map-server:0.4.0-dev .
+docker build -t meshcore-map-server:0.4.1-dev .
 docker stop meshcore-location-lab
 docker rm meshcore-location-lab
 docker run -d --name meshcore-location-lab \
@@ -45,7 +61,7 @@ docker run -d --name meshcore-location-lab \
   -v meshcore-location-lab-test-data:/data \
   -e DEM_DATA_DIR=/dem \
   -v "$PWD/dem-data:/dem:ro" \
-  meshcore-map-server:0.4.0-dev
+  meshcore-map-server:0.4.1-dev
 curl --fail http://127.0.0.1:8086/health
 curl --fail http://127.0.0.1:8086/api/coverage
 ```

@@ -1,7 +1,9 @@
 import os, json, sqlite3, hmac, math
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from flask import Flask, request, jsonify, render_template, Response
+from werkzeug.exceptions import RequestEntityTooLarge
 from coverage import build_index, classify, normalize_directory
 from location_lab import (
     MAX_ESTIMATE_OBSERVATIONS,
@@ -32,6 +34,8 @@ TOKEN = os.getenv('UPLOAD_TOKEN', '')
 ORIGIN = os.getenv('ALLOWED_ORIGIN', 'https://ea4920-dot.github.io')
 app = Flask(__name__)
 app.config['MAX_CONTENT_LENGTH'] = int(os.getenv('MAX_UPLOAD_BYTES', '10485760'))
+MAX_DEM_UPLOAD_BYTES = int(os.getenv('MAX_DEM_UPLOAD_BYTES', str(250 * 1024 * 1024)))
+DEM_FILENAME = 'uploaded-terrain.tif'
 
 def connect():
     c = sqlite3.connect(DB)
@@ -63,6 +67,75 @@ def authorized():
     supplied = request.headers.get('Authorization', '').removeprefix('Bearer ').strip()
     return bool(TOKEN) and hmac.compare_digest(supplied, TOKEN)
 
+
+def dem_directory():
+    return Path(os.getenv('DEM_DATA_DIR') or DATA / 'dem')
+
+
+def inspect_dem_file(path):
+    import numpy as np
+    import rasterio
+    from rasterio.warp import transform_bounds
+
+    try:
+        with rasterio.open(path) as dataset:
+            if dataset.driver != 'GTiff':
+                raise ValueError('File is not a GeoTIFF raster')
+            if dataset.crs is None:
+                raise ValueError('GeoTIFF must define a coordinate reference system')
+            if dataset.count != 1:
+                raise ValueError('GeoTIFF must contain exactly one elevation band')
+            if dataset.width < 2 or dataset.height < 2:
+                raise ValueError('Elevation raster dimensions must be at least 2 by 2 pixels')
+            if dataset.width > 100_000 or dataset.height > 100_000:
+                raise ValueError('Elevation raster dimensions exceed the supported maximum')
+            if dataset.width * dataset.height > 250_000_000:
+                raise ValueError('Elevation raster contains too many pixels')
+            if dataset.dtypes[0] not in {
+                'uint8', 'int8', 'uint16', 'int16', 'uint32', 'int32',
+                'uint64', 'int64', 'float32', 'float64',
+            }:
+                raise ValueError('Elevation band must use a supported numeric data type')
+            resolution = tuple(abs(float(value)) for value in dataset.res)
+            if any(not math.isfinite(value) or value <= 0 for value in resolution):
+                raise ValueError('GeoTIFF must have a valid non-zero pixel resolution')
+            bounds = transform_bounds(dataset.crs, 'EPSG:4326', *dataset.bounds, densify_pts=21)
+            if not all(math.isfinite(value) for value in bounds):
+                raise ValueError('GeoTIFF geographic bounds are not finite')
+            if not (-180 <= bounds[0] <= 180 and -90 <= bounds[1] <= 90
+                    and -180 <= bounds[2] <= 180 and -90 <= bounds[3] <= 90
+                    and bounds[0] < bounds[2] and bounds[1] < bounds[3]):
+                raise ValueError('GeoTIFF geographic bounds are invalid')
+
+            samples = []
+            for row in (0, dataset.height // 2, dataset.height - 1):
+                for col in (0, dataset.width // 2, dataset.width - 1):
+                    try:
+                        value = next(dataset.sample([dataset.xy(row, col)]))[0]
+                    except (IndexError, ValueError, TypeError, StopIteration):
+                        continue
+                    if dataset.nodata is not None and value == dataset.nodata:
+                        continue
+                    if np.isfinite(value):
+                        samples.append(float(value))
+            if not samples:
+                raise ValueError('GeoTIFF contains no readable, non-nodata elevation samples')
+            return {
+                'crs': dataset.crs.to_string(),
+                'resolution': [resolution[0], resolution[1]],
+                'bounds': {
+                    'west': bounds[0],
+                    'south': bounds[1],
+                    'east': bounds[2],
+                    'north': bounds[3],
+                },
+                'width': dataset.width,
+                'height': dataset.height,
+            }
+    except (OSError, rasterio.errors.RasterioError) as error:
+        raise ValueError('File is not a readable GeoTIFF raster') from error
+
+
 def number(value, minimum=None, maximum=None):
     if value is None: return None
     v = float(value)
@@ -72,6 +145,95 @@ def number(value, minimum=None, maximum=None):
 
 @app.get('/health')
 def health(): return jsonify(status='ok')
+
+
+@app.post('/api/terrain/upload')
+def upload_terrain():
+    if not TOKEN:
+        return jsonify(error='Server upload token not configured'), 503
+    if not authorized():
+        return jsonify(error='Unauthorized'), 401
+    if request.mimetype != 'application/octet-stream':
+        return jsonify(error='Content-Type must be application/octet-stream'), 415
+    if MAX_DEM_UPLOAD_BYTES <= 0:
+        return jsonify(error='DEM uploads are disabled by server configuration'), 503
+
+    request.max_content_length = MAX_DEM_UPLOAD_BYTES
+    directory = dem_directory()
+    temporary_path = None
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(
+            mode='wb',
+            prefix='.terrain-upload-',
+            suffix='.tmp',
+            dir=directory,
+            delete=False,
+        ) as temporary:
+            temporary_path = Path(temporary.name)
+            size = 0
+            while True:
+                chunk = request.stream.read(1024 * 1024)
+                if not chunk:
+                    break
+                size += len(chunk)
+                if size > MAX_DEM_UPLOAD_BYTES:
+                    raise RequestEntityTooLarge()
+                temporary.write(chunk)
+            temporary.flush()
+            os.fsync(temporary.fileno())
+
+        if size == 0:
+            return jsonify(error='DEM upload is empty'), 400
+        metadata = inspect_dem_file(temporary_path)
+        destination = directory / DEM_FILENAME
+        os.replace(temporary_path, destination)
+        temporary_path = None
+        metadata.update(filename=DEM_FILENAME, size_bytes=size)
+        return jsonify(metadata), 201
+    except RequestEntityTooLarge:
+        return jsonify(
+            error='DEM upload exceeds the configured size limit',
+            maximum_bytes=MAX_DEM_UPLOAD_BYTES,
+        ), 413
+    except ValueError as error:
+        return jsonify(error='Invalid DEM GeoTIFF', detail=str(error)), 400
+    except OSError:
+        return jsonify(error='Unable to store DEM upload'), 500
+    finally:
+        if temporary_path is not None:
+            try:
+                temporary_path.unlink(missing_ok=True)
+            except OSError:
+                app.logger.exception('Failed to remove temporary DEM upload file')
+
+
+@app.get('/api/terrain/status')
+def terrain_status():
+    directory = dem_directory()
+    try:
+        files = sorted(
+            path for path in directory.iterdir()
+            if path.is_file() and path.suffix.lower() in ('.tif', '.tiff')
+        )
+    except OSError:
+        files = []
+    for path in files[:16]:
+        try:
+            metadata = inspect_dem_file(path)
+            size = path.stat().st_size
+        except (OSError, ValueError):
+            continue
+        return jsonify(
+            available=True,
+            filename=path.name,
+            size_bytes=size,
+            crs=metadata['crs'],
+            resolution=metadata['resolution'],
+            bounds=metadata['bounds'],
+        )
+    return jsonify(available=False, filename=None)
+
 
 @app.route('/api/sessions', methods=['POST', 'OPTIONS'])
 def upload():
@@ -252,7 +414,7 @@ def lab_estimate():
             scan_capped=capped,
         ), 413
 
-    dem_dir = os.getenv('DEM_DATA_DIR') or None
+    dem_dir = dem_directory()
     try:
         result = estimate_location(receptions, grid_size=grid_size, dem_dir=dem_dir)
     except InsufficientEvidence as error:
@@ -362,7 +524,7 @@ def lab_plan():
             rows,
             directory,
             plan_request,
-            dem_dir=os.getenv('DEM_DATA_DIR') or None,
+            dem_dir=dem_directory(),
         )
     except PlanningLimitError as error:
         return jsonify(error='Planning limit exceeded', detail=str(error)), 413
@@ -401,7 +563,7 @@ def lab_candidate_connections():
             connection_request['candidate'],
             [dict(row) for row in directory_rows],
             connection_request,
-            dem_dir=os.getenv('DEM_DATA_DIR') or None,
+            dem_dir=dem_directory(),
         )
     except (OSError, ValueError) as error:
         return jsonify(error='Connection assessment failed', detail=str(error)), 400
@@ -426,7 +588,7 @@ def lab_terrain_hillshade():
     except ValueError as error:
         return jsonify(error='Invalid hillshade bounds', detail=str(error)), 400
 
-    datasets, _, _ = _open_dem(os.getenv('DEM_DATA_DIR') or None)
+    datasets, _, _ = _open_dem(dem_directory())
     if not datasets:
         return jsonify(error='Terrain unavailable', detail='No local DEM data is available'), 404
 
