@@ -385,9 +385,11 @@ def lab_data():
     with connect() as c:
         directory = [dict(row) for row in c.execute('SELECT public_key,name FROM repeaters ORDER BY name,public_key')]
         rows = c.execute(
-            '''SELECT kind,ts,lat,lon,rssi,payload_hex,node_id,session_id
-               FROM observations ORDER BY id DESC LIMIT ?''',
-            (MAX_OBSERVATION_SCAN + 1,),
+            '''SELECT kind,ts,lat,lon,rssi,snr,payload_hex,node_id,session_id
+            FROM observations
+            WHERE kind='packet'
+            ORDER BY id DESC LIMIT ?''',
+        (MAX_OBSERVATION_SCAN + 1,),
         ).fetchall()
     capped = len(rows) > MAX_OBSERVATION_SCAN
     rows = rows[:MAX_OBSERVATION_SCAN]
