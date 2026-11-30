@@ -17,6 +17,7 @@ COPY coverage.py .
 COPY location_lab.py .
 COPY repeater_planner.py .
 COPY repeater_sync.py .
+COPY coverage_analysis.py .
 
 COPY scripts/repeater_sync_loop.py ./scripts/
 COPY scripts/start_server.sh ./scripts/
