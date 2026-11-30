@@ -27,6 +27,17 @@ from repeater_planner import (
     validate_connection_request,
     validate_plan_request,
 )
+from coverage_analysis import (
+    MAX_CELL_SIZE_M,
+    MIN_CELL_SIZE_M,
+    analyze_coverage,
+    prepare_repeater_index,
+)
+
+MAX_V2_DIRECTORY = 10000
+DEFAULT_V2_SCAN = 1000
+MAX_V2_SCAN = 5000
+MAX_V2_SESSION_LENGTH = 256
 
 DATA = Path(os.getenv('DATA_DIR', '/data'))
 DATA.mkdir(parents=True, exist_ok=True)
@@ -43,6 +54,14 @@ def connect():
     c.row_factory = sqlite3.Row
     c.execute('PRAGMA journal_mode=WAL')
     return c
+
+
+def connect_readonly():
+    uri = DB.resolve().as_uri() + '?mode=ro'
+    connection = sqlite3.connect(uri, uri=True, timeout=5)
+    connection.row_factory = sqlite3.Row
+    connection.execute('PRAGMA query_only=ON')
+    return connection
 
 def init():
     with connect() as c:
@@ -380,6 +399,153 @@ def coverage():
     heard = [{**r, 'likely_count': counts[r['public_key']]} for r in directory if counts.get(r['public_key'])]
     heard.sort(key=lambda r:(r['name'].casefold(),r['public_key']))
     return jsonify(points=points, heard_repeaters=heard, total_receptions=len(rows), shown=len(points), capped=len(rows)==limit, directory_count=len(directory))
+
+
+def _coverage_v2_parameters():
+    allowed = {
+        'session', 'repeater_key', 'limit', 'after_id',
+        'cell_size_m', 'required_snr_db',
+    }
+    unknown = set(request.args) - allowed
+    if unknown:
+        raise ValueError(f"Unknown query parameter: {sorted(unknown)[0]}")
+
+    values = {}
+    for name in allowed:
+        items = request.args.getlist(name)
+        if len(items) > 1:
+            raise ValueError(f"{name} must be provided at most once")
+        values[name] = items[0] if items else None
+
+    session = values['session']
+    if session is not None and (
+        not session
+        or len(session) > MAX_V2_SESSION_LENGTH
+        or any(ord(char) < 32 for char in session)
+    ):
+        raise ValueError(
+            f"session must contain 1 to {MAX_V2_SESSION_LENGTH} printable characters"
+        )
+
+    repeater_key = values['repeater_key']
+    if repeater_key is not None and (
+        len(repeater_key) != 64
+        or any(char not in '0123456789abcdef' for char in repeater_key)
+    ):
+        raise ValueError("repeater_key must be a 64-character lowercase public key")
+
+    def integer_parameter(name, default, minimum, maximum):
+        raw = values[name]
+        if raw is None:
+            return default
+        if len(raw) > 32 or not raw.isascii() or not raw.isdecimal():
+            raise ValueError(f"{name} must be an integer")
+        parsed = int(raw)
+        if not minimum <= parsed <= maximum:
+            raise ValueError(f"{name} must be between {minimum} and {maximum}")
+        return parsed
+
+    def number_parameter(name):
+        raw = values[name]
+        if raw is None:
+            return None
+        if len(raw) > 64:
+            raise ValueError(f"{name} must be a finite number")
+        try:
+            parsed = float(raw)
+        except ValueError as error:
+            raise ValueError(f"{name} must be a finite number") from error
+        if not math.isfinite(parsed):
+            raise ValueError(f"{name} must be a finite number")
+        return parsed
+
+    cell_size = number_parameter('cell_size_m')
+    if cell_size is not None and not MIN_CELL_SIZE_M <= cell_size <= MAX_CELL_SIZE_M:
+        raise ValueError(
+            f"cell_size_m must be between {MIN_CELL_SIZE_M:g} and "
+            f"{MAX_CELL_SIZE_M:g} metres"
+        )
+    return {
+        'session': session,
+        'repeater_key': repeater_key,
+        'limit': integer_parameter('limit', DEFAULT_V2_SCAN, 1, MAX_V2_SCAN),
+        'after_id': integer_parameter('after_id', 0, 0, 9_223_372_036_854_775_807),
+        'cell_size_m': cell_size if cell_size is not None else 100.0,
+        'required_snr_db': number_parameter('required_snr_db'),
+    }
+
+
+@app.get('/api/coverage/v2')
+def coverage_v2():
+    try:
+        parameters = _coverage_v2_parameters()
+    except ValueError as error:
+        return jsonify(error='Invalid coverage analysis query', detail=str(error)), 400
+
+    with connect_readonly() as connection:
+        directory_rows = connection.execute(
+            '''SELECT public_key,name,lat,lon
+               FROM repeaters
+               ORDER BY public_key
+               LIMIT ?''',
+            (MAX_V2_DIRECTORY + 1,),
+        ).fetchall()
+        if len(directory_rows) > MAX_V2_DIRECTORY:
+            return jsonify(
+                error='Coverage analysis limit exceeded',
+                detail=f'Repeater directory scan is limited to {MAX_V2_DIRECTORY} entries',
+            ), 413
+        directory = [dict(row) for row in directory_rows]
+        prepared_index = prepare_repeater_index(directory)
+        selected_key = parameters['repeater_key']
+        if selected_key and prepared_index.get_repeater(selected_key) is None:
+            return jsonify(error='Repeater not found in the imported directory'), 404
+
+        clauses = ['kind=?', 'id>?']
+        query_parameters = ['packet', parameters['after_id']]
+        if parameters['session'] is not None:
+            clauses.append('session_id=?')
+            query_parameters.append(parameters['session'])
+        query_parameters.append(parameters['limit'] + 1)
+        rows = connection.execute(
+            '''SELECT id,session_id,ts,lat,lon,rssi,snr,payload_hex,node_id
+               FROM observations
+               WHERE ''' + ' AND '.join(clauses) + '''
+               ORDER BY id ASC
+               LIMIT ?''',
+            query_parameters,
+        ).fetchall()
+
+    capped = len(rows) > parameters['limit']
+    scanned_rows = rows[:parameters['limit']]
+    try:
+        data = analyze_coverage(
+            [dict(row) for row in scanned_rows],
+            prepared_index,
+            cell_size_m=parameters['cell_size_m'],
+            required_snr_db=parameters['required_snr_db'],
+            repeater_key=selected_key,
+        )
+    except ValueError as error:
+        return jsonify(error='Coverage analysis limit exceeded', detail=str(error)), 413
+    last_scanned_id = scanned_rows[-1]['id'] if scanned_rows else None
+    data.update({
+        'session_filter': parameters['session'],
+        'repeater_filter': selected_key,
+        'repeater_filter_applies_to': ['receptions', 'attribution'],
+        'directory_count': len(directory),
+        'scan': {
+            'limit': parameters['limit'],
+            'after_id': parameters['after_id'],
+            'scanned': len(scanned_rows),
+            'returned_receptions': len(data['receptions']),
+            'capped': capped,
+            'has_more': capped,
+            'next_after_id': last_scanned_id if capped else None,
+        },
+    })
+    return jsonify(data)
+
 
 def lab_data():
     with connect() as c:

@@ -8,9 +8,12 @@ from coverage_analysis import (
     MATCH_UNIQUE,
     aggregate_receptions,
     calculate_snr_margin,
+    analyze_coverage,
+    analyze_reception_route,
     distance_to_candidate_repeaters,
     extract_route_candidates,
     geographical_distance_m,
+    prepare_repeater_index,
 )
 
 
@@ -62,6 +65,30 @@ class CoverageAnalysisTests(unittest.TestCase):
         )
         self.assertNotIn("repeater_key", final)
 
+    def test_route_analysis_includes_each_ambiguous_candidates_distance(self):
+        repeaters = [
+            {"public_key": ETA1_BASE_KEY, "lat": 51.5, "lon": -1.0},
+            {"public_key": OTHER_82_KEY, "lat": 52.0, "lon": -1.0},
+        ]
+        result = analyze_reception_route(
+            route_payload(["82"], 1),
+            {"lat": 51.501, "lon": -1.0},
+            repeaters,
+        )
+        final = result["identity"]["final_candidate"]
+
+        self.assertEqual(final["status"], MATCH_AMBIGUOUS)
+        self.assertEqual(len(final["candidate_distances"]), 2)
+        distances_by_key = {
+            entry["public_key"]: entry["distance_m"]
+            for entry in final["candidate_distances"]
+        }
+        self.assertLess(
+            distances_by_key[ETA1_BASE_KEY],
+            distances_by_key[OTHER_82_KEY],
+        )
+        self.assertNotIn("repeater_key", final)
+
     def test_extracts_intermediate_candidates_and_classifies_each_hop(self):
         repeater_a = "112233" + "aa" * 29
         repeater_b = "445566" + "bb" * 29
@@ -86,6 +113,48 @@ class CoverageAnalysisTests(unittest.TestCase):
             [repeater_a, repeater_b],
         )
         self.assertEqual(identity["final_candidate"]["hop_index"], 2)
+
+    def test_prepared_and_uncached_indexes_produce_identical_results(self):
+        repeaters = [
+            {"public_key": ETA1_BASE_KEY},
+            {"public_key": OTHER_82_KEY},
+            {"public_key": "445566" + "bb" * 29},
+        ]
+        prepared = prepare_repeater_index(repeaters)
+        payloads = [
+            route_payload(["82"], 1),
+            route_payload(["828f"], 2),
+            route_payload(["828f55"], 3),
+            route_payload(["828f55", "445566"], 3),
+        ]
+
+        for payload in payloads:
+            with self.subTest(payload=payload):
+                self.assertEqual(
+                    extract_route_candidates(payload, repeaters),
+                    extract_route_candidates(payload, prepared),
+                )
+
+    def test_candidate_expansion_is_bounded_without_truncating_identities(self):
+        repeaters = [
+            {"public_key": "aa" + f"{number:04x}" + "00" * 29}
+            for number in range(1600)
+        ]
+        payload = route_payload(["aa"] * 63, 1)
+
+        with self.assertRaisesRegex(ValueError, "candidate identities"):
+            extract_route_candidates(payload, repeaters)
+
+    def test_two_byte_eta1_prefix_is_a_unique_match(self):
+        result = extract_route_candidates(
+            route_payload(["828f"], 2),
+            [{"public_key": ETA1_BASE_KEY}, {"public_key": OTHER_82_KEY}],
+        )
+        self.assertEqual(result["identity"]["status"], MATCH_UNIQUE)
+        self.assertEqual(
+            result["identity"]["final_candidate"]["candidate_repeater_keys"],
+            [ETA1_BASE_KEY],
+        )
 
     def test_invalid_or_unsupported_routes_are_unknown(self):
         repeaters = [{"public_key": ETA1_BASE_KEY}]
@@ -123,12 +192,21 @@ class CoverageAnalysisTests(unittest.TestCase):
                 {"public_key": missing_key, "distance_m": None},
             ],
         )
+        result = analyze_reception_route(
+            route_payload(["111111"], 3),
+            {"lat": 51.5, "lon": -1.5},
+            [{"public_key": known_key, "lat": None, "lon": -1.5}],
+        )
+        self.assertIsNone(
+            result["identity"]["final_candidate"]["candidate_distances"][0]["distance_m"]
+        )
 
     def test_snr_margin_requires_explicit_threshold_and_rejects_invalid_values(self):
         self.assertEqual(calculate_snr_margin(7.5, 3), 4.5)
         self.assertEqual(calculate_snr_margin(-8, -10), 2)
         self.assertIsNone(calculate_snr_margin(None, 3))
         self.assertIsNone(calculate_snr_margin(float("nan"), 3))
+        self.assertIsNone(calculate_snr_margin(1e308, -1e308))
         with self.assertRaises(ValueError):
             calculate_snr_margin(5, float("inf"))
 
@@ -169,10 +247,14 @@ class CoverageAnalysisTests(unittest.TestCase):
         quality = result["cells"][0]["quality"]
         self.assertEqual(quality["median_rssi_dbm"], -80)
         self.assertEqual(quality["median_snr_db"], 6)
+        self.assertEqual(quality["snr_10th_percentile_db"], 4.4)
         self.assertEqual(quality["median_snr_margin_db"], 4)
         self.assertEqual(quality["observation_count"], 3)
         self.assertEqual(quality["snr_observation_count"], 2)
         self.assertEqual(quality["session_count"], 3)
+        self.assertFalse(quality["independent_reception_count_available"])
+        self.assertIsNone(quality["independent_reception_count"])
+        self.assertGreater(quality["reception_density_per_km2"], 0)
         self.assertEqual(result["diagnostics"]["duplicates"], 1)
         self.assertEqual(result["diagnostics"]["invalid_snr"], 1)
         self.assertEqual(result["diagnostics"]["invalid_coordinates"], 1)
@@ -192,6 +274,116 @@ class CoverageAnalysisTests(unittest.TestCase):
     def test_aggregation_rejects_unbounded_parameters(self):
         with self.assertRaises(ValueError):
             aggregate_receptions([], cell_size_m=0)
+
+    def test_attribution_counts_final_hash_widths_separately_from_intermediate(self):
+        repeaters = [
+            {"public_key": ETA1_BASE_KEY, "name": "ETA1 Base"},
+            {"public_key": OTHER_82_KEY, "name": "Other 82 repeater"},
+        ]
+        rows = [
+            {
+                "id": 1, "kind": "packet", "session_id": "s1",
+                "lat": 51.5, "lon": -1.5, "rssi": -90, "snr": 4,
+                "payload_hex": route_payload(["82"], 1),
+            },
+            {
+                "id": 2, "kind": "packet", "session_id": "s1",
+                "lat": 51.5, "lon": -1.5, "rssi": -91, "snr": 5,
+                "payload_hex": route_payload(["828f"], 2),
+            },
+            {
+                "id": 3, "kind": "packet", "session_id": "s2",
+                "lat": 51.5, "lon": -1.5, "rssi": -92, "snr": 6,
+                "payload_hex": route_payload(["828f55"], 3),
+            },
+            {
+                "id": 4, "kind": "packet", "session_id": "s2",
+                "lat": 51.5, "lon": -1.5, "rssi": -93, "snr": 7,
+                "payload_hex": route_payload(["828f55", "112233"], 3),
+            },
+        ]
+
+        result = analyze_coverage(rows, repeaters)
+        eta = next(
+            repeater for repeater in result["attribution"]
+            if repeater["public_key"] == ETA1_BASE_KEY
+        )
+        final_hashes = {
+            entry["width"]: entry
+            for entry in eta["final_hop"]["by_hash"]
+        }
+        intermediate_hashes = {
+            entry["width"]: entry
+            for entry in eta["intermediate_hop"]["by_hash"]
+        }
+
+        self.assertEqual(final_hashes[1]["hash"], "82")
+        self.assertEqual(final_hashes[1]["ambiguous_candidate_observation_count"], 1)
+        self.assertEqual(final_hashes[2]["hash"], "828f")
+        self.assertEqual(final_hashes[2]["unique_match_observation_count"], 1)
+        self.assertEqual(final_hashes[3]["hash"], "828f55")
+        self.assertEqual(final_hashes[3]["unique_match_observation_count"], 1)
+        self.assertEqual(intermediate_hashes[3]["hash"], "828f55")
+        self.assertEqual(
+            intermediate_hashes[3]["unique_match_observation_count"], 1
+        )
+        self.assertEqual(result["summary"]["final_hop_status_counts"]["ambiguous"], 1)
+        ambiguous_reception = result["receptions"][0]
+        self.assertEqual(
+            ambiguous_reception["routing"]["final_hop"]["candidate_count"], 2
+        )
+        self.assertEqual(
+            len(ambiguous_reception["routing"]["final_hop"]["candidate_distances"]),
+            2,
+        )
+        self.assertEqual(
+            result["survey_confidence"]["independent_reception_count"], None
+        )
+        self.assertTrue(result["routing_hashes"])
+        self.assertNotIn("payload_hex", result["receptions"][0])
+
+    def test_analysis_is_deterministic_and_deduplicates_packet_records(self):
+        repeaters = [{"public_key": ETA1_BASE_KEY}]
+        observation = {
+            "id": 1, "kind": "packet", "session_id": "survey-a",
+            "ts": "same-packet", "lat": 51.5, "lon": -1.5,
+            "rssi": -90, "snr": 3,
+            "payload_hex": route_payload(["828f55"], 3),
+        }
+        rows = [observation, {**observation, "id": 2}]
+
+        first = analyze_coverage(rows, repeaters)
+        second = analyze_coverage(rows, prepare_repeater_index(repeaters))
+
+        self.assertEqual(first, second)
+        self.assertEqual(first["summary"]["unique_observation_count"], 1)
+        self.assertEqual(first["data_quality"]["diagnostics"]["duplicates"], 1)
+        self.assertEqual(
+            first["attribution"][0]["final_hop"]["unique_match_observation_count"],
+            1,
+        )
+
+    def test_analysis_handles_unknown_and_malformed_routes(self):
+        result = analyze_coverage([
+            {
+                "kind": "packet", "session_id": "s1", "ts": "unknown",
+                "lat": 51.5, "lon": -1.5, "rssi": -90, "snr": None,
+                "payload_hex": route_payload(["abcdef"], 3),
+            },
+            {
+                "kind": "packet", "session_id": "s1", "ts": "malformed",
+                "lat": 51.5, "lon": -1.5, "rssi": -90, "snr": None,
+                "payload_hex": "not-hex",
+            },
+        ], [])
+
+        self.assertEqual(result["summary"]["final_hop_status_counts"]["unknown"], 2)
+        self.assertEqual(result["data_quality"]["diagnostics"]["unknown_route"], 2)
+        self.assertEqual(
+            result["data_quality"]["diagnostics"]["invalid_route_payload"], 1
+        )
+        self.assertEqual(result["routing_hashes"], [])
+        self.assertEqual(result["attribution"], [])
 
 
 if __name__ == "__main__":
