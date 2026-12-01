@@ -118,13 +118,53 @@ class LocationLabTests(unittest.TestCase):
         self.assertEqual(after, before)
 
         server.TOKEN = "test-token"
+        packet_hex = route_payload()
+        war_driver_payload = " ".join(
+            packet_hex[index:index + 2]
+            for index in range(0, len(packet_hex), 2)
+        )
         upload = self.client.post("/api/sessions", headers={"Authorization": "Bearer test-token"}, json={
             "session_id": "upload-compat",
-            "packets": [{"lat": 37.5, "lon": -122.2, "rssi": -90, "payload_hex": route_payload()}],
+            "packets": [{"lat": 37.5, "lon": -122.2, "rssi": -90, "payload_hex": war_driver_payload}],
             "track": [],
         })
         self.assertEqual(upload.status_code, 201)
         self.assertEqual(upload.get_json()["status"], "saved")
+        with server.connect() as connection:
+            stored_payload = connection.execute(
+                "SELECT payload_hex FROM observations WHERE session_id=?",
+                ("upload-compat",),
+            ).fetchone()["payload_hex"]
+        self.assertEqual(stored_payload, war_driver_payload)
+        coverage = self.client.get("/api/coverage").get_json()
+        self.assertEqual(coverage["heard_repeaters"][0]["likely_count"], 1)
+
+    def test_upload_rejects_oversized_payload_hex_without_truncating_or_storing(self):
+        response = self.client.post(
+            "/api/sessions",
+            headers={"Authorization": "Bearer test-token"},
+            json={
+                "session_id": "oversized-upload",
+                "packets": [{
+                    "lat": 37.5,
+                    "lon": -122.2,
+                    "rssi": -90,
+                    "payload_hex": "01" * 513,
+                }],
+                "track": [],
+            },
+        )
+
+        self.assertEqual(response.status_code, 413)
+        with server.connect() as connection:
+            self.assertEqual(
+                connection.execute("SELECT COUNT(*) FROM sessions").fetchone()[0],
+                0,
+            )
+            self.assertEqual(
+                connection.execute("SELECT COUNT(*) FROM observations").fetchone()[0],
+                0,
+            )
 
     def test_repeaters_api_omits_known_coordinates_and_reports_evidence_counts(self):
         self.import_repeaters()

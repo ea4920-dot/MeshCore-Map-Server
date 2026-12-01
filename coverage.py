@@ -5,23 +5,45 @@ import re
 MAX_PATH_SIZE = 64
 MAX_PACKET_PAYLOAD = 184
 MAX_RAW_PACKET_SIZE = 1 + 4 + 1 + MAX_PATH_SIZE + MAX_PACKET_PAYLOAD
-_PACKET_HEX_PATTERN = re.compile(r"(?:[a-fA-F0-9]{2})+\Z")
+MAX_PACKET_HEX_TEXT_SIZE = 1024
+_ASCII_HEX_WHITESPACE = {
+    ' ': 'space',
+    '\t': 'tab',
+    '\n': 'line_feed',
+    '\r': 'carriage_return',
+    '\v': 'vertical_tab',
+    '\f': 'form_feed',
+}
+_HEX_DIGITS = frozenset('0123456789abcdefABCDEF')
 
 
-def decode_route_with_reason(payload_hex):
-    """Return a parsed route and a non-sensitive parser failure category."""
+def _decode_packet_hex(payload_hex):
     if not isinstance(payload_hex, str):
         return None, 'not_string'
     if not payload_hex:
         return None, 'empty'
-    if len(payload_hex) > MAX_RAW_PACKET_SIZE * 2:
+    if len(payload_hex) > MAX_PACKET_HEX_TEXT_SIZE:
+        return None, 'hex_text_too_long'
+    try:
+        raw = bytes.fromhex(payload_hex)
+    except ValueError:
+        compact_digits = [
+            char for char in payload_hex
+            if char not in _ASCII_HEX_WHITESPACE
+        ]
+        if any(char not in _HEX_DIGITS for char in compact_digits):
+            return None, 'non_hex'
+        if len(compact_digits) % 2:
+            return None, 'odd_hex_length'
+        return None, 'invalid_hex_format'
+    if not raw:
+        return None, 'empty'
+    if len(raw) > MAX_RAW_PACKET_SIZE:
         return None, 'packet_too_long'
-    if len(payload_hex) % 2:
-        return None, 'odd_hex_length'
-    if not _PACKET_HEX_PATTERN.fullmatch(payload_hex):
-        return None, 'non_hex'
+    return raw, None
 
-    raw = bytes.fromhex(payload_hex)
+
+def _decode_route_bytes(raw):
     header = raw[0]
     payload_version = header >> 6
     if payload_version != 0:
@@ -62,6 +84,14 @@ def decode_route_with_reason(payload_hex):
     }, None
 
 
+def decode_route_with_reason(payload_hex):
+    """Return a parsed route and a non-sensitive parser failure category."""
+    raw, reason = _decode_packet_hex(payload_hex)
+    if reason is not None:
+        return None, reason
+    return _decode_route_bytes(raw)
+
+
 def decode_route(payload_hex):
     """Parse a complete MeshCore packet's encoded path and payload boundary."""
     route, _ = decode_route_with_reason(payload_hex)
@@ -96,10 +126,40 @@ def _legacy_decoder_accepts(payload_hex):
 def diagnose_route(payload_hex):
     """Return parser outcomes without returning packet bytes or decoded hashes."""
     route, reason = decode_route_with_reason(payload_hex)
+    if isinstance(payload_hex, str):
+        whitespace_counts = {
+            name: payload_hex.count(character)
+            for character, name in _ASCII_HEX_WHITESPACE.items()
+        }
+        try:
+            parsed = (
+                bytes.fromhex(payload_hex)
+                if len(payload_hex) <= MAX_PACKET_HEX_TEXT_SIZE
+                else None
+            )
+        except ValueError:
+            parsed = None
+        text_length_odd = len(payload_hex) % 2 == 1
+        text_over_508_chars = len(payload_hex) > MAX_RAW_PACKET_SIZE * 2
+        normalized_byte_length = len(parsed) if parsed is not None else None
+    else:
+        whitespace_counts = {
+            name: 0 for name in _ASCII_HEX_WHITESPACE.values()
+        }
+        parsed = None
+        text_length_odd = False
+        text_over_508_chars = False
+        normalized_byte_length = None
     return {
         'strict_valid': route is not None,
         'failure_reason': reason,
         'legacy_accepted': _legacy_decoder_accepts(payload_hex),
+        'formatting': {
+            'ascii_whitespace_counts': whitespace_counts,
+            'text_length_odd': text_length_odd,
+            'text_over_508_chars': text_over_508_chars,
+            'normalized_byte_length': normalized_byte_length,
+        },
     }
 
 def classify(payload_hex, prefix_index):
