@@ -28,6 +28,7 @@ from repeater_planner import (
     validate_plan_request,
 )
 from coverage_analysis import (
+    MAX_DIAGNOSTIC_OBSERVATIONS,
     MAX_CELL_SIZE_M,
     MIN_CELL_SIZE_M,
     analyze_coverage,
@@ -404,7 +405,7 @@ def coverage():
 def _coverage_v2_parameters():
     allowed = {
         'session', 'repeater_key', 'limit', 'after_id',
-        'cell_size_m', 'required_snr_db',
+        'cell_size_m', 'required_snr_db', 'diagnostic',
     }
     unknown = set(request.args) - allowed
     if unknown:
@@ -465,13 +466,23 @@ def _coverage_v2_parameters():
             f"cell_size_m must be between {MIN_CELL_SIZE_M:g} and "
             f"{MAX_CELL_SIZE_M:g} metres"
         )
+    diagnostic = values['diagnostic']
+    if diagnostic not in (None, '0', '1'):
+        raise ValueError("diagnostic must be 0 or 1")
+    include_candidates = diagnostic == '1'
+    limit = integer_parameter('limit', DEFAULT_V2_SCAN, 1, MAX_V2_SCAN)
+    if include_candidates and limit > MAX_DIAGNOSTIC_OBSERVATIONS:
+        raise ValueError(
+            f"diagnostic mode requires limit <= {MAX_DIAGNOSTIC_OBSERVATIONS}"
+        )
     return {
         'session': session,
         'repeater_key': repeater_key,
-        'limit': integer_parameter('limit', DEFAULT_V2_SCAN, 1, MAX_V2_SCAN),
+        'limit': limit,
         'after_id': integer_parameter('after_id', 0, 0, 9_223_372_036_854_775_807),
         'cell_size_m': cell_size if cell_size is not None else 100.0,
         'required_snr_db': number_parameter('required_snr_db'),
+        'include_candidates': include_candidates,
     }
 
 
@@ -525,6 +536,7 @@ def coverage_v2():
             cell_size_m=parameters['cell_size_m'],
             required_snr_db=parameters['required_snr_db'],
             repeater_key=selected_key,
+            include_candidates=parameters['include_candidates'],
         )
     except ValueError as error:
         return jsonify(error='Coverage analysis limit exceeded', detail=str(error)), 413
@@ -532,10 +544,20 @@ def coverage_v2():
     data.update({
         'session_filter': parameters['session'],
         'repeater_filter': selected_key,
-        'repeater_filter_applies_to': ['receptions', 'attribution'],
+        'repeater_filter_applies_to': [
+            'receptions',
+            'attribution',
+            'selected_repeater_evidence',
+        ],
+        'cell_scope': (
+            'all_packet_statistics.cells covers every scanned packet observation; '
+            'selected_repeater_evidence cells contain only compatible route-hash '
+            'candidate receptions, not confirmed coverage'
+        ),
         'directory_count': len(directory),
         'scan': {
             'limit': parameters['limit'],
+            'limit_semantics': 'maximum packet rows scanned before route filtering',
             'after_id': parameters['after_id'],
             'scanned': len(scanned_rows),
             'returned_receptions': len(data['receptions']),
@@ -543,6 +565,7 @@ def coverage_v2():
             'has_more': capped,
             'next_after_id': last_scanned_id if capped else None,
         },
+        'diagnostic_mode': parameters['include_candidates'],
     })
     return jsonify(data)
 

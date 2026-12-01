@@ -19,7 +19,9 @@ MAX_REPEATERS = 100_000
 MAX_OBSERVATIONS = 100_000
 MAX_PERCENTILE_VALUES = 100_000
 MAX_CANDIDATE_DISTANCE_RESULTS = 100_000
-MAX_ANALYSIS_HOPS = 250_000
+MAX_ANALYSIS_HOPS = 100_000
+MAX_DIAGNOSTIC_OBSERVATIONS = 100
+MAX_DIAGNOSTIC_CANDIDATES = 10_000
 MIN_CELL_SIZE_M = 1.0
 MAX_CELL_SIZE_M = 1_000_000.0
 INDEPENDENT_COUNT_UNAVAILABLE = (
@@ -106,6 +108,13 @@ class PreparedRepeaterIndex:
 
     def candidate_keys(self, width, hash_value):
         return self._prefix_index.get((width, hash_value), ())
+
+    def is_candidate(self, width, hash_value, public_key):
+        return (
+            self.get_repeater(public_key) is not None
+            and len(hash_value) == width * 2
+            and public_key.startswith(hash_value)
+        )
 
     def get_repeater(self, public_key):
         return self._repeaters_by_key.get(public_key)
@@ -551,13 +560,14 @@ def analyze_coverage(
     cell_size_m=100.0,
     required_snr_db=None,
     repeater_key=None,
+    include_candidates=False,
 ):
-    """Analyze passive receptions for reusable map and planner evidence.
+    """Analyze passive packet paths and measured reception quality.
 
-    Candidate identities are stored once per distinct route hash in
-    ``routing_hashes``; packet records refer to those entries by width and hash.
-    ``repeater_key`` filters only the packet and attribution evidence. Geographic
-    measurement cells remain route-agnostic and never imply repeater coverage.
+    The default result is compact: candidate counts are complete, but candidate
+    identities are not serialized. ``include_candidates`` enables a bounded
+    hash-catalog diagnostic listing. A repeater filter limits reception and
+    attribution records while ``cells`` remains the all-packet measurement set.
     """
     prepared_index = prepare_repeater_index(repeaters)
     if repeater_key is not None and (
@@ -566,11 +576,14 @@ def analyze_coverage(
         or prepared_index.get_repeater(repeater_key.lower()) is None
     ):
         raise ValueError("repeater_key must identify a repeater in the prepared index")
+    if not isinstance(include_candidates, bool):
+        raise TypeError("include_candidates must be a bool")
     if isinstance(observations, (str, bytes, Mapping)) or not isinstance(
         observations, Iterable
     ):
         raise TypeError("observations must be an iterable of observation mappings")
 
+    selected_key = repeater_key.lower() if repeater_key else None
     diagnostics = {
         "invalid_observation": 0,
         "non_packet": 0,
@@ -584,41 +597,49 @@ def analyze_coverage(
     seen = set()
     quality_rows = []
     records = []
+    final_evidence_rows = []
+    intermediate_evidence_rows = []
     hash_catalog = {}
-    hash_usage = Counter()
-    route_status_counts = Counter()
+    final_status_counts = Counter()
+    intermediate_status_counts = Counter()
+    selected_counts = {
+        "final_hop": Counter(candidate_observation_count=0),
+        "intermediate_hop": Counter(candidate_observation_count=0),
+    }
     sessions = set()
     distance_result_count = 0
     analysis_hop_count = 0
 
-    def compact_hop(hop, lat, lon):
+    def compact_hop(hop, compatible, distance):
         nonlocal distance_result_count
         candidates = hop["candidate_repeater_keys"]
-        candidate_distances = None
-        if _valid_position(lat, lon):
-            distance_result_count += len(candidates)
-            if distance_result_count > MAX_CANDIDATE_DISTANCE_RESULTS:
-                raise ValueError(
-                    "analysis candidate distances exceed the "
-                    f"{MAX_CANDIDATE_DISTANCE_RESULTS} result limit"
-                )
-            candidate_distances = distance_to_candidate_repeaters(
-                {"lat": lat, "lon": lon},
-                candidates,
-                prepared_index,
-            )
-        return {
+        compact = {
             "hop_index": hop["hop_index"],
-            "width": hop["width"],
             "hash": hop["hash"],
+            "width": hop["width"],
             "status": hop["status"],
             "candidate_count": len(candidates),
-            "candidate_distances": candidate_distances,
         }
+        if selected_key:
+            compact["selected_repeater_compatible"] = compatible
+            if compatible:
+                distance_result_count += 1
+                if distance_result_count > MAX_CANDIDATE_DISTANCE_RESULTS:
+                    raise ValueError(
+                        "selected repeater distances exceed the "
+                        f"{MAX_CANDIDATE_DISTANCE_RESULTS} result limit"
+                    )
+                compact["selected_repeater_distance_m"] = distance
+        return compact
 
     for index, row in enumerate(observations):
         if index >= MAX_OBSERVATIONS:
             raise ValueError(f"observations exceeds the {MAX_OBSERVATIONS} item limit")
+        if include_candidates and index >= MAX_DIAGNOSTIC_OBSERVATIONS:
+            raise ValueError(
+                "candidate diagnostics are limited to "
+                f"{MAX_DIAGNOSTIC_OBSERVATIONS} observations"
+            )
         if not isinstance(row, Mapping):
             diagnostics["invalid_observation"] += 1
             continue
@@ -631,9 +652,11 @@ def analyze_coverage(
         rssi = _finite_number(row.get("rssi"))
         raw_snr = row.get("snr")
         snr = _finite_number(raw_snr)
-        if not _valid_position(lat, lon):
+        coordinates_valid = _valid_position(lat, lon)
+        rssi_valid = rssi is not None and RSSI_MIN_DBM <= rssi <= RSSI_MAX_DBM
+        if not coordinates_valid:
             diagnostics["invalid_coordinates"] += 1
-        if rssi is None or not RSSI_MIN_DBM <= rssi <= RSSI_MAX_DBM:
+        if not rssi_valid:
             diagnostics["invalid_rssi"] += 1
         if raw_snr is not None and snr is None:
             diagnostics["invalid_snr"] += 1
@@ -645,15 +668,7 @@ def analyze_coverage(
         seen.add(signature)
 
         session = row.get("session_id")
-        if (
-            isinstance(session, str)
-            and session
-            and _valid_position(lat, lon)
-            and rssi is not None
-            and RSSI_MIN_DBM <= rssi <= RSSI_MAX_DBM
-        ):
-            sessions.add(session)
-        quality_rows.append({
+        quality_row = {
             "kind": "packet",
             "session_id": session,
             "ts": _safe_token(row.get("ts")),
@@ -663,7 +678,15 @@ def analyze_coverage(
             "snr": snr,
             "payload_hex": row.get("payload_hex"),
             "node_id": _safe_token(row.get("node_id")),
-        })
+        }
+        quality_rows.append(quality_row)
+        if (
+            isinstance(session, str)
+            and session
+            and coordinates_valid
+            and rssi_valid
+        ):
+            sessions.add(session)
 
         route, hop_matches = _decode_route_candidates(
             row.get("payload_hex"), prepared_index
@@ -675,9 +698,77 @@ def analyze_coverage(
             )
         if route is None:
             diagnostics["invalid_route_payload"] += 1
-        if not hop_matches:
+
+        final_hop = hop_matches[-1] if hop_matches else None
+        if final_hop is None:
             diagnostics["unknown_route"] += 1
-            route_status_counts[MATCH_UNKNOWN] += 1
+            final_status_counts[MATCH_UNKNOWN] += 1
+        else:
+            final_status_counts[final_hop["status"]] += 1
+            if final_hop["status"] == MATCH_UNKNOWN:
+                diagnostics["unknown_route"] += 1
+
+        unique_hashes = set()
+        for stage, stage_hops in (
+            ("intermediate", hop_matches[:-1]),
+            ("final", (final_hop,) if final_hop else ()),
+        ):
+            for hop in stage_hops:
+                if stage == "intermediate":
+                    intermediate_status_counts[hop["status"]] += 1
+                hash_key = (hop["width"], hop["hash"])
+                catalog_entry = hash_catalog.setdefault(hash_key, {
+                    "width": hop["width"],
+                    "hash": hop["hash"],
+                    "status": hop["status"],
+                    "candidate_count": len(hop["candidate_repeater_keys"]),
+                    "final_observation_count": 0,
+                    "intermediate_observation_count": 0,
+                })
+                usage_key = (stage, hop["width"], hop["hash"])
+                if usage_key not in unique_hashes:
+                    catalog_entry[f"{stage}_observation_count"] += 1
+                    unique_hashes.add(usage_key)
+
+        selected_final = bool(
+            selected_key
+            and final_hop
+            and prepared_index.is_candidate(
+                final_hop["width"], final_hop["hash"], selected_key
+            )
+        )
+        selected_intermediate = [
+            hop for hop in hop_matches[:-1]
+            if selected_key and prepared_index.is_candidate(
+                hop["width"], hop["hash"], selected_key
+            )
+        ]
+        if selected_key and not (selected_final or selected_intermediate):
+            continue
+
+        if selected_final:
+            selected_counts["final_hop"]["candidate_observation_count"] += 1
+            selected_counts["final_hop"][final_hop["status"]] += 1
+            final_evidence_rows.append(quality_row)
+        if selected_intermediate:
+            selected_counts["intermediate_hop"]["candidate_observation_count"] += 1
+            selected_counts["intermediate_hop"].update({
+                hop["status"] for hop in selected_intermediate
+            })
+            intermediate_evidence_rows.append(quality_row)
+
+        # A selected key appears in at most one directory record, so this single
+        # distance value is reused for every compatible hop in the packet.
+        selected_distance = None
+        if selected_key and coordinates_valid and (
+            selected_final or selected_intermediate
+        ):
+            repeater = prepared_index.get_repeater(selected_key)
+            selected_distance = geographical_distance_m(
+                lat, lon, repeater.get("lat"), repeater.get("lon")
+            )
+
+        if final_hop is None:
             route_evidence = {
                 "route_type": route["route_type"] if route else None,
                 "hash_width": route["width"] if route else None,
@@ -686,77 +777,45 @@ def analyze_coverage(
                 "intermediate_hops": [],
             }
         else:
-            intermediate = hop_matches[:-1]
-            final = hop_matches[-1]
-            used_hashes = set()
-            for stage, stage_hops in (
-                ("intermediate", intermediate),
-                ("final", (final,)),
-            ):
-                for hop in stage_hops:
-                    hash_key = (hop["width"], hop["hash"])
-                    if not hop["candidate_repeater_keys"]:
-                        continue
-                    hash_catalog[hash_key] = hop
-                    usage_key = (stage, hop["width"], hop["hash"])
-                    if usage_key not in used_hashes:
-                        hash_usage[usage_key] += 1
-                        used_hashes.add(usage_key)
-
-            route_status_counts[final["status"]] += 1
-            if final["status"] == MATCH_UNKNOWN:
-                diagnostics["unknown_route"] += 1
-
-        public_key = repeater_key.lower() if repeater_key else None
-        final_hop = hop_matches[-1] if hop_matches else None
-        selected_final = bool(
-            public_key
-            and final_hop
-            and public_key in final_hop["candidate_repeater_keys"]
-        )
-        selected_intermediate = [
-            hop for hop in hop_matches[:-1]
-            if public_key and public_key in hop["candidate_repeater_keys"]
-        ]
-        if public_key and not (selected_final or selected_intermediate):
-            continue
-
-        if hop_matches:
             route_evidence = {
                 "route_type": route["route_type"],
                 "hash_width": route["width"],
                 "identity_status": final_hop["status"],
-                "final_hop": compact_hop(final_hop, lat, lon),
+                "final_hop": compact_hop(
+                    final_hop, selected_final, selected_distance
+                ),
                 "intermediate_hops": [
-                    compact_hop(hop, lat, lon)
+                    compact_hop(
+                        hop,
+                        bool(
+                            selected_key
+                            and prepared_index.is_candidate(
+                                hop["width"], hop["hash"], selected_key
+                            )
+                        ),
+                        selected_distance,
+                    )
                     for hop in hop_matches[:-1]
                 ],
             }
+
         reception = {
             "id": _safe_token(row.get("id")),
             "session": session if isinstance(session, str) else None,
             "ts": _safe_token(row.get("ts")),
             "lat": lat,
             "lon": lon,
-            "rssi": (
-                rssi if rssi is not None and RSSI_MIN_DBM <= rssi <= RSSI_MAX_DBM
-                else None
-            ),
+            "rssi": rssi if rssi_valid else None,
             "snr": snr,
             "routing": route_evidence,
         }
-        if public_key:
-            repeater = prepared_index.get_repeater(public_key)
-            distance = geographical_distance_m(
-                lat, lon, repeater.get("lat"), repeater.get("lon")
-            )
+        if selected_key:
             reception["selected_repeater_evidence"] = {
-                "public_key": public_key,
+                "public_key": selected_key,
+                "identity_assurance": "probabilistic_route_evidence",
                 "final_hop_compatible": selected_final,
-                "final_hop_distance_m": distance if selected_final else None,
-                "intermediate_hops": [
-                    {"hop_index": hop["hop_index"], "distance_m": distance}
-                    for hop in selected_intermediate
+                "intermediate_hop_indices": [
+                    hop["hop_index"] for hop in selected_intermediate
                 ],
             }
         records.append(reception)
@@ -766,68 +825,33 @@ def analyze_coverage(
         cell_size_m=cell_size_m,
         required_snr_db=required_snr_db,
     )
+    final_aggregate = aggregate_receptions(
+        final_evidence_rows,
+        cell_size_m=cell_size_m,
+        required_snr_db=required_snr_db,
+    )
+    intermediate_aggregate = aggregate_receptions(
+        intermediate_evidence_rows,
+        cell_size_m=cell_size_m,
+        required_snr_db=required_snr_db,
+    )
 
-    attribution = {}
-    for (stage, width, hash_value), occurrence_count in sorted(hash_usage.items()):
-        evidence = hash_catalog[(width, hash_value)]
-        status = evidence["status"]
-        for key in evidence["candidate_repeater_keys"]:
-            entry = attribution.setdefault(key, {
-                "public_key": key,
-                "name": prepared_index.get_repeater(key).get("name", ""),
-                "identity_assurance": "probabilistic_route_evidence",
-                "final_hop": {
-                    "candidate_observation_count": 0,
-                    "unique_match_observation_count": 0,
-                    "ambiguous_candidate_observation_count": 0,
-                    "by_hash": {},
-                },
-                "intermediate_hop": {
-                    "candidate_observation_count": 0,
-                    "unique_match_observation_count": 0,
-                    "ambiguous_candidate_observation_count": 0,
-                    "by_hash": {},
-                },
-            })
-            summary = entry[f"{stage}_hop"]
-            if status == MATCH_UNIQUE:
-                unique_count = occurrence_count
-                ambiguous_count = 0
-            else:
-                unique_count = 0
-                ambiguous_count = occurrence_count
-            summary["candidate_observation_count"] += occurrence_count
-            summary["unique_match_observation_count"] += unique_count
-            summary["ambiguous_candidate_observation_count"] += ambiguous_count
-            summary["by_hash"][f"{width}:{hash_value}"] = {
-                "width": width,
-                "hash": hash_value,
-                "candidate_observation_count": occurrence_count,
-                "unique_match_observation_count": unique_count,
-                "ambiguous_candidate_observation_count": ambiguous_count,
-            }
+    routing_hashes = []
+    diagnostic_candidate_count = 0
+    for hash_key in sorted(hash_catalog):
+        entry = dict(hash_catalog[hash_key])
+        if include_candidates:
+            diagnostic_candidate_count += entry["candidate_count"]
+            if diagnostic_candidate_count > MAX_DIAGNOSTIC_CANDIDATES:
+                raise ValueError(
+                    "candidate diagnostics exceed the "
+                    f"{MAX_DIAGNOSTIC_CANDIDATES} identity limit"
+                )
+            entry["candidate_repeater_keys"] = list(
+                prepared_index.candidate_keys(entry["width"], entry["hash"])
+            )
+        routing_hashes.append(entry)
 
-    attribution_rows = []
-    for key in sorted(attribution):
-        if repeater_key and key != repeater_key.lower():
-            continue
-        row = attribution[key]
-        for stage in ("final_hop", "intermediate_hop"):
-            row[stage]["by_hash"] = [
-                row[stage]["by_hash"][hash_key]
-                for hash_key in sorted(row[stage]["by_hash"])
-            ]
-        attribution_rows.append(row)
-
-    routing_hashes = [
-        {
-            "width": width,
-            "hash": hash_value,
-            "status": hop["status"],
-            "candidate_repeater_keys": list(hop["candidate_repeater_keys"]),
-        }
-        for (width, hash_value), hop in sorted(hash_catalog.items())
-    ]
     session_count = len(sessions)
     accepted_count = sum(
         cell["quality"]["observation_count"] for cell in aggregate["cells"]
@@ -848,11 +872,73 @@ def analyze_coverage(
     if session_count < 2:
         warnings.append("Survey evidence comes from fewer than two identified sessions.")
 
+    def status_totals(counts):
+        return {
+            status: counts.get(status, 0)
+            for status in (MATCH_UNIQUE, MATCH_AMBIGUOUS, MATCH_UNKNOWN)
+        }
+
+    def stage_attribution(stage):
+        counts = selected_counts[stage]
+        return {
+            "evidence_type": "route_hash_candidates_not_confirmed_coverage",
+            "candidate_observation_count": counts["candidate_observation_count"],
+            "unique_match_observation_count": counts[MATCH_UNIQUE],
+            "ambiguous_candidate_observation_count": counts[MATCH_AMBIGUOUS],
+            "cells": (
+                final_aggregate["cells"] if stage == "final_hop"
+                else intermediate_aggregate["cells"]
+            ),
+            "aggregation_diagnostics": (
+                final_aggregate["diagnostics"] if stage == "final_hop"
+                else intermediate_aggregate["diagnostics"]
+            ),
+        }
+
+    attribution = []
+    selected_evidence = None
+    if selected_key:
+        final_selected = stage_attribution("final_hop")
+        intermediate_selected = stage_attribution("intermediate_hop")
+        attribution = [{
+            "public_key": selected_key,
+            "name": prepared_index.get_repeater(selected_key).get("name", ""),
+            "identity_assurance": "probabilistic_route_evidence",
+            "final_hop": {
+                key: value for key, value in final_selected.items()
+                if key not in ("cells", "aggregation_diagnostics")
+            },
+            "intermediate_hop": {
+                key: value for key, value in intermediate_selected.items()
+                if key not in ("cells", "aggregation_diagnostics")
+            },
+        }]
+        selected_evidence = {
+            "public_key": selected_key,
+            "coverage_claim": False,
+            "identity_assurance": "probabilistic_route_evidence",
+            "final_hop": final_selected,
+            "intermediate_hop": intermediate_selected,
+        }
+
     return {
         "cells": aggregate["cells"],
+        "all_packet_statistics": {
+            "observation_count": accepted_count,
+            "cells": aggregate["cells"],
+            "aggregation_diagnostics": aggregate["diagnostics"],
+        },
+        "selected_repeater_evidence": selected_evidence,
         "receptions": records,
         "routing_hashes": routing_hashes,
-        "attribution": attribution_rows,
+        "attribution": attribution,
+        "attribution_summary": {
+            "final_hop_status_counts": status_totals(final_status_counts),
+            "intermediate_hop_status_counts": status_totals(
+                intermediate_status_counts
+            ),
+            "identity_assurance": "probabilistic_route_evidence",
+        },
         "survey_confidence": {
             "status": "descriptive_only",
             "distinct_session_count": session_count,
@@ -873,10 +959,18 @@ def analyze_coverage(
         "summary": {
             "unique_observation_count": len(seen),
             "aggregated_observation_count": accepted_count,
-            "final_hop_status_counts": {
-                status: route_status_counts.get(status, 0)
-                for status in (MATCH_UNIQUE, MATCH_AMBIGUOUS, MATCH_UNKNOWN)
-            },
+            "final_hop_status_counts": status_totals(final_status_counts),
+            "intermediate_hop_status_counts": status_totals(
+                intermediate_status_counts
+            ),
+            "selected_repeater_final_hop_candidate_count": (
+                selected_counts["final_hop"]["candidate_observation_count"]
+                if selected_key else None
+            ),
+            "selected_repeater_intermediate_hop_candidate_count": (
+                selected_counts["intermediate_hop"]["candidate_observation_count"]
+                if selected_key else None
+            ),
         },
         "cell_size_m": aggregate["cell_size_m"],
     }

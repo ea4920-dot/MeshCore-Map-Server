@@ -1,7 +1,9 @@
 import copy
 import math
 import unittest
+from unittest import mock
 
+from coverage import decode_route
 from coverage_analysis import (
     MATCH_AMBIGUOUS,
     MATCH_UNKNOWN,
@@ -24,7 +26,12 @@ OTHER_82_KEY = "82" + "22" * 31
 def route_payload(hops, width, route_type=0):
     header = bytes([route_type]) + (b"\x00" * 4 if route_type in (0, 3) else b"")
     encoded = ((width - 1) << 6) | len(hops)
-    return (header + bytes([encoded]) + b"".join(bytes.fromhex(hop) for hop in hops)).hex()
+    return (
+        header
+        + bytes([encoded])
+        + b"".join(bytes.fromhex(hop) for hop in hops)
+        + b"\x00"
+    ).hex()
 
 
 class CoverageAnalysisTests(unittest.TestCase):
@@ -144,6 +151,31 @@ class CoverageAnalysisTests(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "candidate identities"):
             extract_route_candidates(payload, repeaters)
+
+    def test_distance_limit_applies_to_only_selected_compatible_hops(self):
+        selected = "a1b2c3" + "11" * 29
+        unrelated = "a1b2dd" + "22" * 29
+        observation = {
+            "id": 1,
+            "kind": "packet",
+            "lat": 37.5,
+            "lon": -122.2,
+            "rssi": -90,
+            "snr": 5,
+            "payload_hex": route_payload(["a1b2c3", "a1b2c3"], 3),
+        }
+
+        with mock.patch(
+            "coverage_analysis.MAX_CANDIDATE_DISTANCE_RESULTS", 1
+        ), self.assertRaisesRegex(ValueError, "selected repeater distances"):
+            analyze_coverage(
+                [observation],
+                [
+                    {"public_key": selected, "lat": 37.5, "lon": -122.2},
+                    {"public_key": unrelated, "lat": -33.8, "lon": 151.2},
+                ],
+                repeater_key=selected,
+            )
 
     def test_two_byte_eta1_prefix_is_a_unique_match(self):
         result = extract_route_candidates(
@@ -303,44 +335,145 @@ class CoverageAnalysisTests(unittest.TestCase):
             },
         ]
 
-        result = analyze_coverage(rows, repeaters)
+        result = analyze_coverage(rows, repeaters, repeater_key=ETA1_BASE_KEY)
         eta = next(
             repeater for repeater in result["attribution"]
             if repeater["public_key"] == ETA1_BASE_KEY
         )
-        final_hashes = {
-            entry["width"]: entry
-            for entry in eta["final_hop"]["by_hash"]
-        }
-        intermediate_hashes = {
-            entry["width"]: entry
-            for entry in eta["intermediate_hop"]["by_hash"]
-        }
-
-        self.assertEqual(final_hashes[1]["hash"], "82")
-        self.assertEqual(final_hashes[1]["ambiguous_candidate_observation_count"], 1)
-        self.assertEqual(final_hashes[2]["hash"], "828f")
-        self.assertEqual(final_hashes[2]["unique_match_observation_count"], 1)
-        self.assertEqual(final_hashes[3]["hash"], "828f55")
-        self.assertEqual(final_hashes[3]["unique_match_observation_count"], 1)
-        self.assertEqual(intermediate_hashes[3]["hash"], "828f55")
+        self.assertEqual(eta["final_hop"]["candidate_observation_count"], 3)
         self.assertEqual(
-            intermediate_hashes[3]["unique_match_observation_count"], 1
+            eta["final_hop"]["ambiguous_candidate_observation_count"], 1
+        )
+        self.assertEqual(
+            eta["final_hop"]["unique_match_observation_count"], 2
+        )
+        self.assertEqual(
+            eta["intermediate_hop"]["candidate_observation_count"], 1
         )
         self.assertEqual(result["summary"]["final_hop_status_counts"]["ambiguous"], 1)
         ambiguous_reception = result["receptions"][0]
         self.assertEqual(
             ambiguous_reception["routing"]["final_hop"]["candidate_count"], 2
         )
+        self.assertNotIn(
+            "candidate_repeater_keys",
+            ambiguous_reception["routing"]["final_hop"],
+        )
         self.assertEqual(
-            len(ambiguous_reception["routing"]["final_hop"]["candidate_distances"]),
-            2,
+            result["selected_repeater_evidence"]["coverage_claim"], False
+        )
+        self.assertEqual(
+            result["selected_repeater_evidence"]["final_hop"]["cells"][0]
+            ["quality"]["observation_count"],
+            3,
+        )
+        self.assertEqual(
+            result["selected_repeater_evidence"]["intermediate_hop"]["cells"][0]
+            ["quality"]["observation_count"],
+            1,
         )
         self.assertEqual(
             result["survey_confidence"]["independent_reception_count"], None
         )
         self.assertTrue(result["routing_hashes"])
         self.assertNotIn("payload_hex", result["receptions"][0])
+
+    def test_analysis_is_repeater_independent_across_regions_widths_and_routes(self):
+        north_america = "a1b2c3" + "11" * 29
+        prefix_collision = "a1b2dd" + "22" * 29
+        australia = "cafe10" + "33" * 29
+        repeaters = [
+            {"public_key": north_america, "lat": 37.5, "lon": -122.2},
+            {"public_key": prefix_collision, "lat": -33.8, "lon": 151.2},
+            {"public_key": australia, "lat": -33.9, "lon": 151.1},
+        ]
+        rows = [
+            {
+                "id": 1, "kind": "packet", "session_id": "west",
+                "lat": 37.5, "lon": -122.2, "rssi": -91, "snr": 3,
+                "payload_hex": route_payload(["a1b2", "cafe"], 2, 0),
+            },
+            {
+                "id": 2, "kind": "packet", "session_id": "east",
+                "lat": -33.9, "lon": 151.1, "rssi": -84, "snr": 9,
+                "payload_hex": route_payload(["cafe10"], 3, 1),
+            },
+            {
+                "id": 3, "kind": "packet", "session_id": "east",
+                "lat": 51.5, "lon": -0.1, "rssi": -105, "snr": -2,
+                "payload_hex": route_payload(["a1"], 1, 1),
+            },
+            {
+                "id": 4, "kind": "packet", "session_id": "east",
+                "lat": 51.5, "lon": -0.1, "rssi": -110, "snr": -4,
+                "payload_hex": route_payload(["cafe10"], 3, 2),
+            },
+        ]
+
+        north_analysis = analyze_coverage(
+            rows, repeaters, repeater_key=north_america
+        )
+        australia_analysis = analyze_coverage(
+            rows, repeaters, repeater_key=australia
+        )
+
+        self.assertEqual(len(north_analysis["receptions"]), 2)
+        self.assertEqual(len(australia_analysis["receptions"]), 2)
+        self.assertEqual(
+            north_analysis["receptions"][0]["routing"]["intermediate_hops"][0][
+                "candidate_count"
+            ],
+            2,
+        )
+        self.assertEqual(
+            north_analysis["receptions"][0]["routing"]["identity_status"],
+            MATCH_UNIQUE,
+        )
+        self.assertEqual(
+            north_analysis["receptions"][1]["routing"]["identity_status"],
+            MATCH_AMBIGUOUS,
+        )
+        self.assertEqual(
+            australia_analysis["receptions"][0]["routing"]["final_hop"][
+                "candidate_count"
+            ],
+            1,
+        )
+        self.assertEqual(
+            north_analysis["selected_repeater_evidence"]["intermediate_hop"][
+                "ambiguous_candidate_observation_count"
+            ],
+            1,
+        )
+        self.assertEqual(
+            australia_analysis["selected_repeater_evidence"]["final_hop"][
+                "unique_match_observation_count"
+            ],
+            2,
+        )
+        self.assertEqual(north_analysis["all_packet_statistics"]["observation_count"], 4)
+        self.assertNotIn(
+            "candidate_repeater_keys",
+            north_analysis["receptions"][0]["routing"]["intermediate_hops"][0],
+        )
+
+    def test_candidate_diagnostic_expansion_is_bounded(self):
+        with mock.patch("coverage_analysis.MAX_DIAGNOSTIC_CANDIDATES", 1):
+            with self.assertRaisesRegex(ValueError, "candidate diagnostics"):
+                analyze_coverage(
+                    [{
+                        "kind": "packet",
+                        "lat": 51.5,
+                        "lon": -1.5,
+                        "rssi": -90,
+                        "payload_hex": route_payload(["82"], 1),
+                    }],
+                    [
+                        {"public_key": ETA1_BASE_KEY},
+                        {"public_key": OTHER_82_KEY},
+                    ],
+                    include_candidates=True,
+                )
 
     def test_analysis_is_deterministic_and_deduplicates_packet_records(self):
         repeaters = [{"public_key": ETA1_BASE_KEY}]
@@ -352,8 +485,10 @@ class CoverageAnalysisTests(unittest.TestCase):
         }
         rows = [observation, {**observation, "id": 2}]
 
-        first = analyze_coverage(rows, repeaters)
-        second = analyze_coverage(rows, prepare_repeater_index(repeaters))
+        first = analyze_coverage(rows, repeaters, repeater_key=ETA1_BASE_KEY)
+        second = analyze_coverage(
+            rows, prepare_repeater_index(repeaters), repeater_key=ETA1_BASE_KEY
+        )
 
         self.assertEqual(first, second)
         self.assertEqual(first["summary"]["unique_observation_count"], 1)
@@ -362,6 +497,28 @@ class CoverageAnalysisTests(unittest.TestCase):
             first["attribution"][0]["final_hop"]["unique_match_observation_count"],
             1,
         )
+
+    def test_analysis_decodes_each_distinct_packet_once(self):
+        observation = {
+            "kind": "packet",
+            "lat": 37.5,
+            "lon": -122.2,
+            "rssi": -90,
+            "snr": 4,
+            "payload_hex": route_payload(["828f55"], 3),
+        }
+        rows = [
+            {**observation, "id": 1, "ts": "first"},
+            {**observation, "id": 2, "ts": "second"},
+        ]
+        with mock.patch(
+            "coverage_analysis.decode_route", wraps=decode_route
+        ) as decoder:
+            analyze_coverage(
+                rows, [{"public_key": ETA1_BASE_KEY}], repeater_key=ETA1_BASE_KEY
+            )
+
+        self.assertEqual(decoder.call_count, len(rows))
 
     def test_analysis_handles_unknown_and_malformed_routes(self):
         result = analyze_coverage([
@@ -382,7 +539,10 @@ class CoverageAnalysisTests(unittest.TestCase):
         self.assertEqual(
             result["data_quality"]["diagnostics"]["invalid_route_payload"], 1
         )
-        self.assertEqual(result["routing_hashes"], [])
+        self.assertEqual(
+            result["routing_hashes"][0]["candidate_count"], 0
+        )
+        self.assertEqual(result["routing_hashes"][0]["hash"], "abcdef")
         self.assertEqual(result["attribution"], [])
 
 

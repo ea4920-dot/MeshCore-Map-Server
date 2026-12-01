@@ -1,3 +1,4 @@
+import json
 import os
 import tempfile
 import unittest
@@ -18,7 +19,7 @@ def route_payload(hops, width):
     encoded = ((width - 1) << 6) | len(hops)
     return (header + bytes([encoded]) + b"".join(
         bytes.fromhex(hop) for hop in hops
-    )).hex()
+    ) + b"\x00").hex()
 
 
 class CoverageV2ApiTests(unittest.TestCase):
@@ -97,10 +98,14 @@ class CoverageV2ApiTests(unittest.TestCase):
             if item["width"] == 1 and item["hash"] == "82"
         )
         self.assertEqual(
-            ambiguous_hash["candidate_repeater_keys"],
-            sorted([ETA1_KEY, COLLISION_KEY]),
+            ambiguous_hash["candidate_count"],
+            2,
         )
+        self.assertNotIn("candidate_repeater_keys", ambiguous_hash)
         self.assertNotIn("payload_hex", page_one["receptions"][0])
+        self.assertEqual(
+            page_one["all_packet_statistics"]["observation_count"], 1
+        )
 
         page_two = self.client.get(
             f"/api/coverage/v2?limit=1&after_id={page_one['scan']['next_after_id']}"
@@ -124,6 +129,14 @@ class CoverageV2ApiTests(unittest.TestCase):
         self.add_observation(
             payload=route_payload(["828f55"], 3), ts="unique"
         )
+        self.add_observation(
+            payload=route_payload(["ff"], 1),
+            ts="unrelated",
+            lat=40.0,
+            lon=-70.0,
+            rssi=-50,
+            snr=20,
+        )
 
         response = self.client.get(
             f"/api/coverage/v2?repeater_key={ETA1_KEY}"
@@ -144,11 +157,27 @@ class CoverageV2ApiTests(unittest.TestCase):
             result["receptions"][0]["selected_repeater_evidence"]["final_hop_compatible"]
         )
         self.assertGreater(
-            result["receptions"][0]["selected_repeater_evidence"]["final_hop_distance_m"],
+            result["receptions"][0]["routing"]["final_hop"][
+                "selected_repeater_distance_m"
+            ],
             0,
         )
         self.assertEqual(result["repeater_filter_applies_to"],
-                         ["receptions", "attribution"])
+                         ["receptions", "attribution", "selected_repeater_evidence"])
+        self.assertEqual(len(result["cells"]), 3)
+        self.assertEqual(
+            result["all_packet_statistics"]["observation_count"], 3
+        )
+        selected_cells = result["selected_repeater_evidence"]["final_hop"]["cells"]
+        self.assertEqual(
+            sum(cell["quality"]["observation_count"] for cell in selected_cells),
+            2,
+        )
+        self.assertFalse(result["selected_repeater_evidence"]["coverage_claim"])
+        self.assertNotIn(
+            "candidate_repeater_keys",
+            result["receptions"][0]["routing"]["final_hop"],
+        )
 
     def test_session_filter_and_invalid_measurements_are_reported_safely(self):
         self.add_observation(
@@ -176,6 +205,32 @@ class CoverageV2ApiTests(unittest.TestCase):
         self.assertEqual(diagnostics["invalid_coordinates"], 1)
         self.assertEqual(diagnostics["invalid_rssi"], 1)
         self.assertEqual(diagnostics["invalid_snr"], 1)
+
+        selected = self.client.get(
+            f"/api/coverage/v2?session=survey-a&repeater_key={ETA1_KEY}"
+        ).get_json()
+        selected_reception = selected["receptions"][0]
+        self.assertEqual(
+            selected_reception["routing"]["final_hop"][
+                "selected_repeater_compatible"
+            ],
+            True,
+        )
+        self.assertIsNone(
+            selected_reception["routing"]["final_hop"].get(
+                "selected_repeater_distance_m"
+            )
+        )
+        self.assertEqual(
+            selected["selected_repeater_evidence"]["final_hop"][
+                "candidate_observation_count"
+            ],
+            1,
+        )
+        self.assertEqual(
+            selected["selected_repeater_evidence"]["final_hop"]["cells"],
+            [],
+        )
 
     def test_empty_dataset_is_valid_and_read_only(self):
         with server.connect() as connection:
@@ -208,6 +263,8 @@ class CoverageV2ApiTests(unittest.TestCase):
             "?after_id=-1",
             "?cell_size_m=0",
             "?required_snr_db=inf",
+            "?diagnostic=2",
+            "?diagnostic=1&limit=101",
             f"?repeater_key={ETA1_KEY.upper()}",
             "?session=",
             f"?limit=1&limit=2",
@@ -220,6 +277,79 @@ class CoverageV2ApiTests(unittest.TestCase):
             f"/api/coverage/v2?repeater_key={'ab' * 32}"
         )
         self.assertEqual(not_found.status_code, 404)
+
+    def test_candidate_diagnostic_mode_is_explicit_and_bounded(self):
+        self.add_observation(payload=route_payload(["82"], 1), ts="ambiguous")
+
+        compact = self.client.get("/api/coverage/v2?limit=1").get_json()
+        diagnostic = self.client.get(
+            "/api/coverage/v2?limit=1&diagnostic=1"
+        ).get_json()
+
+        compact_hash = next(
+            item for item in compact["routing_hashes"] if item["hash"] == "82"
+        )
+        diagnostic_hash = next(
+            item for item in diagnostic["routing_hashes"]
+            if item["hash"] == "82"
+        )
+        self.assertNotIn("candidate_repeater_keys", compact_hash)
+        self.assertEqual(
+            diagnostic_hash["candidate_repeater_keys"],
+            sorted([ETA1_KEY, COLLISION_KEY]),
+        )
+        self.assertTrue(diagnostic["diagnostic_mode"])
+
+    def test_large_ambiguous_directory_uses_compact_selected_distance_analysis(self):
+        repeaters = [
+            ("82" + f"{index:062x}", f"Repeater {index}", 51.5, -1.5)
+            for index in range(3800)
+        ]
+        selected_key = "82" + f"{0:062x}"
+        with server.connect() as connection:
+            connection.execute("DELETE FROM repeaters")
+            connection.executemany(
+                "INSERT INTO repeaters(public_key,name,lat,lon) VALUES(?,?,?,?)",
+                repeaters,
+            )
+            connection.execute(
+                "INSERT INTO sessions(id,created_at,source,packets,track) "
+                "VALUES('large-survey','now','synthetic',1000,0)"
+            )
+            payload = route_payload(["82"] * 12, 1)
+            connection.executemany(
+                """INSERT INTO observations
+                   (session_id,kind,ts,lat,lon,rssi,snr,payload_hex)
+                   VALUES('large-survey','packet',?,51.5,-1.5,-90,5,?)""",
+                [(f"packet-{index}", payload) for index in range(1000)],
+            )
+
+        response = self.client.get(
+            f"/api/coverage/v2?repeater_key={selected_key}&limit=1000"
+        )
+
+        self.assertEqual(response.status_code, 200)
+        result = response.get_json()
+        self.assertEqual(result["scan"]["scanned"], 1000)
+        self.assertEqual(len(result["receptions"]), 1000)
+        self.assertEqual(
+            result["receptions"][0]["routing"]["intermediate_hops"][0][
+                "candidate_count"
+            ],
+            3800,
+        )
+        self.assertEqual(
+            result["receptions"][0]["routing"]["intermediate_hops"][0][
+                "selected_repeater_compatible"
+            ],
+            True,
+        )
+        self.assertNotIn(
+            "candidate_repeater_keys",
+            result["receptions"][0]["routing"]["intermediate_hops"][0],
+        )
+        serialized = json.dumps(result, separators=(",", ":"))
+        self.assertLess(len(serialized), 8_000_000)
 
 
 if __name__ == "__main__":

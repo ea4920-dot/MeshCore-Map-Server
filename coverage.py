@@ -1,30 +1,61 @@
-"""MeshCore flood-path last-hop candidates. Never identifies an authenticated RF transmitter."""
+"""Decode MeshCore packet paths without claiming authenticated transmitter identity."""
 import re
 
+
+MAX_PATH_SIZE = 64
+MAX_PACKET_PAYLOAD = 184
+MAX_RAW_PACKET_SIZE = 1 + 4 + 1 + MAX_PATH_SIZE + MAX_PACKET_PAYLOAD
+_PACKET_HEX_PATTERN = re.compile(r"(?:[a-fA-F0-9]{2})+\Z")
+
+
 def decode_route(payload_hex):
-    if not isinstance(payload_hex, str):
+    """Parse a complete MeshCore packet's encoded path and payload boundary.
+
+    MeshCore's packet wire form is header, optional 4-byte transport codes,
+    encoded path length, path hashes, then a non-empty payload.
+    """
+    if (
+        not isinstance(payload_hex, str)
+        or len(payload_hex) > MAX_RAW_PACKET_SIZE * 2
+        or not _PACKET_HEX_PATTERN.fullmatch(payload_hex)
+    ):
         return None
-    try:
-        raw = bytes.fromhex(payload_hex)
-    except ValueError:
+    raw = bytes.fromhex(payload_hex)
+    if len(raw) < 3 or len(raw) > MAX_RAW_PACKET_SIZE:
         return None
-    if len(raw) < 2 or len(raw) > 512:
-        return None
+
     header = raw[0]
-    if header >> 6:
+    payload_version = header >> 6
+    if payload_version != 0:
         return None
     route_type = header & 3
     offset = 5 if route_type in (0, 3) else 1
-    if offset >= len(raw):
+    if offset >= len(raw) - 1:
         return None
+
     encoded = raw[offset]
     width = (encoded >> 6) + 1
     count = encoded & 63
-    offset += 1
-    if width > 3 or count * width > 64 or offset + count * width > len(raw):
+    path_size = count * width
+    if width == 4 or path_size > MAX_PATH_SIZE:
         return None
-    hops = [raw[offset + i * width:offset + (i + 1) * width].hex() for i in range(count)]
-    return {'route_type': route_type, 'width': width, 'hops': hops}
+
+    offset += 1
+    payload_offset = offset + path_size
+    if payload_offset >= len(raw):
+        return None
+    if len(raw) - payload_offset > MAX_PACKET_PAYLOAD:
+        return None
+
+    hops = [
+        raw[offset + i * width:offset + (i + 1) * width].hex()
+        for i in range(count)
+    ]
+    return {
+        'route_type': route_type,
+        'width': width,
+        'hops': hops,
+    }
 
 def classify(payload_hex, prefix_index):
     route = decode_route(payload_hex)

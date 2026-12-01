@@ -28,7 +28,13 @@ TARGET = (37.5, -122.2)
 def route_payload(prefix="aa"):
     width = len(prefix) // 2
     encoded = ((width - 1) << 6) | 1
-    return (b"\x00" + b"\x00" * 4 + bytes([encoded]) + bytes.fromhex(prefix)).hex()
+    return (
+        b"\x00"
+        + b"\x00" * 4
+        + bytes([encoded])
+        + bytes.fromhex(prefix)
+        + b"\x00"
+    ).hex()
 
 
 def synthetic_observations(target=TARGET, sessions=("session-a", "session-b")):
