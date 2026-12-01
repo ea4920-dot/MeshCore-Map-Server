@@ -4,7 +4,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from flask import Flask, request, jsonify, render_template, Response
 from werkzeug.exceptions import RequestEntityTooLarge
-from coverage import build_index, classify, diagnose_route, normalize_directory
+from coverage import (
+    MAX_PACKET_HEX_TEXT_SIZE,
+    build_index,
+    classify,
+    diagnose_route,
+    normalize_directory,
+)
 from repeater_sync import SOURCE_URL
 from location_lab import (
     MAX_ESTIMATE_OBSERVATIONS,
@@ -280,7 +286,9 @@ def upload():
                 acc = number(item.get('accuracy_m'), 0)
             except (ValueError, TypeError): return jsonify(error='Invalid coordinates or measurements'), 400
             ts = str(item.get('timestamp', ''))[:64]
-            payload = str(item.get('payload_hex') or '')[:1024] if kind == 'packet' else None
+            payload = str(item.get('payload_hex') or '') if kind == 'packet' else None
+            if payload is not None and len(payload) > MAX_PACKET_HEX_TEXT_SIZE:
+                return jsonify(error='payload_hex exceeds the supported text size'), 413
             node = str(item.get('node_id'))[:128] if item.get('node_id') else None
             rows.append((sid, kind, ts, lat, lon, rssi, snr, acc, payload, node))
     with connect() as c:
@@ -642,6 +650,28 @@ def coverage_v2_decoder_diagnostics():
     legacy_accepted = 0
     legacy_only_accepted = 0
     failure_reasons = {}
+    formatting_statistics = {
+        'observations_with_ascii_whitespace': 0,
+        'ascii_whitespace_character_counts': {
+            'space': 0,
+            'tab': 0,
+            'line_feed': 0,
+            'carriage_return': 0,
+            'vertical_tab': 0,
+            'form_feed': 0,
+        },
+        'odd_text_length_observations': 0,
+        'odd_text_length_with_valid_byte_parse_observations': 0,
+        'text_over_508_chars_observations': 0,
+        'text_over_508_chars_with_1_to_254_bytes': 0,
+        'normalized_byte_length_buckets': {
+            'empty': 0,
+            '1_to_254': 0,
+            '255_to_512': 0,
+            'over_512': 0,
+            'unparseable_or_over_text_limit': 0,
+        },
+    }
     for row in rows:
         result = diagnose_route(row['payload_hex'])
         if result['strict_valid']:
@@ -653,6 +683,34 @@ def coverage_v2_decoder_diagnostics():
             legacy_accepted += 1
             if not result['strict_valid']:
                 legacy_only_accepted += 1
+        formatting = result['formatting']
+        whitespace_counts = formatting['ascii_whitespace_counts']
+        if any(whitespace_counts.values()):
+            formatting_statistics['observations_with_ascii_whitespace'] += 1
+        for name, count in whitespace_counts.items():
+            formatting_statistics['ascii_whitespace_character_counts'][name] += count
+        normalized_length = formatting['normalized_byte_length']
+        if formatting['text_length_odd']:
+            formatting_statistics['odd_text_length_observations'] += 1
+            if normalized_length is not None:
+                formatting_statistics[
+                    'odd_text_length_with_valid_byte_parse_observations'
+                ] += 1
+        if formatting['text_over_508_chars']:
+            formatting_statistics['text_over_508_chars_observations'] += 1
+            if normalized_length is not None and 1 <= normalized_length <= 254:
+                formatting_statistics[
+                    'text_over_508_chars_with_1_to_254_bytes'
+                ] += 1
+        length_bucket = (
+            'unparseable_or_over_text_limit'
+            if normalized_length is None
+            else 'empty' if normalized_length == 0
+            else '1_to_254' if normalized_length <= 254
+            else '255_to_512' if normalized_length <= 512
+            else 'over_512'
+        )
+        formatting_statistics['normalized_byte_length_buckets'][length_bucket] += 1
 
     scanned = len(rows)
     return jsonify(
@@ -670,6 +728,7 @@ def coverage_v2_decoder_diagnostics():
             'rejected_count': scanned - legacy_accepted,
             'legacy_only_accepted_count': legacy_only_accepted,
         },
+        formatting_statistics=formatting_statistics,
         sample_limit=parameters['limit'],
     )
 

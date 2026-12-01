@@ -18,3 +18,4 @@ __pycache__/
 compose.synthetic.yaml
 meshcore-synthetic-*
 wardriver-local-test-upload.json
+.aider*

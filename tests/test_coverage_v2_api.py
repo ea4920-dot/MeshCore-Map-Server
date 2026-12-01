@@ -22,6 +22,13 @@ def route_payload(hops, width):
     ) + b"\x00").hex()
 
 
+def spaced_hex(payload_hex):
+    return " ".join(
+        payload_hex[index:index + 2]
+        for index in range(0, len(payload_hex), 2)
+    )
+
+
 class CoverageV2ApiTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="meshcore-coverage-v2-test-")
@@ -182,6 +189,21 @@ class CoverageV2ApiTests(unittest.TestCase):
             result["receptions"][0]["routing"]["final_hop"],
         )
 
+    def test_space_separated_packet_is_decoded_by_both_coverage_endpoints(self):
+        self.add_observation(
+            payload=spaced_hex(route_payload(["828f55"], 3)),
+        )
+
+        v2 = self.client.get("/api/coverage/v2").get_json()
+        legacy = self.client.get("/api/coverage").get_json()
+
+        self.assertEqual(
+            v2["receptions"][0]["routing"]["identity_status"],
+            "unique_match",
+        )
+        self.assertEqual(legacy["points"][0]["evidence"], "likely")
+        self.assertEqual(legacy["heard_repeaters"][0]["likely_count"], 1)
+
     def test_session_filter_and_invalid_measurements_are_reported_safely(self):
         self.add_observation(
             session="survey-a",
@@ -265,10 +287,29 @@ class CoverageV2ApiTests(unittest.TestCase):
         )
         self.add_observation(
             session="private-session",
+            payload=spaced_hex(route_payload(["82"], 1)),
+            ts="private-timestamp",
+        )
+        large_packet = (
+            b"\x01\x3f" + b"\x82" * 63 + b"\x00" * 105
+        ).hex()
+        self.add_observation(
+            session="private-session",
+            payload=spaced_hex(large_packet),
+            ts="private-timestamp",
+        )
+        self.add_observation(
+            session="private-session",
             payload="00112233440182",
             ts="private-timestamp",
             lat=51.512345,
             lon=-1.512345,
+        )
+        oversized_packet = (b"\x01\x00" + b"\x00" * 253).hex()
+        self.add_observation(
+            session="private-session",
+            payload=oversized_packet,
+            ts="private-timestamp",
         )
         self.add_observation(
             session="other-session",
@@ -292,7 +333,7 @@ class CoverageV2ApiTests(unittest.TestCase):
 
         response = self.client.get(
             "/api/coverage/v2/decoder-diagnostics"
-            "?session=private-session&limit=2",
+            "?session=private-session&limit=5",
             headers={
                 "Authorization": f"Bearer {server.TOKEN}",
             },
@@ -302,19 +343,44 @@ class CoverageV2ApiTests(unittest.TestCase):
         result = response.get_json()
         self.assertTrue(result["read_only"])
         self.assertTrue(result["aggregate_only"])
-        self.assertEqual(result["scanned"], 2)
-        self.assertEqual(result["strict_decoder"]["accepted_count"], 1)
-        self.assertEqual(result["strict_decoder"]["rejected_count"], 1)
+        self.assertEqual(result["scanned"], 5)
+        self.assertEqual(result["strict_decoder"]["accepted_count"], 3)
+        self.assertEqual(result["strict_decoder"]["rejected_count"], 2)
         self.assertEqual(
             result["strict_decoder"]["failure_reason_counts"],
-            {"missing_payload": 1},
+            {"missing_payload": 1, "packet_too_long": 1},
         )
-        self.assertEqual(result["legacy_decoder"]["accepted_count"], 2)
+        self.assertEqual(result["legacy_decoder"]["accepted_count"], 5)
         self.assertEqual(result["legacy_decoder"]["rejected_count"], 0)
         self.assertEqual(
-            result["legacy_decoder"]["legacy_only_accepted_count"], 1
+            result["legacy_decoder"]["legacy_only_accepted_count"], 2
         )
-        self.assertEqual(result["sample_limit"], 2)
+        self.assertEqual(result["sample_limit"], 5)
+        formatting = result["formatting_statistics"]
+        self.assertEqual(
+            formatting["observations_with_ascii_whitespace"],
+            2,
+        )
+        self.assertEqual(
+            formatting["odd_text_length_with_valid_byte_parse_observations"],
+            2,
+        )
+        self.assertEqual(
+            formatting["text_over_508_chars_observations"],
+            2,
+        )
+        self.assertEqual(
+            formatting["text_over_508_chars_with_1_to_254_bytes"],
+            1,
+        )
+        self.assertEqual(
+            formatting["normalized_byte_length_buckets"]["1_to_254"],
+            4,
+        )
+        self.assertEqual(
+            formatting["normalized_byte_length_buckets"]["255_to_512"],
+            1,
+        )
         response_text = response.get_data(as_text=True)
         for sensitive_value in (
             "payload_hex",
