@@ -25,6 +25,8 @@ def route_payload(hops, width):
 class CoverageV2ApiTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="meshcore-coverage-v2-test-")
+        self.old_token = server.TOKEN
+        server.TOKEN = "coverage-diagnostic-test-token"
         server.DB = Path(self.temp.name) / "wardriver.sqlite"
         server.init()
         with server.connect() as connection:
@@ -38,6 +40,7 @@ class CoverageV2ApiTests(unittest.TestCase):
         self.client = server.app.test_client()
 
     def tearDown(self):
+        server.TOKEN = self.old_token
         self.temp.cleanup()
 
     def add_observation(
@@ -253,6 +256,101 @@ class CoverageV2ApiTests(unittest.TestCase):
                 "(SELECT count(*) FROM repeaters)"
             ).fetchone())
         self.assertEqual(after, before)
+
+    def test_decoder_diagnostic_is_authenticated_bounded_aggregate_and_read_only(self):
+        self.add_observation(
+            session="private-session",
+            payload=route_payload(["82"], 1),
+            ts="private-timestamp",
+        )
+        self.add_observation(
+            session="private-session",
+            payload="00112233440182",
+            ts="private-timestamp",
+            lat=51.512345,
+            lon=-1.512345,
+        )
+        self.add_observation(
+            session="other-session",
+            payload="010282",
+        )
+        self.add_observation(
+            kind="track",
+            payload="010282",
+        )
+        with server.connect() as connection:
+            before = tuple(connection.execute(
+                "SELECT (SELECT count(*) FROM observations),"
+                "(SELECT count(*) FROM sessions),"
+                "(SELECT count(*) FROM repeaters)"
+            ).fetchone())
+
+        unauthorized = self.client.get(
+            "/api/coverage/v2/decoder-diagnostics?limit=2"
+        )
+        self.assertEqual(unauthorized.status_code, 401)
+
+        response = self.client.get(
+            "/api/coverage/v2/decoder-diagnostics"
+            "?session=private-session&limit=2",
+            headers={
+                "Authorization": f"Bearer {server.TOKEN}",
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        result = response.get_json()
+        self.assertTrue(result["read_only"])
+        self.assertTrue(result["aggregate_only"])
+        self.assertEqual(result["scanned"], 2)
+        self.assertEqual(result["strict_decoder"]["accepted_count"], 1)
+        self.assertEqual(result["strict_decoder"]["rejected_count"], 1)
+        self.assertEqual(
+            result["strict_decoder"]["failure_reason_counts"],
+            {"missing_payload": 1},
+        )
+        self.assertEqual(result["legacy_decoder"]["accepted_count"], 2)
+        self.assertEqual(result["legacy_decoder"]["rejected_count"], 0)
+        self.assertEqual(
+            result["legacy_decoder"]["legacy_only_accepted_count"], 1
+        )
+        self.assertEqual(result["sample_limit"], 2)
+        response_text = response.get_data(as_text=True)
+        for sensitive_value in (
+            "payload_hex",
+            "private-session",
+            "private-timestamp",
+            "51.512345",
+            "-1.512345",
+            server.TOKEN,
+        ):
+            self.assertNotIn(sensitive_value, response_text)
+        for observation_field in ("id", "session", "lat", "lon", "ts", "rssi", "snr"):
+            self.assertNotIn(observation_field, result)
+
+        with server.connect() as connection:
+            after = tuple(connection.execute(
+                "SELECT (SELECT count(*) FROM observations),"
+                "(SELECT count(*) FROM sessions),"
+                "(SELECT count(*) FROM repeaters)"
+            ).fetchone())
+        self.assertEqual(after, before)
+
+    def test_decoder_diagnostic_rejects_invalid_and_over_limit_parameters(self):
+        headers = {"Authorization": f"Bearer {server.TOKEN}"}
+        for query in (
+            "?limit=0",
+            "?limit=101",
+            "?limit=1&limit=2",
+            "?unknown=1",
+            "?session=",
+        ):
+            with self.subTest(query=query):
+                response = self.client.get(
+                    "/api/coverage/v2/decoder-diagnostics" + query,
+                    headers=headers,
+                )
+                self.assertEqual(response.status_code, 400)
 
     def test_query_parameters_are_validated(self):
         invalid_queries = [

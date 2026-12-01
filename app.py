@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from flask import Flask, request, jsonify, render_template, Response
 from werkzeug.exceptions import RequestEntityTooLarge
-from coverage import build_index, classify, normalize_directory
+from coverage import build_index, classify, diagnose_route, normalize_directory
 from repeater_sync import SOURCE_URL
 from location_lab import (
     MAX_ESTIMATE_OBSERVATIONS,
@@ -39,6 +39,7 @@ MAX_V2_DIRECTORY = 10000
 DEFAULT_V2_SCAN = 1000
 MAX_V2_SCAN = 5000
 MAX_V2_SESSION_LENGTH = 256
+MAX_DECODER_DIAGNOSTIC_LIMIT = 100
 
 DATA = Path(os.getenv('DATA_DIR', '/data'))
 DATA.mkdir(parents=True, exist_ok=True)
@@ -568,6 +569,109 @@ def coverage_v2():
         'diagnostic_mode': parameters['include_candidates'],
     })
     return jsonify(data)
+
+
+def _decoder_diagnostic_parameters():
+    allowed = {'session', 'limit'}
+    unknown = set(request.args) - allowed
+    if unknown:
+        raise ValueError(f"Unknown query parameter: {sorted(unknown)[0]}")
+
+    values = {}
+    for name in allowed:
+        items = request.args.getlist(name)
+        if len(items) > 1:
+            raise ValueError(f"{name} must be provided at most once")
+        values[name] = items[0] if items else None
+
+    session = values['session']
+    if session is not None and (
+        not session
+        or len(session) > MAX_V2_SESSION_LENGTH
+        or any(ord(char) < 32 for char in session)
+    ):
+        raise ValueError(
+            f"session must contain 1 to {MAX_V2_SESSION_LENGTH} printable characters"
+        )
+
+    raw_limit = values['limit']
+    if raw_limit is None:
+        limit = MAX_DECODER_DIAGNOSTIC_LIMIT
+    elif (
+        len(raw_limit) > 32
+        or not raw_limit.isascii()
+        or not raw_limit.isdecimal()
+    ):
+        raise ValueError("limit must be an integer")
+    else:
+        limit = int(raw_limit)
+        if not 1 <= limit <= MAX_DECODER_DIAGNOSTIC_LIMIT:
+            raise ValueError(
+                f"limit must be between 1 and {MAX_DECODER_DIAGNOSTIC_LIMIT}"
+            )
+    return {'session': session, 'limit': limit}
+
+
+@app.get('/api/coverage/v2/decoder-diagnostics')
+def coverage_v2_decoder_diagnostics():
+    if not TOKEN:
+        return jsonify(error='Server upload token not configured'), 503
+    if not authorized():
+        return jsonify(error='Unauthorized'), 401
+    try:
+        parameters = _decoder_diagnostic_parameters()
+    except ValueError as error:
+        return jsonify(error='Invalid decoder diagnostic query', detail=str(error)), 400
+
+    clauses = ['kind=?']
+    query_parameters = ['packet']
+    if parameters['session'] is not None:
+        clauses.append('session_id=?')
+        query_parameters.append(parameters['session'])
+    query_parameters.append(parameters['limit'])
+    with connect_readonly() as connection:
+        rows = connection.execute(
+            '''SELECT payload_hex FROM observations
+               WHERE ''' + ' AND '.join(clauses) + '''
+               ORDER BY id ASC
+               LIMIT ?''',
+            query_parameters,
+        ).fetchall()
+
+    strict_accepted = 0
+    legacy_accepted = 0
+    legacy_only_accepted = 0
+    failure_reasons = {}
+    for row in rows:
+        result = diagnose_route(row['payload_hex'])
+        if result['strict_valid']:
+            strict_accepted += 1
+        else:
+            reason = result['failure_reason']
+            failure_reasons[reason] = failure_reasons.get(reason, 0) + 1
+        if result['legacy_accepted']:
+            legacy_accepted += 1
+            if not result['strict_valid']:
+                legacy_only_accepted += 1
+
+    scanned = len(rows)
+    return jsonify(
+        diagnostic='decoder_validation_comparison',
+        read_only=True,
+        aggregate_only=True,
+        scanned=scanned,
+        strict_decoder={
+            'accepted_count': strict_accepted,
+            'rejected_count': scanned - strict_accepted,
+            'failure_reason_counts': dict(sorted(failure_reasons.items())),
+        },
+        legacy_decoder={
+            'accepted_count': legacy_accepted,
+            'rejected_count': scanned - legacy_accepted,
+            'legacy_only_accepted_count': legacy_only_accepted,
+        },
+        sample_limit=parameters['limit'],
+    )
 
 
 def lab_data():
