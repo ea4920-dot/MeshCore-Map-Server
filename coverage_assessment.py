@@ -7,7 +7,7 @@ coverage, repeater activity, backhaul, or packet-delivery outcomes.
 import math
 import time
 from collections import Counter
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, MutableMapping
 
 from coverage_gain import aggregate_coverage_gain
 from coverage_grid import generate_coverage_grid
@@ -141,6 +141,24 @@ def _classify_paths(states):
     return "fail"
 
 
+def _cache_value(value):
+    if isinstance(value, Mapping):
+        return tuple(sorted(
+            (str(key), _cache_value(item))
+            for key, item in value.items()
+        ))
+    if isinstance(value, (list, tuple)):
+        return tuple(_cache_value(item) for item in value)
+    if isinstance(value, RadioPathParameters):
+        return tuple(
+            (field, _cache_value(getattr(value, field)))
+            for field in sorted(value.__dataclass_fields__)
+        )
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    return repr(value)
+
+
 def _connected_state(local_state, backhaul_state):
     if local_state == "fail" or backhaul_state == "fail":
         return "fail"
@@ -183,6 +201,7 @@ def assess_geographical_coverage(
     deadline=None,
     max_cells=MAX_ASSESSMENT_CELLS,
     max_path_evaluations=MAX_PATH_EVALUATIONS,
+    existing_state_cache=None,
 ):
     """Assess local and conditionally network-connected coverage.
 
@@ -204,6 +223,9 @@ def assess_geographical_coverage(
     rejected by the grid generator before path work starts. Optional
     ``dem_resolution_m`` is forwarded to the grid generator for its resolution
     compatibility check.
+    ``existing_state_cache`` is an optional mutable, request-scoped cache. It
+    reuses baseline cell states only when grid coordinates, active repeater
+    configuration, radio assumptions, and terrain source match.
     """
     max_cells = _valid_limit(max_cells, "max_cells", MAX_ASSESSMENT_CELLS)
     max_path_evaluations = _valid_limit(
@@ -256,8 +278,47 @@ def assess_geographical_coverage(
         max_cells=max_cells,
         dem_resolution_m=dem_resolution_m,
     )
+    if existing_state_cache is not None:
+        if not isinstance(existing_state_cache, MutableMapping):
+            raise TypeError("existing_state_cache must be a mutable mapping")
+    cache_signature = (
+        tuple(
+            (
+                cell["cell_id"],
+                cell["sample_point"]["lat"],
+                cell["sample_point"]["lon"],
+            )
+            for cell in grid["cells"]
+        ),
+        active_ids,
+        tuple(
+            (
+                repeater["repeater_id"],
+                repeater["coordinates"],
+                repeater["antenna_height_m"],
+                _cache_value(repeater["radio_profile"]),
+            )
+            for repeater in selected_repeaters
+        ),
+        receiver_height,
+        _cache_value(receiver_radio_profile),
+        radio_frequency_mhz,
+        fresnel_clearance_fraction,
+        required_link_margin_db,
+        direction,
+        tuple(id(dataset) for dataset in (datasets or ())),
+        id(terrain_evaluator) if terrain_evaluator is not None else None,
+    )
+    baseline_state_cache = None
+    if existing_state_cache is not None:
+        baseline_state_cache = existing_state_cache.setdefault(
+            cache_signature, {}
+        )
+        if not isinstance(baseline_state_cache, MutableMapping):
+            raise TypeError("existing_state_cache context must be a mutable mapping")
     active_budget = budget if budget is not None else create_terrain_work_budget()
     path_evaluations = 0
+    existing_state_cache_hits = 0
     path_evaluations_by_role = Counter()
     path_reason_counts = {
         "failure": Counter(),
@@ -329,29 +390,48 @@ def assess_geographical_coverage(
             stop_for(terrain_reason)
         return result
 
-    def existing_cell_state(sample_coordinates):
+    def existing_cell_state(cell_id, sample_coordinates):
+        nonlocal existing_state_cache_hits
+        if baseline_state_cache is not None and cell_id in baseline_state_cache:
+            cached_state = baseline_state_cache[cell_id]
+            if cached_state not in _STATES:
+                raise ValueError("existing_state_cache contains an invalid cell state")
+            existing_state_cache_hits += 1
+            return cached_state
+        initial_computation_limit_status = computation_limit_status
         if active_ids is None:
             assessment_reason_counts["active_repeater_scenario_not_supplied"] += 1
-            return "unknown"
-        if not selected_repeaters:
-            return "fail"
-        states = []
-        for repeater in selected_repeaters:
-            result = evaluate_path(
-                "existing_to_cell",
-                repeater,
-                sample_coordinates,
-                receiver_height,
-                receiver_radio_profile,
-            )
-            if result is None:
-                return "unassessed"
-            states.append(result["state"])
-            if result["state"] == "pass":
-                return "pass"
-            if computation_limit_status is not None:
-                return "unassessed"
-        return _classify_paths(states)
+            state = "unknown"
+        elif not selected_repeaters:
+            state = "fail"
+        else:
+            states = []
+            for repeater in selected_repeaters:
+                result = evaluate_path(
+                    "existing_to_cell",
+                    repeater,
+                    sample_coordinates,
+                    receiver_height,
+                    receiver_radio_profile,
+                )
+                if result is None:
+                    state = "unassessed"
+                    break
+                states.append(result["state"])
+                if result["state"] == "pass":
+                    state = "pass"
+                    break
+                if computation_limit_status is not None:
+                    state = "unassessed"
+                    break
+            else:
+                state = _classify_paths(states)
+        if (
+            baseline_state_cache is not None
+            and computation_limit_status == initial_computation_limit_status
+        ):
+            baseline_state_cache[cell_id] = state
+        return state
 
     cells = []
     grid_cells = grid["cells"]
@@ -372,7 +452,9 @@ def assess_geographical_coverage(
         else:
             sample_point = grid_cell["sample_point"]
             sample_coordinates = (sample_point["lat"], sample_point["lon"])
-            existing_state = existing_cell_state(sample_coordinates)
+            existing_state = existing_cell_state(
+                grid_cell["cell_id"], sample_coordinates
+            )
             if computation_limit_status is not None:
                 if active_ids is not None and selected_repeaters:
                     assessment_reason_counts[computation_limit_status] += 1
@@ -545,6 +627,7 @@ def assess_geographical_coverage(
         "sample_count": len(grid_cells),
         "screened_sample_count": path_evaluations_by_role["proposed_to_cell"],
         "path_evaluations": path_evaluations,
+        "existing_state_cache_hits": existing_state_cache_hits,
         "path_evaluations_by_role": dict(sorted(path_evaluations_by_role.items())),
         "cell_state_counts": state_counts,
         "per_reason_diagnostic_counts": {

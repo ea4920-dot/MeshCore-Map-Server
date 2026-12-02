@@ -1,5 +1,6 @@
-import os, json, sqlite3, hmac, math
+import os, json, sqlite3, hmac, math, time
 import tempfile
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from flask import Flask, request, jsonify, render_template, Response
@@ -41,12 +42,31 @@ from coverage_analysis import (
     analyze_coverage,
     prepare_repeater_index,
 )
+from coverage_assessment import (
+    MAX_ASSESSMENT_CELLS,
+    MAX_PATH_EVALUATIONS,
+    MAX_EXISTING_REPEATERS,
+    assess_geographical_coverage,
+)
+from coverage_screening import create_terrain_work_budget
 
 MAX_V2_DIRECTORY = 10000
 DEFAULT_V2_SCAN = 1000
 MAX_V2_SCAN = 5000
 MAX_V2_SESSION_LENGTH = 256
 MAX_DECODER_DIAGNOSTIC_LIMIT = 100
+MAX_ASSESSMENT_DIRECTORY_SCAN = 10_000
+MAX_COVERAGE_COMPARISON_CANDIDATES = 5
+MAX_COVERAGE_COMPARISON_PATH_EVALUATIONS = MAX_PATH_EVALUATIONS
+COVERAGE_ASSESSMENT_TIME_LIMIT_SECONDS = 10.0
+ASSESSMENT_RADIO_FIELDS = frozenset({
+    'transmit_power_dbm',
+    'transmit_antenna_gain_dbi',
+    'receive_antenna_gain_dbi',
+    'transmit_system_loss_db',
+    'receive_system_loss_db',
+    'receiver_sensitivity_dbm',
+})
 
 DATA = Path(os.getenv('DATA_DIR', '/data'))
 DATA.mkdir(parents=True, exist_ok=True)
@@ -171,6 +191,525 @@ def number(value, minimum=None, maximum=None):
     if not math.isfinite(v) or (minimum is not None and v < minimum) or (maximum is not None and v > maximum):
         raise ValueError('Invalid measurement')
     return v
+
+
+def _assessment_number(value, name, minimum=None, maximum=None, optional=False):
+    if value is None and optional:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f'{name} must be a finite number')
+    try:
+        value = float(value)
+    except OverflowError:
+        raise ValueError(f'{name} must be a finite number') from None
+    if (
+        not math.isfinite(value)
+        or (minimum is not None and value < minimum)
+        or (maximum is not None and value > maximum)
+    ):
+        raise ValueError(f'{name} is outside the supported range')
+    return value
+
+
+def _validate_assessment_radio_profile(profile, name):
+    if profile is None:
+        return None
+    if not isinstance(profile, dict) or set(profile) - ASSESSMENT_RADIO_FIELDS:
+        raise ValueError(f'{name} must contain supported radio fields only')
+    bounds = {
+        'transmit_power_dbm': (-100, 100),
+        'transmit_antenna_gain_dbi': (-100, 100),
+        'receive_antenna_gain_dbi': (-100, 100),
+        'transmit_system_loss_db': (0, 200),
+        'receive_system_loss_db': (0, 200),
+        'receiver_sensitivity_dbm': (-250, 100),
+    }
+    return {
+        field: _assessment_number(
+            value, f'{name}.{field}', minimum=bounds[field][0], maximum=bounds[field][1]
+        )
+        for field, value in profile.items()
+    }
+
+
+def validate_coverage_assessment_request(document):
+    if not isinstance(document, dict):
+        raise ValueError('Expected JSON object')
+    allowed = {
+        'boundary',
+        'cell_size_m',
+        'active_repeater_ids',
+        'existing_antenna_height_m',
+        'existing_radio_profiles',
+        'proposed_repeater',
+        'receiver_radio_profile',
+        'receiver_antenna_height_m',
+        'radio_frequency_mhz',
+        'fresnel_clearance_fraction',
+        'required_link_margin_db',
+        'direction',
+        'dem_resolution_m',
+        'max_cells',
+        'max_path_evaluations',
+    }
+    if set(document) - allowed:
+        raise ValueError('Request contains unsupported coverage assessment options')
+    required = (
+        'boundary',
+        'cell_size_m',
+        'proposed_repeater',
+        'receiver_antenna_height_m',
+        'radio_frequency_mhz',
+        'fresnel_clearance_fraction',
+        'required_link_margin_db',
+    )
+    if any(field not in document for field in required):
+        raise ValueError('Request is missing required coverage assessment settings')
+    if not isinstance(document['boundary'], (dict, list)):
+        raise ValueError('boundary must be a bounding area or polygon')
+
+    active_ids = document.get('active_repeater_ids')
+    if active_ids is not None:
+        if not isinstance(active_ids, list):
+            raise ValueError('active_repeater_ids must be an array or null')
+        if len(active_ids) > MAX_EXISTING_REPEATERS:
+            raise PlanningLimitError(
+                f'active_repeater_ids is limited to {MAX_EXISTING_REPEATERS} entries'
+            )
+        if any(
+            not isinstance(key, str)
+            or len(key) != 64
+            or any(character not in '0123456789abcdef' for character in key)
+            for key in active_ids
+        ):
+            raise ValueError(
+                'active_repeater_ids must contain 64-character lowercase public keys'
+            )
+        if len(set(active_ids)) != len(active_ids):
+            raise ValueError('active_repeater_ids must not contain duplicates')
+
+    existing_height = _assessment_number(
+        document.get('existing_antenna_height_m'),
+        'existing_antenna_height_m',
+        minimum=0,
+        maximum=1000,
+        optional=not active_ids,
+    )
+    if active_ids:
+        if 'existing_antenna_height_m' not in document:
+            raise ValueError(
+                'existing_antenna_height_m is required for selected active repeaters'
+            )
+
+    raw_profiles = document.get('existing_radio_profiles', {})
+    if not isinstance(raw_profiles, dict):
+        raise ValueError('existing_radio_profiles must be an object')
+    if len(raw_profiles) > MAX_EXISTING_REPEATERS:
+        raise PlanningLimitError(
+            f'existing_radio_profiles is limited to {MAX_EXISTING_REPEATERS} entries'
+        )
+    if active_ids is None and raw_profiles:
+        raise ValueError(
+            'existing_radio_profiles require an explicit active repeater scenario'
+        )
+    if active_ids is not None and set(raw_profiles) - set(active_ids):
+        raise ValueError(
+            'existing_radio_profiles may only configure selected active repeaters'
+        )
+    profiles = {
+        key: _validate_assessment_radio_profile(
+            profile, f'existing_radio_profiles.{key}'
+        )
+        for key, profile in raw_profiles.items()
+    }
+
+    proposed = document['proposed_repeater']
+    if not isinstance(proposed, dict):
+        raise ValueError('proposed_repeater must be an object')
+    if set(proposed) - {'coordinates', 'antenna_height_m', 'radio_profile'}:
+        raise ValueError('proposed_repeater contains unsupported fields')
+    if 'coordinates' not in proposed or 'antenna_height_m' not in proposed:
+        raise ValueError(
+            'proposed_repeater must contain coordinates and antenna_height_m'
+        )
+    proposed = {
+        'coordinates': proposed['coordinates'],
+        'antenna_height_m': _assessment_number(
+            proposed['antenna_height_m'],
+            'proposed_repeater.antenna_height_m',
+            minimum=0,
+            maximum=1000,
+        ),
+        'radio_profile': _validate_assessment_radio_profile(
+            proposed.get('radio_profile'), 'proposed_repeater.radio_profile'
+        ),
+    }
+    receiver_profile = _validate_assessment_radio_profile(
+        document.get('receiver_radio_profile'), 'receiver_radio_profile'
+    )
+    receiver_height = _assessment_number(
+        document['receiver_antenna_height_m'],
+        'receiver_antenna_height_m',
+        minimum=0,
+        maximum=1000,
+    )
+    frequency = _assessment_number(
+        document['radio_frequency_mhz'],
+        'radio_frequency_mhz',
+        minimum=0.1,
+        maximum=100_000,
+        optional=True,
+    )
+    fresnel_fraction = _assessment_number(
+        document['fresnel_clearance_fraction'],
+        'fresnel_clearance_fraction',
+        minimum=0,
+        maximum=1,
+        optional=True,
+    )
+    margin = _assessment_number(
+        document['required_link_margin_db'],
+        'required_link_margin_db',
+        minimum=-200,
+        maximum=200,
+        optional=True,
+    )
+    direction = document.get('direction', 'bidirectional')
+    if direction not in (
+        'transmitter_to_receiver',
+        'receiver_to_transmitter',
+        'bidirectional',
+    ):
+        raise ValueError('direction is not supported')
+
+    max_cells = document.get('max_cells', MAX_ASSESSMENT_CELLS)
+    if (
+        isinstance(max_cells, bool)
+        or not isinstance(max_cells, int)
+        or not 1 <= max_cells <= MAX_ASSESSMENT_CELLS
+    ):
+        raise PlanningLimitError(
+            f'max_cells must be an integer between 1 and {MAX_ASSESSMENT_CELLS}'
+        )
+    max_paths = document.get('max_path_evaluations', MAX_PATH_EVALUATIONS)
+    if (
+        isinstance(max_paths, bool)
+        or not isinstance(max_paths, int)
+        or not 1 <= max_paths <= MAX_PATH_EVALUATIONS
+    ):
+        raise PlanningLimitError(
+            f'max_path_evaluations must be an integer between 1 and {MAX_PATH_EVALUATIONS}'
+        )
+    return {
+        'boundary': document['boundary'],
+        'cell_size_m': _assessment_number(
+            document['cell_size_m'],
+            'cell_size_m',
+            minimum=0,
+            maximum=10_000_000,
+        ),
+        'active_repeater_ids': active_ids,
+        'existing_antenna_height_m': existing_height,
+        'existing_radio_profiles': profiles,
+        'proposed_repeater': proposed,
+        'receiver_radio_profile': receiver_profile,
+        'receiver_antenna_height_m': receiver_height,
+        'radio_frequency_mhz': frequency,
+        'fresnel_clearance_fraction': fresnel_fraction,
+        'required_link_margin_db': margin,
+        'direction': direction,
+        'dem_resolution_m': (
+            _assessment_number(
+                document['dem_resolution_m'],
+                'dem_resolution_m',
+                minimum=0,
+            )
+            if document.get('dem_resolution_m') is not None
+            else None
+        ),
+        'max_cells': max_cells,
+        'max_path_evaluations': max_paths,
+    }
+
+
+def validate_planner_coverage_request(document, plan_request):
+    if document is None:
+        return None
+    if not isinstance(document, dict) or set(document) != {'candidate', 'settings'}:
+        raise ValueError(
+            'coverage_assessment must contain candidate and settings objects'
+        )
+    candidate = document['candidate']
+    if not isinstance(candidate, dict) or set(candidate) - {
+        'lat',
+        'lon',
+        'radio_profile',
+    }:
+        raise ValueError(
+            'coverage_assessment.candidate must contain lat, lon, and optional radio_profile'
+        )
+    if 'lat' not in candidate or 'lon' not in candidate:
+        raise ValueError(
+            'coverage_assessment.candidate must contain lat and lon'
+        )
+    latitude = _assessment_number(
+        candidate['lat'], 'coverage_assessment.candidate.lat', -90, 90
+    )
+    longitude = _assessment_number(
+        candidate['lon'], 'coverage_assessment.candidate.lon', -180, 180
+    )
+    candidate_profile = _validate_assessment_radio_profile(
+        candidate.get('radio_profile'),
+        'coverage_assessment.candidate.radio_profile',
+    )
+    settings = document['settings']
+    if not isinstance(settings, dict) or 'proposed_repeater' in settings:
+        raise ValueError(
+            'coverage_assessment.settings must be an object without proposed_repeater'
+        )
+    assessment_document = dict(settings)
+    assessment_document['proposed_repeater'] = {
+        'coordinates': [latitude, longitude],
+        'antenna_height_m': plan_request['candidate_height_m'],
+        'radio_profile': candidate_profile,
+    }
+    return {
+        'candidate_coordinates': (latitude, longitude),
+        'request': validate_coverage_assessment_request(assessment_document),
+    }
+
+
+def validate_coverage_comparison_request(document):
+    if not isinstance(document, dict):
+        raise ValueError('Expected JSON object')
+    allowed = {
+        'assessment',
+        'candidates',
+        'max_total_path_evaluations',
+    }
+    if set(document) - allowed or not {'assessment', 'candidates'} <= set(document):
+        raise ValueError(
+            'Coverage comparison requires assessment settings and candidates'
+        )
+    raw_candidates = document['candidates']
+    if not isinstance(raw_candidates, list):
+        raise ValueError('candidates must be an array')
+    if len(raw_candidates) > MAX_COVERAGE_COMPARISON_CANDIDATES:
+        raise PlanningLimitError(
+            'Candidate comparison is limited to '
+            f'{MAX_COVERAGE_COMPARISON_CANDIDATES} sites'
+        )
+    if len(raw_candidates) < 2:
+        raise ValueError('At least two candidate sites are required for comparison')
+
+    candidates = []
+    seen_ids = set()
+    seen_coordinates = set()
+    for index, candidate in enumerate(raw_candidates):
+        name = f'candidates[{index}]'
+        if not isinstance(candidate, dict) or set(candidate) - {
+            'candidate_id',
+            'coordinates',
+            'antenna_height_m',
+            'radio_profile',
+        }:
+            raise ValueError(
+                f'{name} must contain candidate_id, coordinates, antenna_height_m, and optional radio_profile'
+            )
+        candidate_id = candidate.get('candidate_id')
+        if (
+            not isinstance(candidate_id, str)
+            or not candidate_id
+            or len(candidate_id) > 64
+        ):
+            raise ValueError(f'{name}.candidate_id must be 1 to 64 characters')
+        if candidate_id in seen_ids:
+            raise ValueError('candidate_id values must be unique')
+        seen_ids.add(candidate_id)
+        coordinates = candidate.get('coordinates')
+        if not isinstance(coordinates, (list, tuple)) or len(coordinates) != 2:
+            raise ValueError(f'{name}.coordinates must be a latitude/longitude pair')
+        latitude = _assessment_number(
+            coordinates[0], f'{name}.coordinates[0]', -90, 90
+        )
+        longitude = _assessment_number(
+            coordinates[1], f'{name}.coordinates[1]', -180, 180
+        )
+        coordinate_key = (latitude, longitude)
+        if coordinate_key in seen_coordinates:
+            raise ValueError('candidate sites must have distinct coordinates')
+        seen_coordinates.add(coordinate_key)
+        candidates.append({
+            'candidate_id': candidate_id,
+            'coordinates': coordinate_key,
+            'antenna_height_m': _assessment_number(
+                candidate.get('antenna_height_m'),
+                f'{name}.antenna_height_m',
+                0,
+                1000,
+            ),
+            'radio_profile': _validate_assessment_radio_profile(
+                candidate.get('radio_profile'),
+                f'{name}.radio_profile',
+            ),
+        })
+
+    settings = document['assessment']
+    if not isinstance(settings, dict) or 'proposed_repeater' in settings:
+        raise ValueError(
+            'assessment must be an object without proposed_repeater'
+        )
+    candidates.sort(key=lambda candidate: candidate['candidate_id'])
+    first_candidate = candidates[0]
+    assessment_document = dict(settings)
+    assessment_document['proposed_repeater'] = {
+        'coordinates': first_candidate['coordinates'],
+        'antenna_height_m': first_candidate['antenna_height_m'],
+        'radio_profile': first_candidate['radio_profile'],
+    }
+    assessment_request = validate_coverage_assessment_request(
+        assessment_document
+    )
+    max_total_path_evaluations = document.get(
+        'max_total_path_evaluations',
+        MAX_COVERAGE_COMPARISON_PATH_EVALUATIONS,
+    )
+    if (
+        isinstance(max_total_path_evaluations, bool)
+        or not isinstance(max_total_path_evaluations, int)
+        or not len(candidates)
+        <= max_total_path_evaluations
+        <= MAX_COVERAGE_COMPARISON_PATH_EVALUATIONS
+    ):
+        raise PlanningLimitError(
+            'max_total_path_evaluations must be between the candidate count and '
+            f'{MAX_COVERAGE_COMPARISON_PATH_EVALUATIONS}'
+        )
+    return {
+        'candidates': candidates,
+        'assessment_request': assessment_request,
+        'max_total_path_evaluations': max_total_path_evaluations,
+        'per_candidate_path_limit': min(
+            assessment_request['max_path_evaluations'],
+            max_total_path_evaluations // len(candidates),
+        ),
+    }
+
+
+class CoverageAssessmentDirectoryError(ValueError):
+    """A selected assessment repeater is absent or unusable in the directory."""
+
+
+def run_coverage_assessment(
+    assessment_request,
+    directory_rows=None,
+    *,
+    datasets=None,
+    terrain_status=None,
+    terrain_warning=None,
+    budget=None,
+    deadline=None,
+    existing_state_cache=None,
+):
+    existing_repeaters = []
+    active_ids = assessment_request['active_repeater_ids']
+    if active_ids:
+        if directory_rows is None:
+            with closing(connect_readonly()) as connection:
+                directory_rows = connection.execute(
+                    '''SELECT public_key,name,lat,lon
+                       FROM repeaters
+                       ORDER BY public_key
+                       LIMIT ?''',
+                    (MAX_ASSESSMENT_DIRECTORY_SCAN + 1,),
+                ).fetchall()
+        if len(directory_rows) > MAX_ASSESSMENT_DIRECTORY_SCAN:
+            raise PlanningLimitError(
+                'Repeater directory scan is limited to '
+                f'{MAX_ASSESSMENT_DIRECTORY_SCAN} entries'
+            )
+        directory_by_key = {
+            row['public_key']: row
+            for row in directory_rows
+        }
+        missing_ids = sorted(set(active_ids) - set(directory_by_key))
+        if missing_ids:
+            raise CoverageAssessmentDirectoryError(
+                'Every selected active repeater must exist in the imported directory'
+            )
+        for repeater_id in active_ids:
+            row = directory_by_key[repeater_id]
+            try:
+                latitude, longitude = float(row['lat']), float(row['lon'])
+            except (OverflowError, TypeError, ValueError):
+                raise CoverageAssessmentDirectoryError(
+                    'Every selected active repeater must have valid directory coordinates'
+                ) from None
+            if not (
+                math.isfinite(latitude)
+                and math.isfinite(longitude)
+                and -90 <= latitude <= 90
+                and -180 <= longitude <= 180
+            ):
+                raise CoverageAssessmentDirectoryError(
+                    'Every selected active repeater must have valid directory coordinates'
+                )
+            existing_repeaters.append({
+                'repeater_id': repeater_id,
+                'coordinates': (latitude, longitude),
+                'antenna_height_m': assessment_request[
+                    'existing_antenna_height_m'
+                ],
+                'radio_profile': assessment_request[
+                    'existing_radio_profiles'
+                ].get(repeater_id),
+            })
+
+    owns_datasets = datasets is None
+    if owns_datasets:
+        datasets, terrain_status, terrain_warning = _open_dem(dem_directory())
+    if deadline is None:
+        deadline = time.monotonic() + COVERAGE_ASSESSMENT_TIME_LIMIT_SECONDS
+    try:
+        result = assess_geographical_coverage(
+            boundary=assessment_request['boundary'],
+            cell_size_m=assessment_request['cell_size_m'],
+            existing_repeaters=existing_repeaters,
+            active_repeater_ids=active_ids,
+            proposed_repeater=assessment_request['proposed_repeater'],
+            receiver_radio_profile=assessment_request[
+                'receiver_radio_profile'
+            ],
+            receiver_antenna_height_m=assessment_request[
+                'receiver_antenna_height_m'
+            ],
+            radio_frequency_mhz=assessment_request['radio_frequency_mhz'],
+            fresnel_clearance_fraction=assessment_request[
+                'fresnel_clearance_fraction'
+            ],
+            required_link_margin_db=assessment_request[
+                'required_link_margin_db'
+            ],
+            direction=assessment_request['direction'],
+            dem_resolution_m=assessment_request['dem_resolution_m'],
+            datasets=datasets,
+            budget=budget,
+            deadline=deadline,
+            max_cells=assessment_request['max_cells'],
+            max_path_evaluations=assessment_request[
+                'max_path_evaluations'
+            ],
+            existing_state_cache=existing_state_cache,
+        )
+    finally:
+        if owns_datasets:
+            for dataset in datasets:
+                dataset.close()
+    result['terrain_data'] = {
+        'status': terrain_status,
+        'warning': terrain_warning,
+    }
+    return result
 
 @app.get('/health')
 def health(): return jsonify(status='ok')
@@ -909,12 +1448,26 @@ def lab_estimate():
 
 @app.post('/api/lab/plan')
 def lab_plan():
+    raw_document = request.get_json(silent=True)
+    coverage_document = (
+        raw_document.get('coverage_assessment')
+        if isinstance(raw_document, dict)
+        else None
+    )
+    plan_document = (
+        {key: value for key, value in raw_document.items() if key != 'coverage_assessment'}
+        if isinstance(raw_document, dict)
+        else raw_document
+    )
     try:
-        plan_request = validate_plan_request(request.get_json(silent=True))
+        plan_request = validate_plan_request(plan_document)
+        planner_coverage = validate_planner_coverage_request(
+            coverage_document, plan_request
+        )
     except PlanningLimitError as error:
         return jsonify(error='Planning limit exceeded', detail=str(error)), 413
     except ValueError as error:
-        return jsonify(error='Invalid planning request', detail=str(error)), 400
+        return jsonify(error='Invalid planning or coverage assessment request', detail=str(error)), 400
 
     connectivity_observation_rows = []
     connectivity_scan_capped = False
@@ -990,6 +1543,66 @@ def lab_plan():
         ]
     else:
         result['evidence_warnings'] = []
+    if planner_coverage is not None:
+        selected_coordinates = planner_coverage['candidate_coordinates']
+        selected_candidate = next(
+            (
+                candidate
+                for candidate in result['candidates']
+                if (candidate['lat'], candidate['lon']) == selected_coordinates
+            ),
+            None,
+        )
+        if selected_candidate is None:
+            return jsonify(
+                error='Selected planner candidate not found',
+                detail='Choose a candidate returned by this planning request',
+            ), 422
+        try:
+            assessment_result = run_coverage_assessment(
+                planner_coverage['request'],
+                directory_rows=directory,
+            )
+        except PlanningLimitError as error:
+            return jsonify(
+                error='Coverage assessment limit exceeded', detail=str(error)
+            ), 413
+        except CoverageAssessmentDirectoryError as error:
+            return jsonify(
+                error='Selected active repeater unavailable', detail=str(error)
+            ), 422
+        except OSError:
+            app.logger.exception(
+                'Planner coverage assessment could not access terrain data'
+            )
+            return jsonify(
+                error='Coverage assessment terrain data unavailable'
+            ), 503
+        except (TypeError, ValueError) as error:
+            message = str(error)
+            if any(
+                marker in message.casefold()
+                for marker in ('exceeds the', 'work limit', 'item limit', 'cell limit')
+            ):
+                return jsonify(
+                    error='Coverage assessment limit exceeded', detail=message
+                ), 413
+            return jsonify(
+                error='Coverage assessment failed', detail=message
+            ), 400
+        selected_candidate['legacy_score'] = selected_candidate['score']
+        result['coverage_assessment'] = {
+            'candidate': {
+                'lat': selected_candidate['lat'],
+                'lon': selected_candidate['lon'],
+                'legacy_score': selected_candidate['legacy_score'],
+            },
+            'result': assessment_result,
+            'note': (
+                'Coverage diagnostics are separate from and do not alter the '
+                'legacy planner score.'
+            ),
+        }
     return jsonify(result)
 
 
@@ -1021,6 +1634,257 @@ def lab_candidate_connections():
     except (OSError, ValueError) as error:
         return jsonify(error='Connection assessment failed', detail=str(error)), 400
     return jsonify(result)
+
+
+@app.post('/api/lab/coverage-assessment')
+def lab_coverage_assessment():
+    try:
+        assessment_request = validate_coverage_assessment_request(
+            request.get_json(silent=True)
+        )
+    except PlanningLimitError as error:
+        return jsonify(error='Coverage assessment limit exceeded', detail=str(error)), 413
+    except ValueError as error:
+        return jsonify(error='Invalid coverage assessment request', detail=str(error)), 400
+
+    try:
+        result = run_coverage_assessment(assessment_request)
+    except PlanningLimitError as error:
+        return jsonify(error='Coverage assessment limit exceeded', detail=str(error)), 413
+    except CoverageAssessmentDirectoryError as error:
+        return jsonify(
+            error='Selected active repeater unavailable', detail=str(error)
+        ), 422
+    except (TypeError, ValueError) as error:
+        message = str(error)
+        if any(
+            marker in message.casefold()
+            for marker in ('exceeds the', 'work limit', 'item limit', 'cell limit')
+        ):
+            return jsonify(
+                error='Coverage assessment limit exceeded',
+                detail=message,
+            ), 413
+        return jsonify(
+            error='Coverage assessment failed',
+            detail=message,
+        ), 400
+    except OSError:
+        app.logger.exception('Coverage assessment could not access terrain data')
+        return jsonify(error='Coverage assessment terrain data unavailable'), 503
+    return jsonify(result)
+
+
+@app.get('/api/lab/coverage-assessment/repeaters')
+def lab_coverage_assessment_repeaters():
+    with closing(connect_readonly()) as connection:
+        rows = connection.execute(
+            '''SELECT public_key,name,lat,lon
+               FROM repeaters
+               ORDER BY public_key
+               LIMIT ?''',
+            (MAX_ASSESSMENT_DIRECTORY_SCAN + 1,),
+        ).fetchall()
+    if len(rows) > MAX_ASSESSMENT_DIRECTORY_SCAN:
+        return jsonify(
+            error='Coverage assessment limit exceeded',
+            detail=(
+                'Repeater directory scan is limited to '
+                f'{MAX_ASSESSMENT_DIRECTORY_SCAN} entries'
+            ),
+        ), 413
+    repeaters = []
+    unavailable_coordinates = 0
+    for row in rows:
+        try:
+            latitude, longitude = float(row['lat']), float(row['lon'])
+        except (OverflowError, TypeError, ValueError):
+            unavailable_coordinates += 1
+            continue
+        if not (
+            math.isfinite(latitude)
+            and math.isfinite(longitude)
+            and -90 <= latitude <= 90
+            and -180 <= longitude <= 180
+        ):
+            unavailable_coordinates += 1
+            continue
+        repeaters.append({
+            'public_key': row['public_key'],
+            'name': row['name'],
+            'lat': latitude,
+            'lon': longitude,
+        })
+    repeaters.sort(
+        key=lambda repeater: (
+            repeater['name'].casefold(),
+            repeater['public_key'],
+        )
+    )
+    return jsonify(
+        repeaters=repeaters,
+        directory_count=len(rows),
+        repeaters_with_valid_coordinates=len(repeaters),
+        unavailable_coordinate_count=unavailable_coordinates,
+        max_active_repeaters=MAX_EXISTING_REPEATERS,
+    )
+
+
+@app.post('/api/lab/coverage-assessment/compare')
+def lab_coverage_assessment_compare():
+    try:
+        comparison = validate_coverage_comparison_request(
+            request.get_json(silent=True)
+        )
+    except PlanningLimitError as error:
+        return jsonify(error='Coverage comparison limit exceeded', detail=str(error)), 413
+    except ValueError as error:
+        return jsonify(error='Invalid coverage comparison request', detail=str(error)), 400
+
+    assessment_request = comparison['assessment_request']
+    directory_rows = None
+    if assessment_request['active_repeater_ids']:
+        try:
+            with closing(connect_readonly()) as connection:
+                directory_rows = connection.execute(
+                    '''SELECT public_key,name,lat,lon
+                       FROM repeaters
+                       ORDER BY public_key
+                       LIMIT ?''',
+                    (MAX_ASSESSMENT_DIRECTORY_SCAN + 1,),
+                ).fetchall()
+        except sqlite3.Error:
+            app.logger.exception('Coverage comparison could not read repeater directory')
+            return jsonify(error='Repeater directory unavailable'), 503
+        if len(directory_rows) > MAX_ASSESSMENT_DIRECTORY_SCAN:
+            return jsonify(
+                error='Coverage comparison limit exceeded',
+                detail=(
+                    'Repeater directory scan is limited to '
+                    f'{MAX_ASSESSMENT_DIRECTORY_SCAN} entries'
+                ),
+            ), 413
+
+    try:
+        datasets, terrain_status, terrain_warning = _open_dem(dem_directory())
+    except OSError:
+        app.logger.exception('Coverage comparison could not open terrain data')
+        return jsonify(error='Coverage assessment terrain data unavailable'), 503
+    shared_budget = create_terrain_work_budget()
+    deadline = time.monotonic() + COVERAGE_ASSESSMENT_TIME_LIMIT_SECONDS
+    assessments = []
+    existing_state_cache = {}
+    try:
+        for candidate in comparison['candidates']:
+            candidate_request = dict(assessment_request)
+            candidate_request['proposed_repeater'] = {
+                'coordinates': candidate['coordinates'],
+                'antenna_height_m': candidate['antenna_height_m'],
+                'radio_profile': candidate['radio_profile'],
+            }
+            candidate_request['max_path_evaluations'] = comparison[
+                'per_candidate_path_limit'
+            ]
+            result = run_coverage_assessment(
+                candidate_request,
+                directory_rows=directory_rows,
+                datasets=datasets,
+                terrain_status=terrain_status,
+                terrain_warning=terrain_warning,
+                budget=shared_budget,
+                deadline=deadline,
+                existing_state_cache=existing_state_cache,
+            )
+            assessments.append({
+                'candidate_id': candidate['candidate_id'],
+                'coordinates': list(candidate['coordinates']),
+                'assessment': result,
+                'local_footprint_area_m2': result[
+                    'proposed_local_pass_area_m2'
+                ],
+                'existing_overlap_area_m2': result[
+                    'existing_proposed_overlap_area_m2'
+                ],
+                'definite_additional_local_area_m2': result[
+                    'definite_modelled_additional_local_area_m2'
+                ],
+                'unresolved_candidate_pass_area_m2': result[
+                    'unresolved_candidate_pass_area_m2'
+                ],
+                'conditional_network_connected_additional_area_m2': result[
+                    'conditional_network_connected_additional_area_m2'
+                ],
+                'network_connected_gain_status': result[
+                    'network_connected_gain_status'
+                ],
+                'candidate_backhaul': result['candidate_backhaul'],
+                'existing_unknown_area_m2': result['existing_unknown_area_m2'],
+                'existing_unassessed_area_m2': result[
+                    'existing_unassessed_area_m2'
+                ],
+                'proposed_local_unknown_area_m2': result[
+                    'proposed_local_unknown_area_m2'
+                ],
+                'proposed_local_unassessed_area_m2': result[
+                    'proposed_local_unassessed_area_m2'
+                ],
+            })
+    except PlanningLimitError as error:
+        return jsonify(error='Coverage comparison limit exceeded', detail=str(error)), 413
+    except CoverageAssessmentDirectoryError as error:
+        return jsonify(
+            error='Selected active repeater unavailable', detail=str(error)
+        ), 422
+    except OSError:
+        app.logger.exception('Coverage comparison could not access terrain data')
+        return jsonify(error='Coverage assessment terrain data unavailable'), 503
+    except (TypeError, ValueError) as error:
+        return jsonify(error='Coverage comparison failed', detail=str(error)), 400
+    finally:
+        for dataset in datasets:
+            dataset.close()
+
+    total_path_evaluations = sum(
+        result['assessment']['path_evaluations']
+        for result in assessments
+    )
+    complete = all(
+        result['assessment']['computation_limits']['status'] == 'not_reached'
+        for result in assessments
+    )
+    return jsonify({
+        'result_type': 'conditional_modelled_coverage_comparison',
+        'comparison_complete': complete,
+        'candidate_count': len(assessments),
+        'total_assessment_area_m2': assessments[0]['assessment'][
+            'total_assessment_area_m2'
+        ],
+        'total_path_evaluations': total_path_evaluations,
+        'computation_limits': {
+            'status': (
+                'not_reached'
+                if complete
+                else 'one_or_more_candidate_assessments_incomplete'
+            ),
+            'max_total_path_evaluations': comparison[
+                'max_total_path_evaluations'
+            ],
+            'per_candidate_path_limit': comparison[
+                'per_candidate_path_limit'
+            ],
+            'path_evaluations': total_path_evaluations,
+            'terrain_work_remaining': shared_budget.remaining,
+            'deadline_is_monotonic_time': True,
+        },
+        'candidates': assessments,
+        'ranking': None,
+        'note': (
+            'Candidate results are ordered by candidate_id and are not ranked. '
+            'Unknown and unassessed areas are not treated as failures; all areas '
+            'are conditional modelled screening estimates.'
+        ),
+        'confirmed_coverage_or_ack_probability': False,
+    })
 
 
 @app.get('/api/lab/terrain/hillshade.png')

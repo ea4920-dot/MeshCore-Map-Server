@@ -2,6 +2,7 @@ import copy
 import inspect
 import math
 import unittest
+from collections import Counter
 from unittest import mock
 
 import coverage_assessment
@@ -175,6 +176,62 @@ class CoverageAssessmentTests(unittest.TestCase):
             result["path_evaluations_by_role"]["existing_to_cell"],
             result["cell_count"],
         )
+
+    def test_request_scoped_baseline_cache_reuses_only_matching_scenarios(self):
+        calls = Counter()
+
+        def fake_screen(**kwargs):
+            first = kwargs["transmitter_coordinates"]
+            second = kwargs["receiver_coordinates"]
+            if first == self.candidate["coordinates"]:
+                role = (
+                    "candidate_backhaul"
+                    if second in {item["coordinates"] for item in self.existing}
+                    else "proposed_to_cell"
+                )
+            else:
+                role = "existing_to_cell"
+            calls[role] += 1
+            return self.screening_result("pass")
+
+        cache = {}
+        with mock.patch.object(
+            coverage_assessment, "screen_radio_path", side_effect=fake_screen
+        ):
+            first = assess_geographical_coverage(
+                **self.arguments(),
+                existing_state_cache=cache,
+            )
+            first_existing_calls = calls["existing_to_cell"]
+            second = assess_geographical_coverage(
+                **self.arguments(),
+                existing_state_cache=cache,
+            )
+
+            changed_existing = copy.deepcopy(self.existing)
+            changed_existing[0]["radio_profile"]["transmit_power_dbm"] += 1
+            third = assess_geographical_coverage(
+                **self.arguments(existing_repeaters=changed_existing),
+                existing_state_cache=cache,
+            )
+
+        self.assertEqual(first_existing_calls, first["cell_count"])
+        self.assertEqual(second["existing_state_cache_hits"], second["cell_count"])
+        self.assertNotIn("existing_to_cell", second["path_evaluations_by_role"])
+        self.assertEqual(
+            second["path_evaluations"],
+            second["cell_count"] + second["candidate_backhaul"]["screened_target_count"],
+        )
+        self.assertEqual(third["existing_state_cache_hits"], 0)
+        self.assertEqual(
+            third["path_evaluations_by_role"]["existing_to_cell"],
+            third["cell_count"],
+        )
+        for result in (first, second, third):
+            self.assertEqual(
+                [cell["existing_state"] for cell in result["cells"]],
+                ["pass"] * result["cell_count"],
+            )
 
     def test_multiple_repeaters_preserve_any_pass_and_stop_after_success(self):
         def baseline_state(kwargs):

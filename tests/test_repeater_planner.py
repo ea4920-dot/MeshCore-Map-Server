@@ -1077,6 +1077,102 @@ class RepeaterPlannerTests(unittest.TestCase):
             for candidate in result["candidates"]
         ))
 
+    def test_selected_candidate_coverage_is_optional_and_preserves_legacy_score(self):
+        with mock.patch(
+            "app._open_dem",
+            return_value=([], "Terrain unavailable", "No local DEM data"),
+        ):
+            baseline_response = self.client.post("/api/lab/plan", json=PLAN)
+            self.assertEqual(
+                baseline_response.status_code, 200, baseline_response.get_json()
+            )
+            baseline = baseline_response.get_json()
+            selected = baseline["candidates"][0]
+            coverage_request = {
+                **PLAN,
+                "coverage_assessment": {
+                    "candidate": {
+                        "lat": selected["lat"],
+                        "lon": selected["lon"],
+                    },
+                    "settings": {
+                        "boundary": AREA,
+                        "cell_size_m": 20_000,
+                        "active_repeater_ids": [],
+                        "receiver_antenna_height_m": 3,
+                        "radio_frequency_mhz": 868,
+                        "fresnel_clearance_fraction": 0.6,
+                        "required_link_margin_db": 0,
+                    },
+                },
+            }
+            integrated_response = self.client.post(
+                "/api/lab/plan", json=coverage_request
+            )
+
+        self.assertEqual(
+            integrated_response.status_code, 200, integrated_response.get_json()
+        )
+        integrated = integrated_response.get_json()
+        self.assertEqual(
+            integrated["coverage_assessment"]["candidate"]["legacy_score"],
+            selected["score"],
+        )
+        self.assertIn(
+            "not alter the legacy planner score",
+            integrated["coverage_assessment"]["note"],
+        )
+        self.assertEqual(
+            integrated["candidates"][0]["score"],
+            baseline["candidates"][0]["score"],
+        )
+        self.assertEqual(
+            integrated["candidates"][0]["legacy_score"],
+            baseline["candidates"][0]["score"],
+        )
+        self.assertEqual(
+            integrated["coverage_assessment"]["result"]["existing_scenario_pass_area_m2"],
+            0,
+        )
+        self.assertGreater(
+            integrated["coverage_assessment"]["result"][
+                "proposed_local_unassessed_area_m2"
+            ],
+            0,
+        )
+        self.assertFalse(
+            integrated["coverage_assessment"]["result"]["candidate_backhaul"][
+                "historical_graph_used_as_active_backhaul_evidence"
+            ]
+        )
+        self.assertIn(
+            "An absent active repeater scenario is unknown; an explicit empty active set models zero existing repeaters.",
+            integrated["coverage_assessment"]["result"]["assumptions"],
+        )
+
+    def test_planner_coverage_rejects_sites_not_returned_as_candidates(self):
+        request = {
+            **PLAN,
+            "coverage_assessment": {
+                "candidate": {"lat": 37.5, "lon": -122.2},
+                "settings": {
+                    "boundary": AREA,
+                    "cell_size_m": 20_000,
+                    "active_repeater_ids": [],
+                    "receiver_antenna_height_m": 3,
+                    "radio_frequency_mhz": 868,
+                    "fresnel_clearance_fraction": 0.6,
+                    "required_link_margin_db": 0,
+                },
+            },
+        }
+        with mock.patch(
+            "app._open_dem",
+            return_value=([], "Terrain unavailable", "No local DEM data"),
+        ):
+            response = self.client.post("/api/lab/plan", json=request)
+        self.assertEqual(response.status_code, 422, response.get_json())
+
     def test_api_validates_input_and_preserves_existing_coverage_api(self):
         self.assertEqual(self.client.post("/api/lab/plan", json=[]).status_code, 400)
         self.assertEqual(
@@ -1536,7 +1632,7 @@ class RepeaterPlannerTests(unittest.TestCase):
             'max-height:75vh',
             '@media(max-width:760px)',
             'grid-template-rows:max-content max-content max-content',
-            'grid-template-rows:52vh max-content',
+            'grid-template-rows:max(52vh,340px) max-content',
             'width:min(32vw,260px)',
             'id="hillshadeToggle"',
             'aria-label="Map legend"',
@@ -1554,6 +1650,22 @@ class RepeaterPlannerTests(unittest.TestCase):
             "grid-template-columns:repeat(2,minmax(0,1fr))",
             "labMap.invalidateSize({pan:false})",
             "No candidates were returned for this area and evidence.",
+            'id="coverageGainPanel"',
+            'id="coverageBoundaryMode"',
+            'id="coverageScenario"',
+            'id="coverageRepeaterList"',
+            'id="runCoverageAssessment"',
+            "fetch('/api/lab/coverage-assessment'",
+            'id="coverageComparisonPanel"',
+            'id="coverageComparisonCandidateList"',
+            'id="runCoverageComparison"',
+            "fetch('/api/lab/coverage-assessment/compare'",
+            "Conditional modelled coverage comparison · not ranked",
+            "Comparison reports per-site totals and shows the assessment boundary only.",
+            "Coverage assessment sample points",
+            "weighted representative sample points",
+            "Modelled overlap",
+            "Unknown / unresolved",
         ):
             with self.subTest(marker=marker):
                 self.assertIn(marker, template)
