@@ -890,13 +890,22 @@ map.on('zoomend',render);
   return settings;
  }
  function scheduleAutomaticCoverage(candidate){
-  if(coverageAutoTimer!==null)clearTimeout(coverageAutoTimer);
+  if(coverageAutoTimer!==null){clearTimeout(coverageAutoTimer);coverageAutoTimer=null}
+  const heightField=$('candidateHeight');
+  const heightText=heightField.value.trim();
+  const height=Number(heightText);
+  if(!heightText||!Number.isFinite(height)||!heightField.checkValidity()){
+   $('coverageAssessmentStatus').textContent='Enter a valid antenna height to update modelled coverage.';
+   return;
+  }
   $('coverageAssessmentStatus').textContent='Automatic coverage assessment scheduled…';
   coverageAutoTimer=setTimeout(()=>{
    coverageAutoTimer=null;
+   const latest=heightField.value.trim();
+   if(!latest||!heightField.checkValidity()||!Number.isFinite(Number(latest)))return;
    if(selectedCandidateRank===candidate.rank)
     runSelectedCandidateCoverage({automatic:true});
-  },350);
+  },650);
  }
  async function runSelectedCandidateCoverage({automatic=false}={}){
   const candidate=currentCandidates.find(item=>item.rank===selectedCandidateRank);
@@ -915,7 +924,7 @@ map.on('zoomend',render);
     ...coverageAssessmentSettings(boundary),
     proposed_repeater:{
      coordinates:[candidate.lat,candidate.lon],
-     antenna_height_m:coverageNumber('candidateHeight','Candidate antenna height'),
+     antenna_height_m:coverageNumber('coverageHeightShortcut','Candidate antenna height'),
      radio_profile:candidateProfile
     }
    };
