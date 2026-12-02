@@ -18,6 +18,13 @@ COPY location_lab.py .
 COPY repeater_planner.py .
 COPY repeater_sync.py .
 COPY coverage_analysis.py .
+COPY rf_link_budget.py .
+COPY connectivity_evidence.py .
+COPY connectivity_graph.py .
+COPY coverage_grid.py .
+COPY coverage_gain.py .
+COPY coverage_screening.py .
+COPY coverage_assessment.py .
 
 COPY scripts/repeater_sync_loop.py ./scripts/
 COPY scripts/start_server.sh ./scripts/
