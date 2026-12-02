@@ -310,6 +310,7 @@ def assess_geographical_coverage(
         cell_size_m,
         max_cells=max_cells,
         dem_resolution_m=dem_resolution_m,
+        include_geometry=True,
     )
     if existing_state_cache is not None:
         if not isinstance(existing_state_cache, MutableMapping):
@@ -514,6 +515,7 @@ def assess_geographical_coverage(
             "cell_id": grid_cell["cell_id"],
             "area_m2": grid_cell["area_m2"],
             "sample_point": dict(grid_cell["sample_point"]),
+            "geometry": grid_cell["geometry"],
             "existing_state": existing_state,
             "proposed_local_state": local_state,
         }

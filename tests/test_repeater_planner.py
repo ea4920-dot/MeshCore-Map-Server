@@ -1682,8 +1682,7 @@ class RepeaterPlannerTests(unittest.TestCase):
             "fetch('/api/lab/coverage-assessment/compare'",
             "Conditional modelled coverage comparison · not ranked",
             "Comparison reports per-site totals and shows the assessment boundary only.",
-            "Coverage assessment sample points",
-            "weighted representative sample points",
+            "Modelled coverage areas",
             "Modelled overlap",
             "Unknown / unresolved",
         ):

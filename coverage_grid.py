@@ -496,6 +496,7 @@ def generate_coverage_grid(
     *,
     max_cells=MAX_GRID_CELLS,
     dem_resolution_m=None,
+    include_geometry=False,
 ):
     """Generate clipped equal-area cells for a bbox or one simple polygon ring.
 
@@ -597,11 +598,14 @@ def generate_coverage_grid(
                         "_moment_x_compensation": 0.0,
                         "_moment_y": 0.0,
                         "_moment_y_compensation": 0.0,
+                        "_geometry_fragments": [] if include_geometry else None,
                         "_largest_fragment_area": 0.0,
                         "_largest_fragment_x": 0.0,
                         "_largest_fragment_y": 0.0,
                     }
                 polygon, area = clipped
+                if include_geometry:
+                    cells_by_key[key]["_geometry_fragments"].append(polygon)
                 centroid = _polygon_centroid(polygon)
                 stats = cells_by_key[key]
                 _compensated_add(stats, "_area", area)
@@ -647,6 +651,18 @@ def generate_coverage_grid(
         clipped = area < cell_square_area - cell_area_tolerance
         cell["area_m2"] = area
         cell["sample_point"] = {"lon": sample_lon, "lat": sample_lat}
+        if include_geometry:
+            # Each clipped triangle is a non-overlapping part of the true cell.
+            # Preserve separate fragments instead of inventing a bounding rectangle.
+            cell["geometry"] = {
+                "type": "MultiPolygon",
+                "coordinates": [
+                    [[list(_unproject(point, center)) for point in fragment]
+                     + [list(_unproject(fragment[0], center))]]
+                    for fragment in cell["_geometry_fragments"]
+                ],
+            }
+        del cell["_geometry_fragments"]
         cell["sample_weight_m2"] = area
         cell["clipped"] = clipped
         cell["below_dem_resolution"] = (

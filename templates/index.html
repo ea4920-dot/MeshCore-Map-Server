@@ -10,6 +10,13 @@ header .tabs{display:flex;gap:6px;margin-left:auto}header .tabs button{padding:7
 #candidatePanel h2{display:flex;align-items:center;gap:8px}#candidateCount{margin-right:auto}#showAllCandidates{padding:5px 8px;font-size:11px;white-space:nowrap}#candidateFocus{margin-top:10px;padding-top:9px;border-top:1px solid #344d5b}#candidateFocus h4{margin:0 0 6px;font-size:12px;color:#ffd2da}#candidateFocus dl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 8px;margin:6px 0}#candidateFocus dt{color:#b5c8d1}#candidateFocus dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}#candidateFocus .focus-note{margin:6px 0;color:#a8bec9;font-size:11px}.focus-connection-tools{display:flex;align-items:center;gap:6px;margin:8px 0}.focus-connection-tools label{font-size:11px;color:#b9cbd4}.focus-connection-tools select{min-width:0;flex:1;padding:5px;font-size:11px}.focus-connection-list{display:flex;flex-direction:column;max-height:300px;overflow:auto;border:1px solid #344d5b;border-radius:6px}.focus-connection-row{display:block;width:100%;padding:7px 8px;text-align:left;border:0;border-bottom:1px solid #293e49;border-radius:0;background:#14232c;font-size:11px}.focus-connection-row:last-child{border-bottom:0}.focus-connection-row:hover,.focus-connection-row:focus-visible,.focus-connection-row.selected{background:#294351}.focus-connection-row strong{display:inline-block;margin:0 6px 0 0}.focus-connection-row small{display:block;margin-top:3px;color:#b4c6cf;line-height:1.35}.connection-status{float:right;font-weight:650}.connection-status.terrain_clear{color:#69e0a1}.connection-status.terrain_blocked{color:#ff8580}.connection-status.unassessed,.connection-status.terrain_unavailable{color:#c3ccd1}
 #coverageGainPanel{border:1px solid #344d5b;background:#172631;border-radius:8px;min-width:0;padding:9px 10px;font-size:12px;line-height:1.45}#coverageGainPanel>summary{cursor:pointer;font-weight:700;color:#d4e4ec}#coverageGainPanel .coverage-intro,#coverageLimitations{color:#a8bec9;font-size:11px}#coverageFields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;padding:9px 0}#coverageFields label,#coverageBounds label,.coverage-profile-grid label{display:flex;flex-direction:column;gap:3px;min-width:0;color:#c4d6e1;font-size:11px}#coverageFields input,#coverageFields select,#coverageBounds input,.coverage-profile-grid input,#coverageRepeaterSearch{width:100%;min-width:0;flex:0 1 auto;padding:6px;font-size:13px}#coverageBounds,.coverage-profile-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding:7px 0}#coverageBounds[hidden],#coverageRepeaterPicker[hidden]{display:none}#coverageRepeaterPicker{margin:7px 0;padding:7px;border:1px solid #344d5b;border-radius:6px}#coverageRepeaterList{max-height:190px;overflow:auto;margin-top:6px}#coverageRepeaterList .coverage-repeater-option{display:flex;align-items:center;gap:7px;padding:4px 2px;color:#d5e0e5;font-size:11px}#coverageRepeaterList input{width:auto;min-width:0;flex:none;margin:0}#coverageRepeaterList small{margin-left:auto;color:#9eb3bd}#coverageRepeaterCount,#coverageAssessmentStatus{color:#c4d6e1;font-size:11px;margin:6px 0}#coverageAssessmentResult{border-top:1px solid #344d5b;margin-top:8px;padding-top:8px;overflow-wrap:anywhere}#coverageAssessmentResult dl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;margin:7px 0}#coverageAssessmentResult dt{color:#b5c8d1}#coverageAssessmentResult dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}#coverageAssessmentResult ul{padding-left:18px;margin:5px 0}#coverageAssessmentResult .coverage-warning{color:#f0c983}
 #coverageGainPanel{flex:0 0 auto}
+#coverageSettingsPanel{min-width:185px;max-width:700px}#coverageSettingsPanel>summary{cursor:pointer;font-weight:650}#coverageSettingsPanel[open]{flex-basis:100%;max-width:700px}#coverageSettingsPanel #coverageFields{grid-template-columns:repeat(2,minmax(0,1fr))}
+#coverageSettingsPanel #coverageAdvancedFields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}#coverageSettingsPanel #coverageAdvancedFields label{display:flex;flex-direction:column;min-width:0;gap:3px}#coverageSettingsPanel input,#coverageSettingsPanel select{width:100%;min-width:0}
+
+.coverage-map-toggle{position:absolute;z-index:500;top:94px;right:10px;background:#12232ddd;border:1px solid #607481;border-radius:7px;padding:7px 9px;font-size:11px;display:flex;align-items:center;gap:6px}.coverage-map-toggle input{width:auto;min-width:0;margin:0}
+.coverage-quick-summary{padding:9px 10px;margin:8px 0;border:1px solid #456779;border-radius:7px;background:#203945;color:#e8f3f8;font-weight:600;line-height:1.6}
+#coverageAssessmentResult details>summary{cursor:pointer;margin:7px 0;color:#d5e5ec}
+
 #coverageComparisonPanel{margin-top:8px;border-top:1px solid #344d5b;padding-top:8px}#coverageComparisonPanel>summary{cursor:pointer;color:#d4e4ec;font-weight:650}#coverageComparisonCandidateList{max-height:220px;overflow:auto;margin:7px 0;border:1px solid #344d5b;border-radius:6px}#coverageComparisonCandidateList label{display:flex;align-items:center;gap:7px;padding:6px 8px;border-bottom:1px solid #293e49;color:#d5e0e5;font-size:11px}#coverageComparisonCandidateList label:last-child{border-bottom:0}#coverageComparisonCandidateList input{width:auto;min-width:0;flex:none;margin:0}#coverageComparisonCandidateList small{margin-left:auto;color:#9eb3bd}#coverageComparisonStatus{color:#c4d6e1;font-size:11px;margin:6px 0}#coverageComparisonResult{border-top:1px solid #344d5b;margin-top:8px;padding-top:8px;overflow-wrap:anywhere}#coverageComparisonResult section{border:1px solid #344d5b;border-radius:6px;padding:7px;margin:7px 0}#coverageComparisonResult h4{margin:0 0 5px;font-size:12px}#coverageComparisonResult dl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;margin:5px 0}#coverageComparisonResult dt{color:#b5c8d1}#coverageComparisonResult dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
 @media(max-width:760px){ #plannerLayout{grid-template-rows:max(52vh,340px) max-content}}
 .planner-map-legend{position:absolute;left:10px;bottom:10px;z-index:500;width:max-content;max-width:min(260px,calc(100vw - 32px));max-height:45%;overflow:auto;overscroll-behavior:contain}.planner-map-legend summary{position:sticky;top:0;z-index:1;background:#12232d;cursor:pointer;font-weight:700;white-space:nowrap}.planner-map-legend span{white-space:normal}.planner-map-legend[open] summary{margin-bottom:3px}.hillshade-control{position:absolute;z-index:500;top:52px;right:10px;display:flex;align-items:center;gap:6px;padding:7px 9px;border:1px solid #607481;border-radius:7px;background:#12232ddd;color:#f3f7f9;font-size:11px;box-shadow:0 2px 8px #0005}.hillshade-control input{width:auto;min-width:0;flex:none;margin:0;padding:0}
@@ -48,6 +55,7 @@ header .tabs{display:flex;gap:6px;margin-left:auto}header .tabs button{padding:7
      <label>Relative elevation (%)<input id="weightElevation" type="number" min="0" max="100" step="1" value="5"></label>
     </div>
    </div></details>
+   <details id="coverageSettingsPanel"><summary>Coverage settings</summary></details>
    <details id="areaDetails"><summary>Planning bounds / coordinates</summary><div id="plannerBoundsGrid">
     <label>South latitude<input id="areaSouth" type="number" step="any" placeholder="e.g. 51.55"></label>
     <label>West longitude<input id="areaWest" type="number" step="any" placeholder="e.g. -1.90"></label>
@@ -68,6 +76,7 @@ header .tabs{display:flex;gap:6px;margin-left:auto}header .tabs button{padding:7
   <div id="plannerMapPanel">
    <div id="labMap" aria-label="Repeater planning map"></div>
    <label class="hillshade-control" title="Terrain hillshade is not available until a plan is ranked with local DEM data"><input id="hillshadeToggle" type="checkbox" aria-label="Toggle terrain hillshade" disabled> Terrain hillshade</label>
+   <label class="coverage-map-toggle"><input id="coverageOverlayToggle" type="checkbox" checked> Show modelled coverage</label>
    <details id="mapLegend" class="planner-map-legend" aria-label="Map legend">
     <summary>Key</summary>
     <span><i class="legend-square" style="background:#8b7bff"></i> Existing repeater</span>
@@ -78,10 +87,11 @@ header .tabs{display:flex;gap:6px;margin-left:auto}header .tabs button{padding:7
     <span><i class="legend-line clear"></i> Terrain clear</span>
     <span><i class="legend-line blocked"></i> Terrain blocked</span>
     <span><i class="legend-line unassessed"></i> Unassessed · no line if DEM unavailable</span>
-    <span><i class="legend-dot" style="background:#42d17a"></i> Additional modelled pass</span>
+    <span><i class="legend-dot" style="background:#42d17a"></i> Modelled local pass (not confirmed)</span>
     <span><i class="legend-dot" style="background:#c78aff"></i> Modelled overlap</span>
     <span><i class="legend-dot" style="background:#f0c45b"></i> Unknown / unresolved</span>
-    <span><i class="legend-dot" style="background:#aab5bc"></i> Unassessed sample point</span>
+    <span><i class="legend-dot" style="background:#607985"></i> Screened fail (hidden by default)</span>
+    <span><i class="legend-dot" style="background:#aab5bc"></i> Unassessed area</span>
    </details>
   </div>
   <aside id="plannerSidebar" aria-label="Planning results and diagnostics">
@@ -91,8 +101,8 @@ header .tabs{display:flex;gap:6px;margin-left:auto}header .tabs button{padding:7
     <div id="candidateList" role="list"></div>
     <div id="candidateDetail" hidden aria-live="polite"></div>
    </section>
-    <details id="coverageGainPanel">
-     <summary>Coverage Gain · conditional screening</summary>
+    <details id="coverageGainPanel" open>
+     <summary>Coverage estimate · conditional model</summary>
      <p class="coverage-intro">Coverage is assessed automatically when you select a candidate. Results are conditional model screening, not confirmed radio coverage or an ACK probability.</p>
      <div id="coverageFields">
       <label>Assessment boundary<select id="coverageBoundaryMode"><option value="planning">Use planning rectangle</option><option value="custom">Custom rectangle</option></select></label>
@@ -159,7 +169,7 @@ header .tabs{display:flex;gap:6px;margin-left:auto}header .tabs button{padding:7
       <div id="coverageComparisonResult" aria-live="polite"></div>
       <p class="coverage-intro">Comparison reports per-site totals and shows the assessment boundary only. Run an individual candidate assessment to inspect cell sample points on the map.</p>
      </details>
-     <p id="coverageLimitations">Assessment cells are displayed as weighted representative sample points, not clipped map polygons. Directory presence does not establish repeater activity; backhaul remains separate from the local footprint.</p>
+     <p id="coverageLimitations">Coverage polygons show model-screening results from one representative sample per clipped cell, not confirmed radio reception. Directory presence does not establish repeater activity; backhaul remains separate from the local footprint.</p>
     </details>
    <details id="plannerDiagnosticsPanel"><summary>Evidence diagnostics</summary><div id="plannerDiagnostics">No planning evidence loaded.</div></details>
    <details id="plannerLimitations"><summary>Limitations</summary><div id="plannerLimitationsText">Scores are relative planning priorities, not probabilities or radio-coverage predictions. Surveyed cells without receptions are uncertain; no packet in a surveyed area is not proof of a dead zone. Route hashes are probabilistic; no packets are transmitted.</div></details>
@@ -343,7 +353,7 @@ map.on('zoomend',render);
   'Weak reception samples':layers.weak,'Surveyed uncertain areas':layers.uncertain,
   'Existing repeaters':layers.repeaters,'Candidate sites':layers.candidates,
   'Survey target visibility':layers.visibility,'Selected candidate connections':layers.focusConnections,
-  'Coverage assessment sample points':layers.coverageAssessment,
+  'Modelled coverage areas':layers.coverageAssessment,
   'Coverage assessment boundary':layers.assessmentBoundary
  },{collapsed:true,position:'topright'}).addTo(labMap);
  function invalidatePlannerMap(){
@@ -396,14 +406,14 @@ map.on('zoomend',render);
  });
  $('runCoverageAssessment').addEventListener('click',()=>runSelectedCandidateCoverage());
  $('runCoverageComparison').addEventListener('click',runCoverageComparison);
- $('coverageGainPanel').addEventListener('input',event=>{
+ $('coverageSettingsPanel').addEventListener('input',event=>{
   if(event.target.id==='coverageRepeaterSearch'||event.target.closest('#coverageComparisonCandidateList'))return;
   resetCoverageAssessment({clearCache:true});
   persistCoverageSettings();
   const candidate=currentCandidates.find(item=>item.rank===selectedCandidateRank);
   if(candidate)scheduleAutomaticCoverage(candidate);
  });
- $('coverageGainPanel').addEventListener('change',persistCoverageSettings);
+ $('coverageSettingsPanel').addEventListener('change',persistCoverageSettings);
  for(const id of ['candidateHeight','existingHeight']){
   $(id).addEventListener('input',()=>{
    $('coverageAntennaNote').textContent=
@@ -677,15 +687,12 @@ map.on('zoomend',render);
  }
  function coverageStateColor(cell){
   const existing=cell.existing_state,proposed=cell.proposed_local_state;
-  if(existing==='pass'&&proposed==='pass')return ['Modelled overlap','#c78aff'];
-  if(existing==='fail'&&proposed==='pass')return ['Additional modelled pass','#42d17a'];
-  if(proposed==='pass'&&(existing==='unknown'||existing==='unassessed'))
-   return ['Candidate pass · existing unresolved','#f0c45b'];
-  if(proposed==='pass')return ['Candidate local pass','#45bfe8'];
-  if(existing==='pass')return ['Existing modelled pass','#ff9c54'];
-  if(existing==='unassessed'||proposed==='unassessed')return ['Unassessed','#aab5bc'];
-  if(existing==='unknown'||proposed==='unknown')return ['Unknown','#f0c45b'];
-  return ['No screened pass','#607985'];
+  if(proposed==='pass'&&existing==='pass')return ['Modelled overlap','#b37cdb',true];
+  if(proposed==='pass'&&existing==='fail')return ['Additional modelled pass','#42d17a',true];
+  if(proposed==='pass')return ['Candidate local pass; existing unresolved','#42d17a',true];
+  if(proposed==='unassessed')return ['Unassessed','#aab5bc',true];
+  if(proposed==='unknown')return ['Unknown','#f0c45b',true];
+  return ['Screened fail','#607985',false];
  }
  function displayCoverageAssessment(result,candidate,boundary){
   layers.coverageAssessment.clearLayers();layers.assessmentBoundary.clearLayers();
@@ -695,14 +702,20 @@ map.on('zoomend',render);
    }).addTo(layers.assessmentBoundary);
   }
   for(const cell of result.cells||[]){
-   const point=cell.sample_point;
-   if(!point||!Number.isFinite(point.lat)||!Number.isFinite(point.lon))continue;
-   const [label,color]=coverageStateColor(cell);
-   L.circleMarker([point.lat,point.lon],{
-    radius:7,color:'#172631',weight:1,fillColor:color,fillOpacity:.9
-   }).bindPopup(
-    `${label}<br>Existing: ${cell.existing_state}<br>Proposed local: ${cell.proposed_local_state}<br>Cell area weight: ${Math.round(cell.area_m2).toLocaleString()} m²`
-   ).addTo(layers.coverageAssessment);
+   const [label,color,visible]=coverageStateColor(cell);
+   if(!visible)continue; // Screened failures stay transparent; no false green coverage.
+   const geometry=cell.geometry;
+   if(!geometry||geometry.type!=='MultiPolygon'||!Array.isArray(geometry.coordinates))continue;
+   const popup=`${label}<br>Existing: ${cell.existing_state}<br>Proposed local: ${cell.proposed_local_state}<br>Cell area weight: ${Math.round(cell.area_m2).toLocaleString()} m²`;
+   for(const polygon of geometry.coordinates){
+    if(!Array.isArray(polygon)||!Array.isArray(polygon[0]))continue;
+    const positions=polygon[0].filter(point=>Array.isArray(point)&&point.length===2&&point.every(Number.isFinite))
+     .map(([lon,lat])=>[lat,lon]);
+    if(positions.length<4)continue;
+    L.polygon(positions,{
+     color,weight:0,fillColor:color,fillOpacity:.37,interactive:true
+    }).bindPopup(popup).addTo(layers.coverageAssessment);
+   }
   }
   const area=(value)=>value===null||value===undefined?'Unresolved':`${Math.round(value).toLocaleString()} m²`;
   const values=[
@@ -740,16 +753,31 @@ map.on('zoomend',render);
    area_conservation_error_m2:result.grid_area_conservation_error_m2
   },null,2);
   reasons.append(reasonsTitle,diagnostics);
-  container.append(title,score,summary,reasons);
+  const compact=document.createElement('div');compact.className='coverage-quick-summary';
+  const km2=value=>value===null||value===undefined?'Unresolved':`${(value/1e6).toFixed(2)} km²`;
+  compact.textContent=`Local modelled pass: ${km2(result.proposed_local_pass_area_m2)} · Screened: ${result.screened_sample_count}/${result.cell_count} · Backhaul: ${result.candidate_backhaul?.state||'unknown'}`;
+  const details=document.createElement('details');
+  const detailsTitle=document.createElement('summary');detailsTitle.textContent='Detailed coverage figures';
+  details.append(detailsTitle,score,summary,reasons);
+  container.append(title,compact,details);
   $('coverageAssessmentStatus').textContent=
-   `${result.cell_count} weighted representative samples assessed; state markers shown on the map.`;
+   `${result.screened_sample_count}/${result.cell_count} cells screened; coloured areas show conditional model results.`;
   if(result.grid?.boundary){
    const boundary=result.grid.boundary;
    labMap.fitBounds([[boundary.south,boundary.west],[boundary.north,boundary.east]],{padding:[22,22],maxZoom:13});
   }
   invalidatePlannerMap();
  }
+ function ensureCoverageCellSize(){
+  const field=$('coverageCellSize');
+  const number=Number(field.value);
+  if(!field.value.trim()||!Number.isFinite(number)||number<=0){
+   field.value='1000';
+   persistCoverageSettings();
+  }
+ }
  function coverageAssessmentSettings(boundary){
+  ensureCoverageCellSize();
   const scenario=$('coverageScenario').value;
   let activeIds=scenario==='unknown'?null:scenario==='empty'?[]:[...coverageSelectedRepeaterIds].sort();
   if(scenario==='selected'&&!activeIds.length)activeIds=null;
@@ -778,7 +806,6 @@ map.on('zoomend',render);
  }
  function scheduleAutomaticCoverage(candidate){
   if(coverageAutoTimer!==null)clearTimeout(coverageAutoTimer);
-  $('coverageGainPanel').open=true;
   $('coverageAssessmentStatus').textContent='Automatic coverage assessment scheduled…';
   coverageAutoTimer=setTimeout(()=>{
    coverageAutoTimer=null;
@@ -839,8 +866,10 @@ map.on('zoomend',render);
    if(error.name==='AbortError')return;
    if(version===coverageRequestVersion){
     $('coverageAssessmentStatus').textContent=error.message;
-    if(error.message.includes('survey receiver antenna height'))
+    if(error.message.includes('survey receiver antenna height')){
+     $('coverageSettingsPanel').open=true;
      $('coverageAdvanced').open=true;
+    }
     setStatus(error.message,true);
    }
   }finally{

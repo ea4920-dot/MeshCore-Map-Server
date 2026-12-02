@@ -62,10 +62,11 @@ class MapLegendTests(unittest.TestCase):
                 "Terrain clear",
                 "Terrain blocked",
                 "Unassessed · no line if DEM unavailable",
-                "Additional modelled pass",
+                "Modelled local pass (not confirmed)",
                 "Modelled overlap",
                 "Unknown / unresolved",
-                "Unassessed sample point",
+                "Screened fail (hidden by default)",
+                "Unassessed area",
             ],
         )
         for color in ("#8b7bff", "#44b9e8", "#70d6a5", "#ff6f61", "#ff617f"):
