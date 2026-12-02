@@ -109,6 +109,8 @@ header .tabs{display:flex;gap:6px;margin-left:auto}header .tabs button{padding:7
       <summary>Advanced radio and network assumptions</summary>
       <p class="coverage-intro">UK planning preset: 869 MHz, 22 dBm repeater transmit power, 0.6 Fresnel clearance, 0 dB required margin, bidirectional. These are explicit modelling assumptions, not settings guaranteed for every UK radio. Candidate and existing repeater heights come from Planning settings.</p>
       <p class="coverage-intro">The candidate antenna gain field above supplies the same gain to both transmit and receive directions. Survey-receiver and repeater sensitivities and system losses are not assumed.</p>
+      <button id="coverageExampleProfile" type="button">Use illustrative test radio profile</button>
+      <p class="coverage-intro">Opt-in example ONLY: 22 dBm, 2 dBi antenna gains, 1 dB system losses, -120 dBm sensitivity, 2 m survey receiver height. These are not measured MeshCore settings. Replace them with your actual radio values before relying on results.</p>
       <div id="coverageAdvancedFields">
        <label>Existing network scenario<select id="coverageScenario"><option value="unknown" selected>Unknown activity</option><option value="empty">Explicitly no active repeaters</option><option value="selected">Select active repeaters</option></select></label>
        <label>Screening direction<select id="coverageDirection"><option value="bidirectional" selected>Both directions</option><option value="transmitter_to_receiver">Transmitter to receiver</option><option value="receiver_to_transmitter">Receiver to transmitter</option></select></label>
@@ -375,6 +377,23 @@ map.on('zoomend',render);
   if(selected)loadCoverageRepeaters();
  });
  $('coverageRepeaterSearch').addEventListener('input',renderCoverageRepeaters);
+ $('coverageExampleProfile').addEventListener('click',()=>{
+  const example={
+   coverageReceiverHeight:'2',candidateRadioGain:'2',candidateRadioPower:'22',
+   candidateRadioTxLoss:'1',candidateRadioRxLoss:'1',candidateRadioSensitivity:'-120',
+   receiverRadioPower:'22',receiverRadioGain:'2',receiverRadioTxLoss:'1',
+   receiverRadioRxLoss:'1',receiverRadioSensitivity:'-120',
+   existingRadioPower:'22',existingRadioGain:'2',existingRadioTxLoss:'1',
+   existingRadioRxLoss:'1',existingRadioSensitivity:'-120'
+  };
+  for(const [id,value] of Object.entries(example))$(id).value=value;
+  resetCoverageAssessment({clearCache:true});
+  persistCoverageSettings();
+  $('coverageAssessmentStatus').textContent=
+   'Illustrative test profile applied; values are not verified radio specifications.';
+  const candidate=currentCandidates.find(item=>item.rank===selectedCandidateRank);
+  if(candidate)scheduleAutomaticCoverage(candidate);
+ });
  $('runCoverageAssessment').addEventListener('click',()=>runSelectedCandidateCoverage());
  $('runCoverageComparison').addEventListener('click',runCoverageComparison);
  $('coverageGainPanel').addEventListener('input',event=>{
@@ -699,6 +718,7 @@ map.on('zoomend',render);
    ['Existing unknown / unassessed',`${area(result.existing_unknown_area_m2)} / ${area(result.existing_unassessed_area_m2)}`],
    ['Proposed local unknown / unassessed',`${area(result.proposed_local_unknown_area_m2)} / ${area(result.proposed_local_unassessed_area_m2)}`],
    ['Cells / screened samples',`${result.cell_count} / ${result.screened_sample_count}`],
+   ['Terrain work used / remaining',`${result.terrain_work_units_consumed ?? 'Unknown'} / ${result.terrain_work_units_remaining ?? 'Unknown'}`],
    ['Computation limit',result.computation_limits?.status||'not reported']
   ];
   const container=$('coverageAssessmentResult');container.replaceChildren();

@@ -265,8 +265,15 @@ class CoverageScreeningTests(unittest.TestCase):
         self.assertEqual(first["terrain_failure_reason"], "work_budget_exhausted")
         self.assertEqual(first["terrain_work_remaining"], 1)
 
+        self.assertEqual(
+            create_terrain_work_budget(maximum=200_000).remaining, 200_000
+        )
+        self.assertEqual(
+            create_terrain_work_budget(maximum=800_000).remaining, 800_000
+        )
+        self.assertEqual(create_terrain_work_budget().remaining, 100_000)
         with self.assertRaises(ValueError):
-            create_terrain_work_budget(maximum=100_001)
+            create_terrain_work_budget(maximum=800_001)
 
     def test_expired_deadline_stops_before_injected_terrain_evaluation(self):
         evaluator = mock.Mock(

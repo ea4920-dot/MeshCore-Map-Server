@@ -48,7 +48,10 @@ from coverage_assessment import (
     MAX_EXISTING_REPEATERS,
     assess_geographical_coverage,
 )
-from coverage_screening import create_terrain_work_budget
+from coverage_screening import (
+    MAX_COVERAGE_TERRAIN_WORK_UNITS,
+    create_terrain_work_budget,
+)
 
 MAX_V2_DIRECTORY = 10000
 DEFAULT_V2_SCAN = 1000
@@ -59,6 +62,23 @@ MAX_ASSESSMENT_DIRECTORY_SCAN = 10_000
 MAX_COVERAGE_COMPARISON_CANDIDATES = 5
 MAX_COVERAGE_COMPARISON_PATH_EVALUATIONS = MAX_PATH_EVALUATIONS
 COVERAGE_ASSESSMENT_TIME_LIMIT_SECONDS = 10.0
+# Deployment-level tuning, never client-controlled. The default remains 100,000.
+# Reject invalid configurations at startup rather than silently disabling limits.
+def _configured_coverage_terrain_budget():
+    raw = os.getenv('COVERAGE_TERRAIN_WORK_UNITS', '100000')
+    try:
+        value = int(raw)
+    except ValueError as error:
+        raise ValueError('COVERAGE_TERRAIN_WORK_UNITS must be an integer') from error
+    if not 1 <= value <= MAX_COVERAGE_TERRAIN_WORK_UNITS:
+        raise ValueError(
+            'COVERAGE_TERRAIN_WORK_UNITS must be between 1 and '
+            f'{MAX_COVERAGE_TERRAIN_WORK_UNITS}'
+        )
+    return value
+
+
+COVERAGE_TERRAIN_WORK_UNITS = _configured_coverage_terrain_budget()
 ASSESSMENT_RADIO_FIELDS = frozenset({
     'transmit_power_dbm',
     'transmit_antenna_gain_dbi',
@@ -668,6 +688,10 @@ def run_coverage_assessment(
     owns_datasets = datasets is None
     if owns_datasets:
         datasets, terrain_status, terrain_warning = _open_dem(dem_directory())
+    if budget is None:
+        budget = create_terrain_work_budget(
+            maximum=COVERAGE_TERRAIN_WORK_UNITS
+        )
     if deadline is None:
         deadline = time.monotonic() + COVERAGE_ASSESSMENT_TIME_LIMIT_SECONDS
     try:
@@ -1770,7 +1794,9 @@ def lab_coverage_assessment_compare():
     except OSError:
         app.logger.exception('Coverage comparison could not open terrain data')
         return jsonify(error='Coverage assessment terrain data unavailable'), 503
-    shared_budget = create_terrain_work_budget()
+    shared_budget = create_terrain_work_budget(
+        maximum=COVERAGE_TERRAIN_WORK_UNITS
+    )
     deadline = time.monotonic() + COVERAGE_ASSESSMENT_TIME_LIMIT_SECONDS
     assessments = []
     existing_state_cache = {}

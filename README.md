@@ -207,3 +207,42 @@ The tests use temporary SQLite databases and synthetic reception fixtures; they 
 - Live TrueNAS/deployment behavior and radio connectivity have not been tested.
 
 - The API now returns all sampled reception points (subject to the existing limit), allowing the browser to filter up to eight repeaters simultaneously. The original single-repeater `repeater` query parameter is no longer applied by `/api/coverage`; WarDriver upload compatibility is unaffected.
+
+### Bounded coverage terrain optimisation
+
+Geographical coverage assessments visit cells in a deterministic spatially
+interleaved order, so partial assessments sample different parts of the
+planning boundary instead of exhausting the terrain budget row by row.
+Returned cells retain their original grid ordering and clipped areas.
+Within a terrain-work budget, repeated raster-cell elevations (including
+nodata) are cached for that request only, with a cap of 32,768 entries.
+Raster priority, DEM resolution, terrain sampling density, work ceilings,
+and deadline handling are unchanged. Caching may reduce raster I/O, but
+cannot guarantee that a large real-terrain assessment will complete within
+the existing 100,000-unit work budget. Incomplete coverage remains unassessed.
+
+### Coverage assessment terrain-work tuning
+
+Coverage assessments use a shared, bounded terrain-work budget. The deployment
+setting `COVERAGE_TERRAIN_WORK_UNITS` defaults to `100000` and accepts integers
+from 1 to 800000. For a controlled local experiment, try `200000`, `400000`,
+and `800000`, restarting the server for each setting. This applies to individual
+assessments and the *shared* budget across all sites in one comparison; it does
+not change the legacy planner budget or the existing 10-second cooperative
+coverage-assessment deadline. Larger budgets may increase CPU use and latency.
+Unknown and unfinished cells remain unassessed, never failed coverage.
+The setting is server-side only; HTTP clients cannot increase the cap.
+
+### Opt-in illustrative coverage radio profile
+
+The Repeater Planner's Advanced coverage settings include a **Use illustrative
+ test radio profile** button. It explicitly fills both endpoint profiles with
+22 dBm transmit power, 2 dBi antenna gain (shared for transmit/receive), 1 dB
+system losses, -120 dBm receiver sensitivity, and 2 m survey receiver height.
+These are **hypothetical test values**, not specifications for UK MeshCore
+radios. They are applied only when the user clicks the button, can be edited,
+and are stored in the browser like other advanced settings. No historical
+WarDriver sessions are needed to screen a candidate's local footprint; the
+existing-network scenario remains unknown unless explicitly supplied.
+Coverage responses also report consumed and remaining terrain-work units to
+help distinguish budget exhaustion from missing DEM and radio configuration.

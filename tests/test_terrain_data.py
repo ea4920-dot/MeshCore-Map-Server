@@ -77,6 +77,25 @@ class TerrainDataTests(unittest.TestCase):
             dataset.close()
             memory.close()
 
+    def test_request_scoped_elevation_cache_reuses_cells_and_preserves_nodata(self):
+        values = np.array([[10, -9999, 30]], dtype="float32")
+        memory, dataset = memory_tile(300_000, values, nodata=-9999)
+        try:
+            points = [wgs84(300_025, 200_075), wgs84(300_075, 200_075)]
+            budget = planner._TerrainWorkBudget()
+            first = planner._sample_path_elevations([dataset], points, budget=budget)
+            self.assertEqual(first, [10.0, None])
+            self.assertEqual(len(budget.elevation_cell_cache), 2)
+            # A repeated request must not turn nodata into valid elevation.
+            second = planner._sample_path_elevations([dataset], points, budget=budget)
+            self.assertEqual(second, first)
+            self.assertEqual(len(budget.elevation_cell_cache), 2)
+            fresh = planner._TerrainWorkBudget()
+            self.assertEqual(fresh.elevation_cell_cache, {})
+        finally:
+            dataset.close()
+            memory.close()
+
     def test_los_distinguishes_blocked_clear_and_unavailable_terrain(self):
         values = np.zeros((20, 20), dtype="float32")
         values[0, 10] = 100.0

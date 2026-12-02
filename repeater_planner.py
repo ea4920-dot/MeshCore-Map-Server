@@ -113,6 +113,8 @@ class _TerrainWorkBudget:
 
     def __init__(self, maximum=MAX_TERRAIN_WORK_UNITS):
         self.remaining = maximum
+        # Bounded to one assessment/request; never shared across DEM updates.
+        self.elevation_cell_cache = {}
         self.last_failure_status = None
         self.last_failure_reason = None
 
@@ -842,6 +844,7 @@ def _sample_path_elevations(datasets, points, *, budget=None, deadline=None):
     elevations = [None] * len(points)
     covered = set()
     nodata = set()
+    cache = getattr(active_budget, "elevation_cell_cache", None)
     for dataset in datasets:
         if not active_budget.check_deadline(deadline):
             return elevations
@@ -872,23 +875,38 @@ def _sample_path_elevations(datasets, points, *, budget=None, deadline=None):
                 col, row = inverse @ (x, y)
                 col, row = math.floor(col), math.floor(row)
                 if 0 <= row < dataset.height and 0 <= col < dataset.width:
-                    inside.append((index, x, y))
+                    inside.append((index, x, y, row, col))
                     covered.add(index)
             if not inside:
                 continue
-            for (index, _, _), sample in zip(
-                inside,
-                dataset.sample((x, y) for _, x, y in inside),
+            misses = {}
+            for index, x, y, row, col in inside:
+                key = (id(dataset), row, col)
+                if cache is not None and key in cache:
+                    value = cache[key]
+                    if value is None:
+                        nodata.add(index)
+                    else:
+                        elevations[index] = value
+                else:
+                    misses.setdefault(key, (x, y, []))[2].append(index)
+            for (key, (_, _, indices)), sample in zip(
+                misses.items(),
+                dataset.sample((x, y) for x, y, _ in misses.values()),
             ):
                 if not active_budget.check_deadline(deadline):
                     return elevations
                 value = _finite_number(sample[0])
-                if value is not None and (
-                    dataset.nodata is None or value != dataset.nodata
+                if value is None or (
+                    dataset.nodata is not None and value == dataset.nodata
                 ):
-                    elevations[index] = value
+                    value = None
+                    nodata.update(indices)
                 else:
-                    nodata.add(index)
+                    for index in indices:
+                        elevations[index] = value
+                if cache is not None and len(cache) < 32768:
+                    cache[key] = value
         except (RasterioError, ValueError, TypeError, IndexError, ZeroDivisionError):
             continue
     unresolved = [index for index, value in enumerate(elevations) if value is None]

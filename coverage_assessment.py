@@ -181,6 +181,39 @@ def _mapping_for_gain(cells, proposed_state_key):
     ]
 
 
+def _spatially_balanced_cell_order(cells):
+    """Visit all map quadrants early, retaining stable result ordering.
+
+    Reverse the significant bits of a Morton (interleaved row/column) key.
+    This is a deterministic multiscale traversal, not a change to the grid,
+    cell areas, sample locations, or screening resolution.
+    """
+    if len(cells) < 2:
+        return list(range(len(cells)))
+    min_row = min(cell["grid_row"] for cell in cells)
+    min_col = min(cell["grid_column"] for cell in cells)
+    max_coordinate = max(
+        max(cell["grid_row"] - min_row, cell["grid_column"] - min_col)
+        for cell in cells
+    )
+    bits = max(1, max_coordinate.bit_length())
+
+    def priority(index):
+        cell = cells[index]
+        row = cell["grid_row"] - min_row
+        col = cell["grid_column"] - min_col
+        morton = 0
+        for bit in range(bits):
+            morton |= ((col >> bit) & 1) << (2 * bit)
+            morton |= ((row >> bit) & 1) << (2 * bit + 1)
+        reversed_key = 0
+        for bit in range(2 * bits):
+            reversed_key = (reversed_key << 1) | ((morton >> bit) & 1)
+        return reversed_key, index
+
+    return sorted(range(len(cells)), key=priority)
+
+
 def assess_geographical_coverage(
     boundary,
     cell_size_m,
@@ -317,6 +350,7 @@ def assess_geographical_coverage(
         if not isinstance(baseline_state_cache, MutableMapping):
             raise TypeError("existing_state_cache context must be a mutable mapping")
     active_budget = budget if budget is not None else create_terrain_work_budget()
+    initial_work_units = getattr(active_budget, "remaining", None)
     path_evaluations = 0
     existing_state_cache_hits = 0
     path_evaluations_by_role = Counter()
@@ -433,9 +467,10 @@ def assess_geographical_coverage(
             baseline_state_cache[cell_id] = state
         return state
 
-    cells = []
     grid_cells = grid["cells"]
-    for grid_cell in grid_cells:
+    cells = [None] * len(grid_cells)
+    for cell_index in _spatially_balanced_cell_order(grid_cells):
+        grid_cell = grid_cells[cell_index]
         if computation_limit_status is not None:
             if active_ids is None:
                 existing_state = "unknown"
@@ -475,15 +510,13 @@ def assess_geographical_coverage(
                     local_state = result["state"]
                     if computation_limit_status is not None:
                         assessment_reason_counts[computation_limit_status] += 1
-        cells.append(
-            {
-                "cell_id": grid_cell["cell_id"],
-                "area_m2": grid_cell["area_m2"],
-                "sample_point": dict(grid_cell["sample_point"]),
-                "existing_state": existing_state,
-                "proposed_local_state": local_state,
-            }
-        )
+        cells[cell_index] = {
+            "cell_id": grid_cell["cell_id"],
+            "area_m2": grid_cell["area_m2"],
+            "sample_point": dict(grid_cell["sample_point"]),
+            "existing_state": existing_state,
+            "proposed_local_state": local_state,
+        }
 
     backhaul_reasons = Counter()
     if active_ids is None:
@@ -625,6 +658,13 @@ def assess_geographical_coverage(
         "local_coverage": local_gain,
         "cell_count": len(cells),
         "sample_count": len(grid_cells),
+        "terrain_work_units_consumed": (
+            initial_work_units - active_budget.remaining
+            if isinstance(initial_work_units, int)
+            and isinstance(getattr(active_budget, "remaining", None), int)
+            else None
+        ),
+        "terrain_work_units_remaining": getattr(active_budget, "remaining", None),
         "screened_sample_count": path_evaluations_by_role["proposed_to_cell"],
         "path_evaluations": path_evaluations,
         "existing_state_cache_hits": existing_state_cache_hits,

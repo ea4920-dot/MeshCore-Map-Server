@@ -162,6 +162,16 @@ class CoverageAssessmentTests(unittest.TestCase):
         )
         self.assertEqual(result["network_connected_gain_status"], "unresolved")
 
+    def test_terrain_work_diagnostics_report_budget_without_inventing_usage(self):
+        from coverage_screening import create_terrain_work_budget
+
+        budget = create_terrain_work_budget(maximum=100)
+        result = self.run_with_states(
+            self.default_responses(), active_repeater_ids=[], budget=budget
+        )
+        self.assertEqual(result["terrain_work_units_consumed"], 0)
+        self.assertEqual(result["terrain_work_units_remaining"], 100)
+
     def test_one_selected_existing_repeater_is_evaluated(self):
         result = self.run_with_states(
             self.default_responses(existing_to_cell="pass", proposed_to_cell="fail"),
@@ -632,3 +642,34 @@ class CoverageAssessmentTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class SpatialBudgetFairnessTests(unittest.TestCase):
+    def test_balanced_order_spreads_early_work_across_grid(self):
+        from coverage_assessment import _spatially_balanced_cell_order
+
+        cells = [
+            {"grid_row": row, "grid_column": col}
+            for row in range(16) for col in range(16)
+        ]
+        order = _spatially_balanced_cell_order(cells)
+        self.assertEqual(sorted(order), list(range(256)))
+        early = [cells[index] for index in order[:32]]
+        quadrants = {
+            (cell["grid_row"] // 8, cell["grid_column"] // 8)
+            for cell in early
+        }
+        self.assertEqual(len(quadrants), 4)
+        self.assertEqual(order, _spatially_balanced_cell_order(cells))
+
+    def test_balanced_order_preserves_grid_cell_result_order(self):
+        from coverage_assessment import _spatially_balanced_cell_order
+
+        cells = [
+            {"grid_row": row, "grid_column": col}
+            for row in range(8) for col in range(8)
+        ]
+        visited = _spatially_balanced_cell_order(cells)
+        results = [None] * len(cells)
+        for index in visited:
+            results[index] = (cells[index]["grid_row"], cells[index]["grid_column"])
+        self.assertEqual(results, [(r, c) for r in range(8) for c in range(8)])

@@ -50,6 +50,9 @@ _SCREENING_ASSUMPTIONS = (
 )
 
 
+MAX_COVERAGE_TERRAIN_WORK_UNITS = 800_000
+
+
 def create_terrain_work_budget(maximum=None):
     """Create a reusable instance of the planner's existing bounded budget."""
     from repeater_planner import MAX_TERRAIN_WORK_UNITS, _TerrainWorkBudget
@@ -59,10 +62,10 @@ def create_terrain_work_budget(maximum=None):
     if (
         isinstance(maximum, bool)
         or not isinstance(maximum, int)
-        or not 0 <= maximum <= MAX_TERRAIN_WORK_UNITS
+        or not 0 <= maximum <= MAX_COVERAGE_TERRAIN_WORK_UNITS
     ):
         raise ValueError(
-            f"maximum must be an integer in [0, {MAX_TERRAIN_WORK_UNITS}]"
+            f"maximum must be an integer in [0, {MAX_COVERAGE_TERRAIN_WORK_UNITS}]"
         )
     return _TerrainWorkBudget(maximum=maximum)
 
