@@ -25,6 +25,19 @@ MAX_MAP_POINTS = 500
 MAX_TRACK_POINTS = 800
 MAX_TERRAIN_CANDIDATES = 40
 MAX_TERRAIN_TARGETS = 36
+MAX_LOS_SAMPLES_PER_PATH = 2048
+MAX_TERRAIN_WORK_UNITS = 100_000
+MAX_PIXEL_STEP = 0.5
+TERRAIN_PATH_FAILURE_REASONS = (
+    "dem_missing",
+    "dem_coverage_missing",
+    "nodata",
+    "invalid_dem",
+    "elevation_unavailable",
+    "work_budget_exhausted",
+    "sample_limit_exhausted",
+    "deadline_exhausted",
+)
 MAX_SCORING_TARGETS = 500
 MAX_BACKHAUL_REPEATERS = 100
 MAX_CONNECTION_ASSESSMENTS = 40
@@ -47,6 +60,36 @@ SCORING_WEIGHTS = {
 
 class PlanningLimitError(ValueError):
     """Raised when area or grid limits would allow excessive planning work."""
+
+
+class _TerrainWorkBudget:
+    """Bound coordinate transforms and raster sample attempts per request."""
+
+    def __init__(self, maximum=MAX_TERRAIN_WORK_UNITS):
+        self.remaining = maximum
+        self.last_failure_status = None
+        self.last_failure_reason = None
+
+    def mark_unassessed(self, reason):
+        self.last_failure_status = "unassessed"
+        self.last_failure_reason = reason
+
+    def mark_unavailable(self, reason="missing_elevation"):
+        self.last_failure_status = "terrain_unavailable"
+        self.last_failure_reason = reason
+
+    def check_deadline(self, deadline):
+        if deadline is not None and time.monotonic() >= deadline:
+            self.mark_unassessed("deadline_exhausted")
+            return False
+        return True
+
+    def charge(self, units):
+        if units > self.remaining:
+            self.mark_unassessed("work_budget_exhausted")
+            return False
+        self.remaining -= units
+        return True
 
 
 def validate_plan_request(document):
@@ -458,33 +501,324 @@ def _base_candidate_score(candidate, targets, strong_receptions, repeaters, requ
         "nearest_existing_repeater_km": backhaul_distance,
         "geographic_backhaul_available": bool(in_range),
         "terrain_assessed": False,
+        "terrain_visibility_assessed_weight_fraction": None,
         "terrain_visibility_targets": [],
         "warnings": [],
         "_base_rank": score,
     }
 
 
-def _los(datasets, first, second, first_height, second_height):
-    first_elevation = _sample_elevation(datasets, first[0], first[1])
-    second_elevation = _sample_elevation(datasets, second[0], second[1])
-    if first_elevation is None or second_elevation is None:
+def _path_coordinates(first, second, fractions):
+    return [
+        (
+            first[0] + (second[0] - first[0]) * fraction,
+            first[1] + (second[1] - first[1]) * fraction,
+        )
+        for fraction in fractions
+    ]
+
+
+def _pixel_coordinates(dataset, first, second, fractions):
+    from rasterio.errors import RasterioError
+    from rasterio.warp import transform
+
+    points = _path_coordinates(first, second, fractions)
+    try:
+        eastings, northings = transform(
+            "EPSG:4326",
+            dataset.crs,
+            [point[1] for point in points],
+            [point[0] for point in points],
+        )
+        inverse = ~dataset.transform
+        pixels = [inverse @ (x, y) for x, y in zip(eastings, northings)]
+    except (RasterioError, ValueError, TypeError, ZeroDivisionError):
         return None
+    if any(not (math.isfinite(col) and math.isfinite(row)) for col, row in pixels):
+        return None
+    return pixels
+
+
+def _los_sampling_fractions(datasets, first, second, budget, deadline=None):
+    """Return bounded path samples no more than half a DEM pixel apart.
+
+    Pixel coordinates are calculated using each raster's CRS and full affine
+    transform, so cell dimensions, rotation, and path direction affect spacing.
+    The route itself remains the existing linear interpolation in latitude and
+    longitude. Curvature is applied separately to the Earth-referenced ray.
+    """
+    if not datasets:
+        budget.mark_unavailable("dem_missing")
+        return None
+
+    if not budget.check_deadline(deadline):
+        return None
+    coarse_fractions = [index / 4 for index in range(5)]
+    if not budget.charge(len(coarse_fractions) * len(datasets)):
+        return None
+
+    grids = []
+    for dataset in datasets:
+        if not budget.check_deadline(deadline):
+            return None
+        if getattr(dataset, "crs", None) is None:
+            continue
+        pixels = _pixel_coordinates(dataset, first, second, coarse_fractions)
+        if not budget.check_deadline(deadline):
+            return None
+        if pixels is None:
+            continue
+        columns = [pixel[0] for pixel in pixels]
+        rows = [pixel[1] for pixel in pixels]
+        if (
+            max(columns) < 0
+            or min(columns) > dataset.width
+            or max(rows) < 0
+            or min(rows) > dataset.height
+        ):
+            continue
+        grids.append(dataset)
+
+    if not grids:
+        budget.mark_unavailable("dem_coverage_missing")
+        return None
+
+    fractions = set(coarse_fractions)
+    if not budget.charge(len(coarse_fractions) * len(grids)):
+        return None
+    for dataset in grids:
+        if not budget.check_deadline(deadline):
+            return None
+        pixels = _pixel_coordinates(dataset, first, second, coarse_fractions)
+        if not budget.check_deadline(deadline):
+            return None
+        if pixels is None:
+            budget.mark_unavailable("invalid_dem")
+            return None
+        for index, (start, end) in enumerate(zip(pixels, pixels[1:])):
+            if not budget.check_deadline(deadline):
+                return None
+            pixel_delta = max(
+                abs(end[0] - start[0]),
+                abs(end[1] - start[1]),
+            )
+            intervals = max(1, math.ceil(pixel_delta / MAX_PIXEL_STEP))
+            if not budget.charge(intervals):
+                return None
+            start_fraction = coarse_fractions[index]
+            end_fraction = coarse_fractions[index + 1]
+            for step in range(1, intervals):
+                if not budget.check_deadline(deadline):
+                    return None
+                fractions.add(
+                    start_fraction
+                    + (end_fraction - start_fraction) * step / intervals
+                )
+                if len(fractions) > MAX_LOS_SAMPLES_PER_PATH:
+                    budget.mark_unassessed("sample_limit_exhausted")
+                    return None
+
+    while True:
+        if len(fractions) > MAX_LOS_SAMPLES_PER_PATH:
+            budget.mark_unassessed("sample_limit_exhausted")
+            return None
+        if not budget.check_deadline(deadline):
+            return None
+        ordered = sorted(fractions)
+        if not budget.charge(len(ordered) * len(grids)):
+            return None
+
+        additions = set()
+        for dataset in grids:
+            if not budget.check_deadline(deadline):
+                return None
+            pixels = _pixel_coordinates(dataset, first, second, ordered)
+            if not budget.check_deadline(deadline):
+                return None
+            if pixels is None:
+                budget.mark_unavailable("invalid_dem")
+                return None
+            for index, (start, end) in enumerate(zip(pixels, pixels[1:])):
+                if not budget.check_deadline(deadline):
+                    return None
+                if max(
+                    abs(end[0] - start[0]),
+                    abs(end[1] - start[1]),
+                ) > MAX_PIXEL_STEP + 1e-9:
+                    addition = (ordered[index] + ordered[index + 1]) / 2
+                    if addition not in fractions:
+                        additions.add(addition)
+                        if len(fractions) + len(additions) > MAX_LOS_SAMPLES_PER_PATH:
+                            budget.mark_unassessed("sample_limit_exhausted")
+                            return None
+
+        if not additions:
+            return ordered
+        fractions.update(additions)
+
+
+def _sample_path_elevations(datasets, points, *, budget=None, deadline=None):
+    """Sample each point from the first covering, finite, non-nodata raster."""
+    from rasterio.errors import RasterioError
+    from rasterio.warp import transform
+
+    active_budget = budget or _TerrainWorkBudget()
+    elevations = [None] * len(points)
+    covered = set()
+    nodata = set()
+    for dataset in datasets:
+        if not active_budget.check_deadline(deadline):
+            return elevations
+        if getattr(dataset, "crs", None) is None:
+            continue
+        unresolved = [
+            index for index, elevation in enumerate(elevations)
+            if elevation is None
+        ]
+        if not unresolved:
+            break
+        try:
+            eastings, northings = transform(
+                "EPSG:4326",
+                dataset.crs,
+                [points[index][1] for index in unresolved],
+                [points[index][0] for index in unresolved],
+            )
+            if not active_budget.check_deadline(deadline):
+                return elevations
+            inside = []
+            inverse = ~dataset.transform
+            for index, x, y in zip(unresolved, eastings, northings):
+                if not active_budget.check_deadline(deadline):
+                    return elevations
+                if not (math.isfinite(x) and math.isfinite(y)):
+                    continue
+                col, row = inverse @ (x, y)
+                col, row = math.floor(col), math.floor(row)
+                if 0 <= row < dataset.height and 0 <= col < dataset.width:
+                    inside.append((index, x, y))
+                    covered.add(index)
+            if not inside:
+                continue
+            for (index, _, _), sample in zip(
+                inside,
+                dataset.sample((x, y) for _, x, y in inside),
+            ):
+                if not active_budget.check_deadline(deadline):
+                    return elevations
+                value = _finite_number(sample[0])
+                if value is not None and (
+                    dataset.nodata is None or value != dataset.nodata
+                ):
+                    elevations[index] = value
+                else:
+                    nodata.add(index)
+        except (RasterioError, ValueError, TypeError, IndexError, ZeroDivisionError):
+            continue
+    unresolved = [index for index, value in enumerate(elevations) if value is None]
+    if unresolved and active_budget.last_failure_status != "unassessed":
+        if nodata.intersection(unresolved):
+            active_budget.mark_unavailable("nodata")
+        elif not covered.intersection(unresolved):
+            active_budget.mark_unavailable("dem_coverage_missing")
+        else:
+            active_budget.mark_unavailable("elevation_unavailable")
+    return elevations
+
+
+def _sample_candidate_elevation(datasets, latitude, longitude, budget, deadline):
+    for dataset in datasets:
+        if not budget.check_deadline(deadline):
+            return None
+        elevation = _sample_elevation([dataset], latitude, longitude)
+        if not budget.check_deadline(deadline):
+            return None
+        if elevation is not None:
+            return elevation
+    return None
+
+
+def _los(
+    datasets, first, second, first_height, second_height, *, budget=None, deadline=None
+):
+    """Test sampled geometric LOS; a clear result is not an RF link prediction.
+
+    The endpoint antenna heights are above sampled ground. Earth curvature uses
+    the true mean Earth radius (k=1), and terrain is assessed at half-pixel
+    spacing in each raster grid axis. There is no Fresnel-zone allowance.
+    """
+    active_budget = budget or _TerrainWorkBudget()
+    active_budget.last_failure_status = None
+    active_budget.last_failure_reason = None
+    if not active_budget.check_deadline(deadline):
+        return None
+    try:
+        first = tuple(first)
+        second = tuple(second)
+    except TypeError:
+        active_budget.mark_unavailable("invalid_input")
+        return None
+    if len(first) != 2 or len(second) != 2:
+        active_budget.mark_unavailable("invalid_input")
+        return None
+    first = tuple(_finite_number(value) for value in first)
+    second = tuple(_finite_number(value) for value in second)
+    if (
+        any(value is None for value in (*first, *second))
+        or not (-90 <= first[0] <= 90 and -180 <= first[1] <= 180)
+        or not (-90 <= second[0] <= 90 and -180 <= second[1] <= 180)
+        or not all(
+            isinstance(height, (int, float))
+            and not isinstance(height, bool)
+            and math.isfinite(height)
+            and height >= 0
+            for height in (first_height, second_height)
+        )
+    ):
+        active_budget.mark_unavailable("invalid_input")
+        return None
+
+    fractions = _los_sampling_fractions(
+        datasets, first, second, active_budget, deadline
+    )
+    if fractions is None:
+        return None
+    if len(fractions) > MAX_LOS_SAMPLES_PER_PATH:
+        active_budget.mark_unassessed("sample_limit_exhausted")
+        return None
+    if not active_budget.charge(len(fractions) * len(datasets)):
+        return None
+
+    if not active_budget.check_deadline(deadline):
+        return None
+    points = _path_coordinates(first, second, fractions)
+    elevations = _sample_path_elevations(
+        datasets, points, budget=active_budget, deadline=deadline
+    )
+    if not active_budget.check_deadline(deadline):
+        return None
+    if any(elevation is None for elevation in elevations):
+        if active_budget.last_failure_status != "terrain_unavailable":
+            active_budget.mark_unavailable()
+        return None
+
     distance_m = distance_km(first[0], first[1], second[0], second[1]) * 1000
-    steps = max(3, min(8, math.ceil(distance_m / 2500)))
+    first_elevation, second_elevation = elevations[0], elevations[-1]
     curvature_radius = EARTH_EFFECTIVE_RADIUS_M
-    for step in range(1, steps):
-        fraction = step / steps
-        lat = first[0] + (second[0] - first[0]) * fraction
-        lon = first[1] + (second[1] - first[1]) * fraction
-        terrain = _sample_elevation(datasets, lat, lon)
-        if terrain is None:
+    for fraction, terrain in zip(fractions[1:-1], elevations[1:-1]):
+        if not active_budget.check_deadline(deadline):
             return None
         line_height = first_elevation + first_height + (
             second_elevation + second_height - first_elevation - first_height
         ) * fraction
-        curvature_drop = (distance_m * fraction) * (distance_m * (1 - fraction)) / (2 * curvature_radius)
+        curvature_drop = (
+            distance_m * fraction * distance_m * (1 - fraction)
+            / (2 * curvature_radius)
+        )
         if terrain > line_height - curvature_drop:
             return False
+    if not active_budget.check_deadline(deadline):
+        return None
     return True
 
 
@@ -550,6 +884,7 @@ def assess_candidate_connections(candidate, directory, request, dem_dir=None):
 
     datasets, _, _ = _open_dem(dem_dir)
     deadline = time.monotonic() + CONNECTION_TIME_LIMIT_SECONDS
+    work_budget = _TerrainWorkBudget()
     connections = []
     try:
         for index, repeater in enumerate(assessed_items):
@@ -571,6 +906,8 @@ def assess_candidate_connections(candidate, directory, request, dem_dir=None):
                     (repeater["lat"], repeater["lon"]),
                     request["candidate_height_m"],
                     request["existing_height_m"],
+                    budget=work_budget,
+                    deadline=deadline,
                 )
                 if visible is True:
                     connection.update(
@@ -581,6 +918,17 @@ def assess_candidate_connections(candidate, directory, request, dem_dir=None):
                     connection.update(
                         status="terrain_blocked",
                         detail="The sampled terrain profile obstructs the modelled path.",
+                    )
+                elif work_budget.last_failure_status == "unassessed":
+                    if work_budget.last_failure_reason == "deadline_exhausted":
+                        detail = "The per-candidate terrain calculation time budget was reached."
+                    elif work_budget.last_failure_reason == "sample_limit_exhausted":
+                        detail = f"The path exceeded the {MAX_LOS_SAMPLES_PER_PATH}-sample limit."
+                    else:
+                        detail = "The DEM-resolution terrain sample budget was reached."
+                    connection.update(
+                        status="unassessed",
+                        detail=detail,
                     )
                 else:
                     connection.update(
@@ -626,7 +974,73 @@ def assess_candidate_connections(candidate, directory, request, dem_dir=None):
     }
 
 
-def _assess_terrain(candidates, targets, repeaters, request, datasets, deadline):
+def _new_terrain_path_counts():
+    return {
+        "clear": 0,
+        "blocked": 0,
+        **{reason: 0 for reason in TERRAIN_PATH_FAILURE_REASONS},
+    }
+
+
+def _sum_path_counts(candidates, key):
+    totals = _new_terrain_path_counts()
+    for candidate in candidates:
+        counts = candidate.get(key, {})
+        for name in totals:
+            totals[name] += counts.get(name, 0)
+    return totals
+
+
+def _record_terrain_path_result(counts, visible, reason=None):
+    if visible is True:
+        counts["clear"] += 1
+    elif visible is False:
+        counts["blocked"] += 1
+    else:
+        failure = reason if reason in TERRAIN_PATH_FAILURE_REASONS else "elevation_unavailable"
+        counts[failure] += 1
+
+
+def _summarize_backhaul_paths(counts):
+    clear = counts["clear"]
+    blocked = counts["blocked"]
+    incomplete = sum(counts[reason] for reason in TERRAIN_PATH_FAILURE_REASONS)
+    total = clear + blocked + incomplete
+    if clear:
+        return "terrain_clear", True
+    if incomplete:
+        if counts["work_budget_exhausted"] or counts["sample_limit_exhausted"] or counts["deadline_exhausted"]:
+            return "unassessed", None
+        return "terrain_unavailable", None
+    if blocked and blocked == total:
+        return "terrain_blocked", False
+    return "unassessed", None
+
+
+def _append_incomplete_path_warnings(warnings, subject, counts):
+    if counts["dem_missing"]:
+        warnings.append(f"{subject}: no usable DEM was available.")
+    if counts["dem_coverage_missing"]:
+        warnings.append(f"{subject}: DEM coverage did not include one or more required path locations.")
+    if counts["nodata"]:
+        warnings.append(f"{subject}: one or more required DEM samples were nodata.")
+    if counts["invalid_dem"] or counts["elevation_unavailable"]:
+        warnings.append(f"{subject}: one or more DEM elevations could not be assessed.")
+    if counts["work_budget_exhausted"]:
+        warnings.append(f"{subject}: unassessed paths reached the shared terrain work budget.")
+    if counts["sample_limit_exhausted"]:
+        warnings.append(
+            f"{subject}: unassessed paths exceeded the {MAX_LOS_SAMPLES_PER_PATH}-sample path limit."
+        )
+    if counts["deadline_exhausted"]:
+        warnings.append(
+            f"{subject}: unassessed paths reached the {PLANNING_TIME_LIMIT_SECONDS:g}-second planner deadline."
+        )
+
+
+def _assess_terrain(
+    candidates, targets, repeaters, request, datasets, deadline, work_budget
+):
     selected_targets = _sample_evenly(targets, MAX_TERRAIN_TARGETS)
     selected_candidates = sorted(candidates, key=lambda item: (-item["_base_rank"], item["lat"], item["lon"]))[
         :MAX_TERRAIN_CANDIDATES
@@ -634,44 +1048,68 @@ def _assess_terrain(candidates, targets, repeaters, request, datasets, deadline)
     selected_ids = {id(candidate) for candidate in selected_candidates}
     assessed = []
     for candidate in candidates:
-        if time.monotonic() > deadline:
-            raise PlanningLimitError("Terrain planning exceeded its 12-second calculation budget")
-        elevation = _sample_elevation(datasets, candidate["lat"], candidate["lon"])
+        if not work_budget.check_deadline(deadline):
+            elevation = None
+            failure_reason = "deadline_exhausted"
+        elif not work_budget.charge(len(datasets)):
+            elevation = None
+            failure_reason = "work_budget_exhausted"
+        else:
+            elevation = _sample_candidate_elevation(
+                datasets,
+                candidate["lat"],
+                candidate["lon"],
+                work_budget,
+                deadline,
+            )
+            if not work_budget.check_deadline(deadline):
+                elevation = None
+                failure_reason = "deadline_exhausted"
+            else:
+                failure_reason = None if elevation is not None else "elevation_unavailable"
         candidate["terrain_assessed"] = elevation is not None
         candidate["elevation_m"] = elevation
+        candidate["_elevation_failure_reason"] = failure_reason
+
     for candidate in selected_candidates:
         candidate["_terrain_path_selected"] = True
-        if time.monotonic() > deadline:
-            raise PlanningLimitError("Terrain planning exceeded its 12-second calculation budget")
         candidate_position = (candidate["lat"], candidate["lon"])
-        elevation = candidate["elevation_m"]
         visible_targets = []
-        tested_target_weight = 0.0
-        visible_weight = 0.0
-        unassessed_target_count = 0
+        target_path_counts = _new_terrain_path_counts()
+        eligible_targets = []
         for target in selected_targets:
-            if time.monotonic() > deadline:
-                raise PlanningLimitError("Terrain planning exceeded its 12-second calculation budget")
             distance = distance_km(*candidate_position, target["lat"], target["lon"])
-            if distance > request["max_radius_km"]:
-                continue
-            visible = _los(
-                datasets,
-                candidate_position,
-                (target["lat"], target["lon"]),
-                request["candidate_height_m"],
-                2.0,
-            )
+            if distance <= request["max_radius_km"]:
+                eligible_targets.append((target, distance))
+        eligible_target_weight = sum(target["weight"] for target, _ in eligible_targets)
+        assessed_target_weight = 0.0
+        visible_weight = 0.0
+        for target, distance in eligible_targets:
+            if not work_budget.check_deadline(deadline):
+                visible = None
+                failure_reason = "deadline_exhausted"
+            else:
+                visible = _los(
+                    datasets,
+                    candidate_position,
+                    (target["lat"], target["lon"]),
+                    request["candidate_height_m"],
+                    2.0,
+                    budget=work_budget,
+                    deadline=deadline,
+                )
+                failure_reason = work_budget.last_failure_reason
+            _record_terrain_path_result(target_path_counts, visible, failure_reason)
             if visible is None:
-                unassessed_target_count += 1
                 continue
-            tested_target_weight += target["weight"]
+            assessed_target_weight += target["weight"]
             if visible:
                 visible_weight += target["weight"]
                 visible_targets.append({
                     "lat": target["lat"], "lon": target["lon"],
                     "category": target["category"], "distance_km": distance,
                 })
+
         links = sorted(
             [
                 (
@@ -682,22 +1120,29 @@ def _assess_terrain(candidates, targets, repeaters, request, datasets, deadline)
             ],
             key=lambda item: item[0],
         )
+        eligible_links = [
+            (distance, repeater)
+            for distance, repeater in links
+            if distance <= request["max_radius_km"]
+        ]
         visible_links = []
-        tested_links = 0
-        for distance, repeater in links:
-            if time.monotonic() > deadline:
-                raise PlanningLimitError("Terrain planning exceeded its 12-second calculation budget")
-            if distance > request["max_radius_km"]:
-                continue
-            visible = _los(
-                datasets,
-                candidate_position,
-                (repeater["lat"], repeater["lon"]),
-                request["candidate_height_m"],
-                request["existing_height_m"],
-            )
-            if visible is not None:
-                tested_links += 1
+        backhaul_path_counts = _new_terrain_path_counts()
+        for distance, repeater in eligible_links:
+            if not work_budget.check_deadline(deadline):
+                visible = None
+                failure_reason = "deadline_exhausted"
+            else:
+                visible = _los(
+                    datasets,
+                    candidate_position,
+                    (repeater["lat"], repeater["lon"]),
+                    request["candidate_height_m"],
+                    request["existing_height_m"],
+                    budget=work_budget,
+                    deadline=deadline,
+                )
+                failure_reason = work_budget.last_failure_reason
+            _record_terrain_path_result(backhaul_path_counts, visible, failure_reason)
             if visible:
                 visible_links.append({
                     "name": repeater["name"],
@@ -705,20 +1150,36 @@ def _assess_terrain(candidates, targets, repeaters, request, datasets, deadline)
                     "lon": repeater["lon"],
                     "distance_km": distance,
                 })
-        candidate["terrain_assessed"] = elevation is not None
-        candidate["elevation_m"] = elevation
+
+        backhaul_status, backhaul_visible = _summarize_backhaul_paths(backhaul_path_counts)
+        candidate["terrain_assessed"] = candidate["elevation_m"] is not None
         candidate["terrain_visibility_targets"] = visible_targets[:20]
         candidate["terrain_visible_existing_repeaters"] = visible_links[:10]
-        candidate["terrain_unassessed_target_count"] = unassessed_target_count
-        candidate["backhaul_terrain_assessed"] = tested_links > 0
+        candidate["terrain_unassessed_target_count"] = sum(
+            target_path_counts[reason] for reason in TERRAIN_PATH_FAILURE_REASONS
+        )
+        candidate["terrain_target_path_counts"] = target_path_counts
+        candidate["terrain_visibility_assessed_weight_fraction"] = (
+            assessed_target_weight / eligible_target_weight
+            if eligible_target_weight else None
+        )
+        candidate["backhaul_terrain_path_counts"] = backhaul_path_counts
+        candidate["backhaul_terrain_status"] = backhaul_status
+        candidate["backhaul_terrain_assessed"] = backhaul_status in (
+            "terrain_clear",
+            "terrain_blocked",
+        )
+        candidate["backhaul_terrain_visible"] = backhaul_visible
         candidate["score_breakdown"]["terrain_visibility"] = (
-            100 * visible_weight / tested_target_weight if tested_target_weight else None
+            100 * visible_weight / eligible_target_weight
+            if eligible_target_weight and assessed_target_weight else None
         )
         candidate["score_breakdown"]["relative_candidate_elevation"] = None
         candidate["_visible_target_weight"] = visible_weight
-        candidate["_visible_target_total"] = tested_target_weight
-        candidate["_link_visible"] = bool(visible_links) if tested_links else None
-        if elevation is not None:
+        candidate["_visible_target_total"] = eligible_target_weight
+        candidate["_link_visible"] = backhaul_visible
+        candidate["_link_status"] = backhaul_status
+        if candidate["elevation_m"] is not None:
             assessed.append(candidate)
 
     if assessed:
@@ -728,11 +1189,8 @@ def _assess_terrain(candidates, targets, repeaters, request, datasets, deadline)
             candidate["score_breakdown"]["relative_candidate_elevation"] = (
                 50.0 if high == low else 100 * (candidate["elevation_m"] - low) / (high - low)
             )
-            candidate["backhaul_terrain_visible"] = candidate["_link_visible"]
-            candidate["score_breakdown"]["geographic_backhaul_potential"] = (
-                candidate["score_breakdown"]["geographic_backhaul_potential"]
-                if candidate["_link_visible"] else 0.0
-            )
+            if candidate["_link_status"] == "terrain_blocked":
+                candidate["score_breakdown"]["geographic_backhaul_potential"] = 0.0
             breakdown = candidate["score_breakdown"]
             available = [
                 (name, weight) for name, weight in request["score_weights"].items()
@@ -746,11 +1204,24 @@ def _assess_terrain(candidates, targets, repeaters, request, datasets, deadline)
                 "this candidate retains its geographic-only score."
             )
         elif not candidate["terrain_assessed"]:
-            candidate["warnings"].append("Terrain not assessed for this grid candidate.")
-        if candidate["geographic_backhaul_available"] and candidate.get("backhaul_terrain_assessed") and not candidate.get("backhaul_terrain_visible"):
-            candidate["warnings"].append("No terrain line of sight to a known repeater within the selected radius.")
-        elif candidate["geographic_backhaul_available"] and not candidate.get("backhaul_terrain_assessed"):
-            candidate["warnings"].append("Geographic backhaul is plausible by distance only; terrain visibility is not established.")
+            reason = candidate.get("_elevation_failure_reason")
+            if reason == "deadline_exhausted":
+                candidate["warnings"].append("Candidate elevation was unassessed because the planner deadline was reached.")
+            elif reason == "work_budget_exhausted":
+                candidate["warnings"].append("Candidate elevation was unassessed because the shared terrain work budget was exhausted.")
+            else:
+                candidate["warnings"].append("Candidate elevation is unavailable from the configured DEM.")
+        if id(candidate) in selected_ids:
+            _append_incomplete_path_warnings(
+                candidate["warnings"], "Survey-target terrain assessment", candidate["terrain_target_path_counts"]
+            )
+            _append_incomplete_path_warnings(
+                candidate["warnings"], "Backhaul terrain assessment", candidate["backhaul_terrain_path_counts"]
+            )
+        if candidate["geographic_backhaul_available"] and candidate.get("backhaul_terrain_status") == "terrain_blocked":
+            candidate["warnings"].append("All assessed backhaul paths are terrain-blocked.")
+        elif candidate["geographic_backhaul_available"] and candidate.get("backhaul_terrain_status") in ("unassessed", "terrain_unavailable"):
+            candidate["warnings"].append("Geographic backhaul is distance-only; terrain connectivity remains unassessed.")
         elif not candidate["geographic_backhaul_available"]:
             candidate["warnings"].append("No known repeater is within the selected geographic backhaul radius.")
     return candidates
@@ -772,6 +1243,7 @@ def plan_repeater_sites(rows, directory, request, dem_dir=None):
     ]
     repeaters = _valid_directory_positions(directory, area, request["max_radius_km"])
     deadline = time.monotonic() + PLANNING_TIME_LIMIT_SECONDS
+    terrain_work_budget = _TerrainWorkBudget()
     candidate_scores = []
     for candidate in candidates:
         if time.monotonic() > deadline:
@@ -786,17 +1258,29 @@ def plan_repeater_sites(rows, directory, request, dem_dir=None):
         ))
     datasets, terrain_status, terrain_warning = _open_dem(dem_dir)
     terrain_used = False
+    terrain_computation_limited = False
     terrain_coverage = {
         "candidate_sites_assessed": 0,
         "candidate_paths_checked": 0,
         "candidate_path_limit": MAX_TERRAIN_CANDIDATES,
         "candidate_sites_without_elevation": 0,
         "target_paths_unavailable": 0,
+        "candidate_elevation_failure_counts": {
+            reason: 0 for reason in TERRAIN_PATH_FAILURE_REASONS
+        },
+        "target_path_counts": _new_terrain_path_counts(),
+        "backhaul_path_counts": _new_terrain_path_counts(),
     }
     if datasets:
         try:
             terrain_candidates = _assess_terrain(
-                candidate_scores, targets, repeaters, request, datasets, deadline
+                candidate_scores,
+                targets,
+                repeaters,
+                request,
+                datasets,
+                deadline,
+                terrain_work_budget,
             )
         finally:
             for dataset in datasets:
@@ -810,31 +1294,85 @@ def plan_repeater_sites(rows, directory, request, dem_dir=None):
         terrain_coverage["candidate_sites_without_elevation"] = sum(
             not candidate["terrain_assessed"] for candidate in terrain_candidates
         )
+        for candidate in terrain_candidates:
+            elevation_failure = candidate.get("_elevation_failure_reason")
+            if elevation_failure in TERRAIN_PATH_FAILURE_REASONS:
+                terrain_coverage["candidate_elevation_failure_counts"][elevation_failure] += 1
+        terrain_coverage["target_path_counts"] = _sum_path_counts(
+            terrain_candidates, "terrain_target_path_counts"
+        )
+        terrain_coverage["backhaul_path_counts"] = _sum_path_counts(
+            terrain_candidates, "backhaul_terrain_path_counts"
+        )
         terrain_coverage["target_paths_unavailable"] = sum(
-            candidate.get("terrain_unassessed_target_count", 0) for candidate in terrain_candidates
+            terrain_coverage["target_path_counts"][reason]
+            for reason in TERRAIN_PATH_FAILURE_REASONS
+        )
+        terrain_coverage["backhaul_paths_unavailable"] = sum(
+            terrain_coverage["backhaul_path_counts"][reason]
+            for reason in TERRAIN_PATH_FAILURE_REASONS
         )
         terrain_used = terrain_coverage["candidate_sites_assessed"] > 0
-        if terrain_used:
-            candidate_scores = terrain_candidates
-            partial_reasons = []
+        candidate_scores = terrain_candidates
+        candidate_elevation_failures = terrain_coverage["candidate_elevation_failure_counts"]
+        target_path_counts = terrain_coverage["target_path_counts"]
+        backhaul_path_counts = terrain_coverage["backhaul_path_counts"]
+        terrain_computation_limited = any(
+            counts[reason] > 0
+            for counts in (
+                candidate_elevation_failures,
+                target_path_counts,
+                backhaul_path_counts,
+            )
+            for reason in (
+                "work_budget_exhausted",
+                "sample_limit_exhausted",
+                "deadline_exhausted",
+            )
+        )
+        partial_reasons = []
+        if terrain_used or terrain_computation_limited:
             if len(candidates) > MAX_TERRAIN_CANDIDATES:
                 partial_reasons.append(
                     f"line-of-sight checks were capped at {MAX_TERRAIN_CANDIDATES} candidate sites"
                 )
-            if terrain_coverage["candidate_sites_without_elevation"]:
+            if len(targets) > MAX_TERRAIN_TARGETS:
                 partial_reasons.append(
-                    f"{terrain_coverage['candidate_sites_without_elevation']} candidate grid points lack elevation data"
+                    f"terrain visibility checks sampled {MAX_TERRAIN_TARGETS} of {len(targets)} survey targets"
                 )
+            if candidate_elevation_failures["elevation_unavailable"]:
+                partial_reasons.append(
+                    f"{candidate_elevation_failures['elevation_unavailable']} candidate elevations are missing or invalid"
+                )
+            for reason, label in (
+                ("dem_missing", "DEM unavailable"),
+                ("dem_coverage_missing", "DEM coverage missing"),
+                ("nodata", "DEM nodata samples"),
+                ("invalid_dem", "invalid DEM data"),
+                ("elevation_unavailable", "missing or invalid elevations"),
+                ("work_budget_exhausted", "shared terrain work budget exhausted"),
+                ("sample_limit_exhausted", "per-path sample limit reached"),
+                ("deadline_exhausted", "planner deadline reached"),
+            ):
+                count = candidate_elevation_failures[reason]
+                if count:
+                    partial_reasons.append(f"{count} candidate elevations: {label}")
+                count = target_path_counts[reason]
+                if count:
+                    partial_reasons.append(f"{count} target paths: {label}")
+                count = backhaul_path_counts[reason]
+                if count:
+                    partial_reasons.append(f"{count} backhaul paths: {label}")
             if terrain_coverage["target_paths_unavailable"]:
                 partial_reasons.append(
-                    f"{terrain_coverage['target_paths_unavailable']} target paths lack complete elevation data"
+                    f"{terrain_coverage['target_paths_unavailable']} target paths were not fully assessed"
                 )
             if partial_reasons:
                 terrain_status = "Terrain analysis partial"
                 terrain_warning = "Incomplete terrain assessment: " + "; ".join(partial_reasons) + "."
         else:
             terrain_status = "Terrain unavailable"
-            terrain_warning = "Configured DEM does not cover candidate locations; using geographic analysis only"
+            terrain_warning = "No candidate elevation could be obtained from the configured DEM; using geographic analysis only."
             datasets = []
             candidate_scores = [
                 _base_candidate_score(
@@ -850,9 +1388,14 @@ def plan_repeater_sites(rows, directory, request, dem_dir=None):
     ranked = sorted(candidate_scores, key=lambda item: (-item["score"], item["lat"], item["lon"]))
     if not terrain_used:
         for candidate in ranked:
-            candidate["warnings"].append("Geographic-only planning; DEM terrain visibility is unavailable.")
+            if terrain_computation_limited:
+                candidate["warnings"].append(
+                    "Terrain assessment was incomplete; geographic-only values do not establish coverage."
+                )
+            else:
+                candidate["warnings"].append("Geographic-only planning; DEM terrain visibility is unavailable.")
             if candidate["geographic_backhaul_available"]:
-                candidate["warnings"].append("Backhaul is based on distance only, not a verified link.")
+                candidate["warnings"].append("Backhaul is based on distance only, not a verified terrain path.")
             else:
                 candidate["warnings"].append("No known repeater is within the selected geographic backhaul radius.")
 
@@ -907,7 +1450,11 @@ def plan_repeater_sites(rows, directory, request, dem_dir=None):
             "candidate_count_evaluated": len(candidates),
             "candidate_count_terrain_assessed": terrain_coverage["candidate_sites_assessed"],
         },
-        "terrain_status": terrain_status if terrain_used else "Terrain unavailable",
+        "terrain_status": (
+            terrain_status
+            if terrain_used or terrain_computation_limited
+            else "Terrain unavailable"
+        ),
         "terrain_warning": terrain_warning,
         "terrain_coverage": terrain_coverage,
         "score_note": (
@@ -924,6 +1471,8 @@ def plan_repeater_sites(rows, directory, request, dem_dir=None):
         "coverage_footprint_status": (
             "No validated radio coverage footprint is produced. Terrain-visible target links are geographic line-of-sight only and do not establish radio connectivity."
             if terrain_used else
+            "Terrain analysis was incomplete. Terrain paths are unassessed and do not establish radio coverage."
+            if terrain_computation_limited else
             "No coverage footprint or terrain visibility is available. Results are preliminary geographic analysis only."
         ),
         "evidence_note": evidence["evidence_note"],

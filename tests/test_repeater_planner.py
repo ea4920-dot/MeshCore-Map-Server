@@ -67,6 +67,51 @@ class RepeaterPlannerTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
+    def assess_one_candidate_terrain(
+        self, repeaters, outcomes, targets=(), *, deadline=None, work_budget=None
+    ):
+        request = planner.validate_plan_request(PLAN)
+        candidate = planner._base_candidate_score(
+            {"lat": 37.5, "lon": -122.2},
+            [],
+            [],
+            repeaters,
+            request,
+            50,
+        )
+        candidate["_base_rank"] = candidate["score"]
+        results = iter(outcomes)
+
+        class FakeDataset:
+            pass
+
+        def fake_los(*_args, budget, **_kwargs):
+            visible, reason = next(results)
+            if visible is None:
+                if reason in (
+                    "work_budget_exhausted",
+                    "sample_limit_exhausted",
+                    "deadline_exhausted",
+                ):
+                    budget.mark_unassessed(reason)
+                else:
+                    budget.mark_unavailable(reason)
+            return visible
+
+        with mock.patch("repeater_planner._sample_elevation", return_value=100.0), mock.patch(
+            "repeater_planner._los", side_effect=fake_los
+        ):
+            planner._assess_terrain(
+                [candidate],
+                list(targets),
+                repeaters,
+                request,
+                [FakeDataset()],
+                planner.time.monotonic() + 60 if deadline is None else deadline,
+                work_budget or planner._TerrainWorkBudget(),
+            )
+        return candidate
+
     def test_candidate_grid_and_weak_area_access_are_bounded_and_reproducible(self):
         rows = make_rows()
         request = planner.validate_plan_request(PLAN)
@@ -111,6 +156,11 @@ class RepeaterPlannerTests(unittest.TestCase):
 
     def test_ridge_terrain_exposes_sampled_line_of_sight_without_claiming_radio_coverage(self):
         class FakeDataset:
+            crs = "EPSG:4326"
+            transform = from_origin(-180, 90, 1, 1)
+            width = 360
+            height = 180
+
             def close(self):
                 pass
 
@@ -118,9 +168,13 @@ class RepeaterPlannerTests(unittest.TestCase):
             "repeater_planner._open_dem",
             return_value=([FakeDataset()], "Terrain analysis performed", None),
         ), mock.patch("repeater_planner._sample_elevation", return_value=100.0):
-            result = planner.plan_repeater_sites(
-                make_rows(), directory(), planner.validate_plan_request(PLAN), dem_dir="/fake-dem"
-            )
+            with mock.patch(
+                "repeater_planner._sample_path_elevations",
+                side_effect=lambda _datasets, points, **_kwargs: [100.0] * len(points),
+            ):
+                result = planner.plan_repeater_sites(
+                    make_rows(), directory(), planner.validate_plan_request(PLAN), dem_dir="/fake-dem"
+                )
         self.assertEqual(result["terrain_status"], "Terrain analysis partial")
         self.assertGreater(result["terrain_coverage"]["candidate_paths_checked"], 0)
         self.assertIn("capped at 40", result["terrain_warning"])
@@ -130,26 +184,145 @@ class RepeaterPlannerTests(unittest.TestCase):
         self.assertGreaterEqual(len(result["candidates"][0]["terrain_visibility_targets"]), 2)
 
     def test_synthetic_ridge_has_line_of_sight_to_two_valley_targets(self):
+        class FakeDataset:
+            crs = "EPSG:4326"
+            transform = from_origin(-180, 90, 1, 1)
+            width = 360
+            height = 180
+
         ridge = (37.5, -122.2)
 
-        def ridge_elevation(_datasets, lat, lon):
-            return 250.0 if (lat, lon) == ridge else 0.0
+        def ridge_elevations(_datasets, points):
+            return [250.0 if point == ridge else 0.0 for point in points]
 
-        with mock.patch("repeater_planner._sample_elevation", side_effect=ridge_elevation):
-            west_valley = planner._los([object()], ridge, (37.5, -122.22), 12, 2)
-            east_valley = planner._los([object()], ridge, (37.5, -122.18), 12, 2)
+        with mock.patch(
+            "repeater_planner._sample_path_elevations",
+            side_effect=lambda _datasets, points, **_kwargs: ridge_elevations(_datasets, points),
+        ):
+            west_valley = planner._los([FakeDataset()], ridge, (37.5, -122.22), 12, 2)
+            east_valley = planner._los([FakeDataset()], ridge, (37.5, -122.18), 12, 2)
         self.assertTrue(west_valley)
         self.assertTrue(east_valley)
 
     def test_terrain_line_of_sight_accounts_for_earth_curvature(self):
-        def flat_elevation(_datasets, lat, _lon):
-            return 0.0 if lat in (0.0, 0.7) else 0.0
+        class FakeDataset:
+            crs = "EPSG:4326"
+            transform = from_origin(-1, 1, 0.01, 0.01)
+            width = 200
+            height = 200
 
-        with mock.patch("repeater_planner._sample_elevation", side_effect=flat_elevation):
-            long_path = planner._los([object()], (0, 0), (0.7, 0), 10, 10)
-            short_path = planner._los([object()], (0, 0), (0.005, 0), 10, 10)
+        with mock.patch(
+            "repeater_planner._sample_path_elevations",
+            side_effect=lambda _datasets, points, **_kwargs: [0.0] * len(points),
+        ):
+            long_path = planner._los([FakeDataset()], (0, 0), (0.7, 0), 10, 10)
+            short_path = planner._los([FakeDataset()], (0, 0), (0.005, 0), 10, 10)
         self.assertFalse(long_path)
         self.assertTrue(short_path)
+
+    def test_farther_clear_backhaul_survives_nearer_blocked_repeater(self):
+        repeaters = [
+            {"name": "Nearest", "lat": 37.5, "lon": -122.201},
+            {"name": "Farther", "lat": 37.5, "lon": -122.21},
+        ]
+        candidate = self.assess_one_candidate_terrain(
+            repeaters, [(False, None), (True, None)]
+        )
+        self.assertEqual(candidate["backhaul_terrain_status"], "terrain_clear")
+        self.assertTrue(candidate["backhaul_terrain_visible"])
+        self.assertEqual(candidate["backhaul_terrain_path_counts"]["blocked"], 1)
+        self.assertEqual(candidate["backhaul_terrain_path_counts"]["clear"], 1)
+        self.assertGreater(candidate["score_breakdown"]["geographic_backhaul_potential"], 0)
+
+    def test_all_assessed_backhaul_paths_blocked_remains_blocked(self):
+        repeaters = [
+            {"name": "Relay A", "lat": 37.5, "lon": -122.201},
+            {"name": "Relay B", "lat": 37.5, "lon": -122.21},
+        ]
+        candidate = self.assess_one_candidate_terrain(
+            repeaters, [(False, None), (False, None)]
+        )
+        self.assertEqual(candidate["backhaul_terrain_status"], "terrain_blocked")
+        self.assertFalse(candidate["backhaul_terrain_visible"])
+        self.assertEqual(candidate["score_breakdown"]["geographic_backhaul_potential"], 0)
+
+    def test_blocked_and_unassessed_backhaul_paths_remain_unknown(self):
+        repeaters = [
+            {"name": "Blocked", "lat": 37.5, "lon": -122.201},
+            {"name": "Unassessed", "lat": 37.5, "lon": -122.21},
+        ]
+        candidate = self.assess_one_candidate_terrain(
+            repeaters, [(False, None), (None, "work_budget_exhausted")]
+        )
+        self.assertEqual(candidate["backhaul_terrain_status"], "unassessed")
+        self.assertIsNone(candidate["backhaul_terrain_visible"])
+        self.assertFalse(candidate["backhaul_terrain_assessed"])
+        self.assertGreater(candidate["score_breakdown"]["geographic_backhaul_potential"], 0)
+        self.assertTrue(any("work budget" in warning for warning in candidate["warnings"]))
+
+    def test_all_unassessed_backhaul_paths_do_not_claim_availability(self):
+        repeaters = [
+            {"name": "Relay A", "lat": 37.5, "lon": -122.201},
+            {"name": "Relay B", "lat": 37.5, "lon": -122.21},
+        ]
+        candidate = self.assess_one_candidate_terrain(
+            repeaters,
+            [(None, "deadline_exhausted"), (None, "work_budget_exhausted")],
+        )
+        self.assertEqual(candidate["backhaul_terrain_status"], "unassessed")
+        self.assertIsNone(candidate["backhaul_terrain_visible"])
+        self.assertFalse(candidate["backhaul_terrain_assessed"])
+
+    def test_partial_target_visibility_score_is_discounted_by_assessed_weight(self):
+        targets = [
+            {"lat": 37.5, "lon": -122.201, "category": "weak", "weight": 1.0},
+            {"lat": 37.5, "lon": -122.21, "category": "weak", "weight": 1.0},
+        ]
+        candidate = self.assess_one_candidate_terrain(
+            [],
+            [(True, None), (None, "nodata")],
+            targets,
+        )
+        self.assertEqual(candidate["score_breakdown"]["terrain_visibility"], 50)
+        self.assertEqual(candidate["terrain_visibility_assessed_weight_fraction"], 0.5)
+        self.assertEqual(candidate["terrain_target_path_counts"]["nodata"], 1)
+        self.assertEqual(candidate["terrain_target_path_counts"]["clear"], 1)
+
+    def test_missing_elevation_is_distinguished_from_nodata_and_budget_limits(self):
+        repeaters = [{"name": "Relay", "lat": 37.5, "lon": -122.201}]
+        nodata_candidate = self.assess_one_candidate_terrain(
+            repeaters, [(None, "nodata")]
+        )
+        budget_candidate = self.assess_one_candidate_terrain(
+            repeaters, [(None, "work_budget_exhausted")]
+        )
+        self.assertEqual(nodata_candidate["backhaul_terrain_status"], "terrain_unavailable")
+        self.assertEqual(nodata_candidate["backhaul_terrain_path_counts"]["nodata"], 1)
+        self.assertEqual(budget_candidate["backhaul_terrain_status"], "unassessed")
+        self.assertEqual(
+            budget_candidate["backhaul_terrain_path_counts"]["work_budget_exhausted"], 1
+        )
+
+    def test_deadline_in_terrain_phase_returns_reasoned_unassessed_paths(self):
+        repeaters = [{"name": "Relay", "lat": 37.5, "lon": -122.201}]
+        targets = [
+            {"lat": 37.5, "lon": -122.202, "category": "weak", "weight": 1.0},
+        ]
+        candidate = self.assess_one_candidate_terrain(
+            repeaters,
+            [],
+            targets,
+            deadline=0,
+        )
+        self.assertFalse(candidate["terrain_assessed"])
+        self.assertEqual(
+            candidate["terrain_target_path_counts"]["deadline_exhausted"], 1
+        )
+        self.assertEqual(
+            candidate["backhaul_terrain_path_counts"]["deadline_exhausted"], 1
+        )
+        self.assertEqual(candidate["backhaul_terrain_status"], "unassessed")
+        self.assertTrue(any("planner deadline" in warning for warning in candidate["warnings"]))
 
     def test_no_geographic_backhaul_is_flagged_even_with_weak_area_targets(self):
         result = planner.plan_repeater_sites(
@@ -224,7 +397,7 @@ class RepeaterPlannerTests(unittest.TestCase):
         self.assertEqual(result["terrain_status"], "Terrain analysis partial")
         self.assertGreater(result["terrain_coverage"]["candidate_sites_without_elevation"], 0)
         self.assertTrue(result["candidates"])
-        self.assertIn("candidate grid points lack elevation data", result["terrain_warning"])
+        self.assertIn("candidate elevations are missing or invalid", result["terrain_warning"])
 
     def test_observed_strong_reception_overlap_is_a_cautious_penalty_proxy(self):
         candidate = {"lat": 37.5, "lon": -122.2}
