@@ -963,7 +963,7 @@ def lab_candidate_connections():
 
     with connect() as connection:
         directory_rows = connection.execute(
-            'SELECT name,lat,lon FROM repeaters ORDER BY name LIMIT 10001'
+            'SELECT public_key,name,lat,lon FROM repeaters ORDER BY name LIMIT 10001'
         ).fetchall()
     if len(directory_rows) > 10_000:
         return jsonify(

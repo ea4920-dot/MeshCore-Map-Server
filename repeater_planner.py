@@ -13,6 +13,10 @@ from location_lab import (
     distance_km,
 )
 from coverage import build_index, classify
+from rf_link_budget import (
+    RadioPathParameters,
+    calculate_bidirectional_link_budget,
+)
 
 MAX_PLANNING_ROWS = 10_000
 MAX_GRID_SIZE = 21
@@ -52,6 +56,25 @@ FRESNEL_PATH_STATUSES = (
     "sufficient_fresnel_clearance",
     "terrain_unavailable",
     "unassessed",
+)
+MAX_RF_REPEATER_PROFILES = 500
+RF_ENDPOINT_FIELDS = (
+    "transmit_power_dbm",
+    "antenna_gain_dbi",
+    "system_loss_db",
+    "receiver_sensitivity_dbm",
+)
+RF_ENDPOINT_RANGES = {
+    "transmit_power_dbm": (-100, 100),
+    "antenna_gain_dbi": (-100, 100),
+    "system_loss_db": (0, 200),
+    "receiver_sensitivity_dbm": (-250, 100),
+}
+RF_FREQUENCY_MHZ_RANGE = (0.1, 100_000)
+RF_DIAGNOSTIC_WARNING = (
+    "Free-space link margin is a theoretical baseline, not proof of connectivity. "
+    "Terrain loss, diffraction, clutter, fading, interference, antenna orientation, "
+    "and other propagation effects are not modelled."
 )
 SURVEY_CELL_SIZE_M = 500
 WEAK_RSSI_DBM = -110
@@ -115,6 +138,7 @@ def validate_plan_request(document):
         "score_weights",
         "radio_frequency_mhz",
         "fresnel_clearance_fraction",
+        "rf_configuration",
     }
     if set(document) - allowed:
         raise ValueError("Request contains unsupported planning options")
@@ -171,6 +195,7 @@ def validate_plan_request(document):
         0,
         1,
     )
+    rf_configuration = _validate_rf_configuration(document.get("rf_configuration"))
     recommendation_count = document.get("recommendation_count", 5)
     if (
         isinstance(recommendation_count, bool)
@@ -225,6 +250,78 @@ def validate_plan_request(document):
             if "fresnel_clearance_fraction" in document
             else "default_engineering_screening_criterion"
         ),
+        "rf_configuration": rf_configuration,
+    }
+
+
+def _validate_rf_endpoint_profile(profile, name):
+    if profile is None:
+        profile = {}
+    if not isinstance(profile, dict) or set(profile) - set(RF_ENDPOINT_FIELDS):
+        raise ValueError(f"{name} must contain only supported RF endpoint parameters")
+    values = {}
+    missing = []
+    for field in RF_ENDPOINT_FIELDS:
+        if field not in profile:
+            missing.append(field)
+            continue
+        raw_value = profile[field]
+        value = _finite_number(raw_value)
+        minimum, maximum = RF_ENDPOINT_RANGES[field]
+        if (
+            isinstance(raw_value, bool)
+            or value is None
+            or not minimum <= value <= maximum
+        ):
+            raise ValueError(
+                f"{name}.{field} must be finite and between {minimum} and {maximum}"
+            )
+        values[field] = value
+    return {"values": values, "missing_parameters": missing}
+
+
+def _validate_rf_configuration(configuration):
+    if configuration is None:
+        return None
+    allowed = {"frequency_mhz", "candidate", "existing_repeaters"}
+    if not isinstance(configuration, dict) or set(configuration) - allowed:
+        raise ValueError("rf_configuration must contain supported RF settings")
+
+    frequency_mhz = None
+    if "frequency_mhz" in configuration:
+        raw_frequency = configuration["frequency_mhz"]
+        frequency_mhz = _finite_number(raw_frequency)
+        minimum, maximum = RF_FREQUENCY_MHZ_RANGE
+        if (
+            isinstance(raw_frequency, bool)
+            or frequency_mhz is None
+            or not minimum <= frequency_mhz <= maximum
+        ):
+            raise ValueError(
+                f"rf_configuration.frequency_mhz must be between {minimum} and {maximum} MHz"
+            )
+
+    candidate = _validate_rf_endpoint_profile(
+        configuration.get("candidate"), "rf_configuration.candidate"
+    )
+    existing_repeaters = configuration.get("existing_repeaters", {})
+    if not isinstance(existing_repeaters, dict):
+        raise ValueError("rf_configuration.existing_repeaters must be an object")
+    if len(existing_repeaters) > MAX_RF_REPEATER_PROFILES:
+        raise ValueError(
+            f"rf_configuration supports at most {MAX_RF_REPEATER_PROFILES} repeater profiles"
+        )
+    repeater_profiles = {}
+    for public_key, profile in existing_repeaters.items():
+        if not isinstance(public_key, str) or not public_key or len(public_key) > 160:
+            raise ValueError("RF repeater profile keys must be non-empty strings of at most 160 characters")
+        repeater_profiles[public_key] = _validate_rf_endpoint_profile(
+            profile, "rf_configuration.existing_repeaters profile"
+        )
+    return {
+        "frequency_mhz": frequency_mhz,
+        "candidate": candidate,
+        "existing_repeaters": repeater_profiles,
     }
 
 
@@ -974,6 +1071,206 @@ def _fresnel_assumptions(request):
     }
 
 
+def _rf_configuration_summary(configuration):
+    if configuration is None:
+        return {
+            "status": "unavailable",
+            "frequency_mhz": None,
+            "frequency_source": None,
+            "frequency_missing": True,
+            "candidate_missing_parameters": list(RF_ENDPOINT_FIELDS),
+            "existing_repeater_profile_count": 0,
+            "existing_repeater_profiles_incomplete": 0,
+            "warning": RF_DIAGNOSTIC_WARNING,
+        }
+    frequency_missing = configuration["frequency_mhz"] is None
+    candidate_missing = list(configuration["candidate"]["missing_parameters"])
+    profiles = list(configuration["existing_repeaters"].values())
+    complete_profiles = sum(not profile["missing_parameters"] for profile in profiles)
+    profiles_incomplete = len(profiles) - complete_profiles
+    configured = (
+        not frequency_missing
+        and not candidate_missing
+        and complete_profiles > 0
+        and profiles_incomplete == 0
+    )
+    return {
+        "status": "configured" if configured else "incomplete",
+        "frequency_mhz": configuration["frequency_mhz"],
+        "frequency_source": (
+            "explicit_request" if configuration["frequency_mhz"] is not None else None
+        ),
+        "candidate_missing_parameters": candidate_missing,
+        "frequency_missing": frequency_missing,
+        "existing_repeater_profile_count": complete_profiles,
+        "existing_repeater_profiles_incomplete": profiles_incomplete,
+        "warning": RF_DIAGNOSTIC_WARNING,
+    }
+
+
+def _terrain_los_status(visible, failure_reason=None):
+    if visible is True:
+        return "terrain_clear"
+    if visible is False:
+        return "terrain_blocked"
+    if failure_reason in (
+        "work_budget_exhausted",
+        "sample_limit_exhausted",
+        "deadline_exhausted",
+    ):
+        return "unassessed"
+    return "terrain_unavailable"
+
+
+def _rf_path_diagnostics(
+    distance_m,
+    repeater_public_key,
+    configuration,
+    terrain_los_status,
+    fresnel_status,
+    *,
+    terrain_failure_reason=None,
+    deadline=None,
+):
+    result = {
+        "status": "unavailable",
+        "reason": None,
+        "distance_m": distance_m,
+        "frequency_mhz": (
+            configuration["frequency_mhz"] if configuration else None
+        ),
+        "terrain_los_status": terrain_los_status,
+        "fresnel_status": fresnel_status,
+        "terrain_failure_reason": terrain_failure_reason,
+        "warning": RF_DIAGNOSTIC_WARNING,
+    }
+    if configuration is None:
+        result["reason"] = "radio_configuration_missing"
+        return result
+
+    missing = []
+    if configuration["frequency_mhz"] is None:
+        missing.append("frequency_mhz")
+    candidate_profile = configuration["candidate"]
+    missing.extend(
+        f"candidate.{field}"
+        for field in candidate_profile["missing_parameters"]
+    )
+    repeater_profile = configuration["existing_repeaters"].get(
+        repeater_public_key
+    )
+    if repeater_profile is None:
+        missing.append("existing_repeater.radio_profile")
+    else:
+        missing.extend(
+            f"existing_repeater.{field}"
+            for field in repeater_profile["missing_parameters"]
+        )
+    if missing:
+        result.update(
+            reason="radio_parameters_missing",
+            missing_parameters=missing,
+        )
+        return result
+
+    if terrain_los_status == "unassessed":
+        result.update(
+            status="unassessed",
+            reason=terrain_failure_reason or "terrain_assessment_unassessed",
+        )
+        return result
+    if terrain_los_status == "terrain_unavailable":
+        result["reason"] = terrain_failure_reason or "terrain_unavailable"
+        return result
+    if deadline is not None and time.monotonic() >= deadline:
+        result.update(status="unassessed", reason="planner_deadline_exhausted")
+        return result
+    if distance_m <= 0:
+        result["reason"] = "zero_distance_unsupported"
+        return result
+
+    candidate = candidate_profile["values"]
+    repeater = repeater_profile["values"]
+    candidate_to_repeater = RadioPathParameters(
+        transmit_power_dbm=candidate["transmit_power_dbm"],
+        transmit_antenna_gain_dbi=candidate["antenna_gain_dbi"],
+        receive_antenna_gain_dbi=repeater["antenna_gain_dbi"],
+        transmit_system_loss_db=candidate["system_loss_db"],
+        receive_system_loss_db=repeater["system_loss_db"],
+        receiver_sensitivity_dbm=repeater["receiver_sensitivity_dbm"],
+    )
+    repeater_to_candidate = RadioPathParameters(
+        transmit_power_dbm=repeater["transmit_power_dbm"],
+        transmit_antenna_gain_dbi=repeater["antenna_gain_dbi"],
+        receive_antenna_gain_dbi=candidate["antenna_gain_dbi"],
+        transmit_system_loss_db=repeater["system_loss_db"],
+        receive_system_loss_db=candidate["system_loss_db"],
+        receiver_sensitivity_dbm=candidate["receiver_sensitivity_dbm"],
+    )
+    bidirectional = calculate_bidirectional_link_budget(
+        distance_m,
+        configuration["frequency_mhz"] * 1_000_000,
+        candidate_to_repeater,
+        repeater_to_candidate,
+    )
+    result.update(
+        status="calculated",
+        reason=None,
+        free_space_path_loss_db=bidirectional.a_to_b.free_space_path_loss_db,
+        candidate_to_repeater={
+            "received_signal_power_dbm": bidirectional.a_to_b.received_signal_power_dbm,
+            "receiver_sensitivity_dbm": bidirectional.a_to_b.receiver_sensitivity_dbm,
+            "link_margin_db": bidirectional.a_to_b.link_margin_db,
+        },
+        repeater_to_candidate={
+            "received_signal_power_dbm": bidirectional.b_to_a.received_signal_power_dbm,
+            "receiver_sensitivity_dbm": bidirectional.b_to_a.receiver_sensitivity_dbm,
+            "link_margin_db": bidirectional.b_to_a.link_margin_db,
+        },
+        minimum_bidirectional_margin_db=bidirectional.minimum_link_margin_db,
+        radio_parameters={
+            "candidate": dict(candidate),
+            "existing_repeater": dict(repeater),
+        },
+        interpretation=(
+            "Free-space baseline only. A calculated positive margin does not establish "
+            "a viable or confirmed communication link."
+        ),
+    )
+    return result
+
+
+def _summarize_rf_diagnostics(
+    path_diagnostics, configuration, *, unassessed_path_count=0
+):
+    counts = {
+        "calculated": 0,
+        "unavailable": 0,
+        "unassessed": unassessed_path_count,
+    }
+    for path in path_diagnostics:
+        counts[path["status"]] += 1
+    if counts["calculated"] and (counts["unavailable"] or counts["unassessed"]):
+        status = "partial"
+    elif counts["calculated"]:
+        status = "calculated"
+    elif counts["unassessed"]:
+        status = "unassessed"
+    else:
+        status = "unavailable"
+    return {
+        "status": status,
+        "reason": (
+            "no_assessed_candidate_to_repeater_paths"
+            if not path_diagnostics and not unassessed_path_count
+            else None
+        ),
+        "path_counts": counts,
+        "configuration": _rf_configuration_summary(configuration),
+        "warning": RF_DIAGNOSTIC_WARNING,
+    }
+
+
 def validate_connection_request(document):
     if not isinstance(document, dict):
         raise ValueError("Expected JSON object")
@@ -985,8 +1282,13 @@ def validate_connection_request(document):
         "max_radius_km",
         "radio_frequency_mhz",
         "fresnel_clearance_fraction",
+        "rf_configuration",
     }
-    required = allowed - {"radio_frequency_mhz", "fresnel_clearance_fraction"}
+    required = allowed - {
+        "radio_frequency_mhz",
+        "fresnel_clearance_fraction",
+        "rf_configuration",
+    }
     if not required.issubset(document) or set(document) - allowed:
         raise ValueError("Request must contain candidate, area, antenna heights, and max_radius_km")
     plan_document = {
@@ -998,6 +1300,8 @@ def validate_connection_request(document):
     for key in ("radio_frequency_mhz", "fresnel_clearance_fraction"):
         if key in document:
             plan_document[key] = document[key]
+    if "rf_configuration" in document:
+        plan_document["rf_configuration"] = document["rf_configuration"]
     plan = validate_plan_request(plan_document)
     candidate = document["candidate"]
     if not isinstance(candidate, dict) or set(candidate) != {"lat", "lon"}:
@@ -1023,6 +1327,7 @@ def validate_connection_request(document):
         "radio_frequency_source": plan["radio_frequency_source"],
         "fresnel_clearance_fraction": plan["fresnel_clearance_fraction"],
         "fresnel_clearance_fraction_source": plan["fresnel_clearance_fraction_source"],
+        "rf_configuration": plan["rf_configuration"],
     }
 
 
@@ -1041,6 +1346,7 @@ def assess_candidate_connections(candidate, directory, request, dem_dir=None):
                 "lat": lat,
                 "lon": lon,
                 "distance_km": distance,
+                "_public_key": repeater.get("public_key"),
             })
     nearby.sort(key=lambda item: (item["distance_km"], item["name"].casefold(), item["lat"], item["lon"]))
     assessed_items = nearby[:MAX_CONNECTION_ASSESSMENTS]
@@ -1051,11 +1357,16 @@ def assess_candidate_connections(candidate, directory, request, dem_dir=None):
     connections = []
     try:
         for index, repeater in enumerate(assessed_items):
-            connection = {**repeater, "connection_id": index}
+            connection = {
+                key: value for key, value in repeater.items()
+                if not key.startswith("_")
+            }
+            connection["connection_id"] = index
             if not datasets:
                 analysis = {
                     **_unassessed_los_analysis(work_budget),
                     "fresnel_status": "terrain_unavailable",
+                    "terrain_failure_reason": "dem_missing",
                 }
                 connection.update(
                     status="terrain_unavailable",
@@ -1107,6 +1418,18 @@ def assess_candidate_connections(candidate, directory, request, dem_dir=None):
                         status="terrain_unavailable",
                         detail="Required DEM elevation is missing at an endpoint or along the path.",
                     )
+            visible = analysis["geometric_los"]
+            connection["rf_diagnostics"] = _rf_path_diagnostics(
+                repeater["distance_km"] * 1000,
+                repeater["_public_key"],
+                request["rf_configuration"],
+                _terrain_los_status(
+                    visible, analysis["terrain_failure_reason"]
+                ),
+                analysis["fresnel_status"],
+                terrain_failure_reason=analysis["terrain_failure_reason"],
+                deadline=deadline,
+            )
             connection.update(
                 fresnel_status=analysis["fresnel_status"],
                 minimum_fresnel_clearance_m=analysis["minimum_fresnel_clearance_m"],
@@ -1150,6 +1473,13 @@ def assess_candidate_connections(candidate, directory, request, dem_dir=None):
         "omitted_connection_count": max(0, len(nearby) - len(assessed_items)),
         "counts": counts,
         "fresnel_path_counts": fresnel_counts,
+        "rf_diagnostics": _summarize_rf_diagnostics(
+            [connection["rf_diagnostics"] for connection in connections],
+            request["rf_configuration"],
+            unassessed_path_count=max(
+                0, len(nearby) - len(assessed_items)
+            ),
+        ),
         "interpretation": (
             "Terrain visibility only; a clear path does not establish MeshCore radio connectivity."
         ),
@@ -1370,8 +1700,14 @@ def _assess_terrain(
                 "lon": repeater["lon"],
                 "distance_km": distance,
                 "status": analysis["fresnel_status"],
+                "fresnel_status": analysis["fresnel_status"],
+                "terrain_los_status": _terrain_los_status(
+                    visible, failure_reason
+                ),
+                "terrain_failure_reason": failure_reason,
                 "minimum_fresnel_clearance_m": analysis["minimum_fresnel_clearance_m"],
                 "minimum_fresnel_clearance_ratio": analysis["minimum_fresnel_clearance_ratio"],
+                "_repeater_public_key": repeater.get("public_key"),
             })
             if visible:
                 visible_links.append({
@@ -1671,6 +2007,23 @@ def plan_repeater_sites(rows, directory, request, dem_dir=None):
         if len(selected) >= request["recommendation_count"]:
             break
     for candidate in selected:
+        rf_path_diagnostics = []
+        for path in candidate["fresnel_backhaul_paths"]:
+            repeater_public_key = path.pop("_repeater_public_key", None)
+            path["rf_diagnostics"] = _rf_path_diagnostics(
+                path["distance_km"] * 1000,
+                repeater_public_key,
+                request["rf_configuration"],
+                path["terrain_los_status"],
+                path["fresnel_status"],
+                terrain_failure_reason=path["terrain_failure_reason"],
+                deadline=deadline,
+            )
+            rf_path_diagnostics.append(path["rf_diagnostics"])
+        candidate["rf_diagnostics"] = _summarize_rf_diagnostics(
+            rf_path_diagnostics,
+            request["rf_configuration"],
+        )
         for key in list(candidate):
             if key.startswith("_"):
                 del candidate[key]
@@ -1707,6 +2060,14 @@ def plan_repeater_sites(rows, directory, request, dem_dir=None):
         ),
         "scoring_weights": dict(request["score_weights"]),
         "fresnel_assumptions": _fresnel_assumptions(request),
+        "rf_diagnostics": _summarize_rf_diagnostics(
+            [
+                path["rf_diagnostics"]
+                for candidate in selected
+                for path in candidate["fresnel_backhaul_paths"]
+            ],
+            request["rf_configuration"],
+        ),
         "evidence_thresholds": {
             "weak_rssi_dbm_or_lower": WEAK_RSSI_DBM,
             "weak_snr_db_or_lower": WEAK_SNR_DB,
