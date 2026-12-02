@@ -1,3 +1,4 @@
+import math
 import unittest
 from unittest import mock
 
@@ -104,6 +105,99 @@ class TerrainDataTests(unittest.TestCase):
             dataset.close()
             memory.close()
 
+    def test_fresnel_diagnostics_distinguish_geometric_and_zone_clearance(self):
+        memory, dataset = memory_tile(300_000, np.zeros((20, 20)))
+        try:
+            first = wgs84(300_025, 200_075)
+            second = wgs84(300_975, 200_075)
+            flat_low_antennas = planner._los_analysis(
+                [dataset], first, second, 4, 4
+            )
+            flat_high_antennas = planner._los_analysis(
+                [dataset], first, second, 20, 20
+            )
+            zero_length = planner._los_analysis(
+                [dataset], first, first, 4, 4
+            )
+            low_frequency = planner._los_analysis(
+                [dataset],
+                first,
+                second,
+                4,
+                4,
+                radio_frequency_mhz=200,
+            )
+            high_frequency = planner._los_analysis(
+                [dataset],
+                first,
+                second,
+                4,
+                4,
+                radio_frequency_mhz=2400,
+            )
+
+            self.assertTrue(flat_low_antennas["geometric_los"])
+            self.assertEqual(
+                flat_low_antennas["fresnel_status"],
+                "insufficient_fresnel_clearance",
+            )
+            self.assertGreater(
+                flat_low_antennas["minimum_fresnel_clearance_ratio"], 0
+            )
+            self.assertEqual(
+                flat_high_antennas["fresnel_status"],
+                "sufficient_fresnel_clearance",
+            )
+            self.assertEqual(
+                low_frequency["fresnel_status"],
+                "insufficient_fresnel_clearance",
+            )
+            self.assertEqual(
+                high_frequency["fresnel_status"],
+                "sufficient_fresnel_clearance",
+            )
+            self.assertEqual(
+                low_frequency["geometric_los"],
+                high_frequency["geometric_los"],
+            )
+            self.assertTrue(zero_length["geometric_los"])
+            self.assertEqual(zero_length["fresnel_status"], "unassessed")
+        finally:
+            dataset.close()
+            memory.close()
+
+    def test_first_zone_radius_uses_path_length_and_frequency(self):
+        radius_1km = planner._fresnel_radius_m(1000, 0.5, 869)
+        radius_10km = planner._fresnel_radius_m(10_000, 0.5, 869)
+        radius_1km_at_2_4ghz = planner._fresnel_radius_m(1000, 0.5, 2400)
+        expected = math.sqrt(
+            (planner.LIGHT_SPEED_M_S / (869 * 1_000_000))
+            * 500
+            * 500
+            / 1000
+        )
+        self.assertAlmostEqual(radius_1km, expected)
+        self.assertGreater(radius_10km, radius_1km)
+        self.assertLess(radius_1km_at_2_4ghz, radius_1km)
+
+    def test_narrow_midpath_ridge_remains_geometrically_blocked(self):
+        values = np.zeros((20, 20), dtype="float32")
+        values[0, 10] = 15
+        memory, dataset = memory_tile(300_000, values)
+        try:
+            result = planner._los_analysis(
+                [dataset],
+                wgs84(300_025, 200_075),
+                wgs84(300_975, 200_075),
+                5,
+                5,
+            )
+            self.assertFalse(result["geometric_los"])
+            self.assertEqual(result["fresnel_status"], "geometric_los_blocked")
+        finally:
+            dataset.close()
+            memory.close()
+
     def test_nodata_and_dem_boundaries_remain_unavailable(self):
         values = np.zeros((20, 20), dtype="float32")
         values[0, 10] = -9999.0
@@ -117,6 +211,12 @@ class TerrainDataTests(unittest.TestCase):
                 _los([dataset], first, inside, 10, 10, budget=nodata_budget)
             )
             self.assertEqual(nodata_budget.last_failure_reason, "nodata")
+            nodata_analysis = planner._los_analysis(
+                [dataset], first, inside, 10, 10
+            )
+            self.assertIsNone(nodata_analysis["geometric_los"])
+            self.assertEqual(nodata_analysis["fresnel_status"], "terrain_unavailable")
+            self.assertEqual(nodata_analysis["terrain_failure_reason"], "nodata")
             boundary_budget = planner._TerrainWorkBudget()
             self.assertIsNone(
                 _los(
@@ -212,6 +312,10 @@ class TerrainDataTests(unittest.TestCase):
             )
         )
         self.assertEqual(missing_budget.last_failure_reason, "dem_missing")
+        missing_analysis = planner._los_analysis([], (51.5, -1.5), (51.51, -1.5), 10, 10)
+        self.assertIsNone(missing_analysis["geometric_los"])
+        self.assertEqual(missing_analysis["fresnel_status"], "terrain_unavailable")
+        self.assertEqual(missing_analysis["terrain_failure_reason"], "dem_missing")
         self.assertIsNone(_los([], (91, 0), (0, 0), 10, 10))
 
     def test_path_sample_cap_fails_closed(self):
@@ -230,6 +334,18 @@ class TerrainDataTests(unittest.TestCase):
                 _los([FineGrid()], (0, 0), (0.1, 0), 10, 10, budget=budget)
             )
         self.assertEqual(budget.last_failure_reason, "sample_limit_exhausted")
+        analysis_budget = planner._TerrainWorkBudget()
+        analysis = planner._los_analysis(
+            [FineGrid()],
+            (0, 0),
+            (0.1, 0),
+            10,
+            10,
+            budget=analysis_budget,
+        )
+        self.assertIsNone(analysis["geometric_los"])
+        self.assertEqual(analysis["fresnel_status"], "unassessed")
+        self.assertEqual(analysis["terrain_failure_reason"], "sample_limit_exhausted")
 
     def test_total_terrain_work_budget_fails_closed(self):
         values = np.zeros((20, 20), dtype="float32")
@@ -252,6 +368,19 @@ class TerrainDataTests(unittest.TestCase):
                 )
             self.assertEqual(budget.last_failure_status, "unassessed")
             self.assertEqual(budget.last_failure_reason, "work_budget_exhausted")
+            analysis_budget = planner._TerrainWorkBudget(maximum=1)
+            analysis = planner._los_analysis(
+                [dataset],
+                wgs84(300_025, 200_075),
+                wgs84(300_975, 200_075),
+                10,
+                10,
+                budget=analysis_budget,
+            )
+            self.assertEqual(analysis["fresnel_status"], "unassessed")
+            self.assertEqual(
+                analysis["terrain_failure_reason"], "work_budget_exhausted"
+            )
         finally:
             dataset.close()
             memory.close()
@@ -325,6 +454,26 @@ class TerrainDataTests(unittest.TestCase):
         self.assertIsNone(result)
         self.assertEqual(budget.last_failure_status, "unassessed")
         self.assertEqual(budget.last_failure_reason, "deadline_exhausted")
+        clock = iter((100, 100, 100, 100, 102))
+        with mock.patch("repeater_planner.time.monotonic", side_effect=lambda: next(clock)), mock.patch(
+            "repeater_planner._pixel_coordinates",
+            return_value=[(10, 10), (11, 10), (12, 10), (13, 10), (14, 10)],
+        ), mock.patch(
+            "repeater_planner._sample_path_elevations",
+            side_effect=AssertionError("deadline must stop before raster sampling"),
+        ):
+            analysis = planner._los_analysis(
+                [FakeGrid()],
+                (0, 0),
+                (0.01, 0),
+                10,
+                10,
+                budget=planner._TerrainWorkBudget(),
+                deadline=101,
+            )
+        self.assertIsNone(analysis["geometric_los"])
+        self.assertEqual(analysis["fresnel_status"], "unassessed")
+        self.assertEqual(analysis["terrain_failure_reason"], "deadline_exhausted")
 
     def test_curvature_is_retained_with_resolution_aware_sampling(self):
         memory = MemoryFile()
@@ -340,6 +489,11 @@ class TerrainDataTests(unittest.TestCase):
         dataset.write(np.zeros((200, 200), dtype="float32"), 1)
         try:
             self.assertFalse(_los([dataset], (0, 0), (0.7, 0), 10, 10))
+            curved = planner._los_analysis(
+                [dataset], (0, 0), (0.7, 0), 10, 10
+            )
+            self.assertFalse(curved["geometric_los"])
+            self.assertEqual(curved["fresnel_status"], "geometric_los_blocked")
             self.assertTrue(_los([dataset], (0, 0), (0.005, 0), 10, 10))
         finally:
             dataset.close()

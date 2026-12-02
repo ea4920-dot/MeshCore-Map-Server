@@ -57,6 +57,28 @@ def directory(lat=37.50, lon=-122.29):
     }]
 
 
+def los_analysis(visible, failure_reason=None):
+    if visible is True:
+        status = "sufficient_fresnel_clearance"
+    elif visible is False:
+        status = "geometric_los_blocked"
+    elif failure_reason in (
+        "work_budget_exhausted",
+        "sample_limit_exhausted",
+        "deadline_exhausted",
+    ):
+        status = "unassessed"
+    else:
+        status = "terrain_unavailable"
+    return {
+        "geometric_los": visible,
+        "fresnel_status": status,
+        "minimum_fresnel_clearance_m": None,
+        "minimum_fresnel_clearance_ratio": None,
+        "terrain_failure_reason": failure_reason,
+    }
+
+
 class RepeaterPlannerTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="meshcore-planner-test-")
@@ -68,9 +90,16 @@ class RepeaterPlannerTests(unittest.TestCase):
         self.temp.cleanup()
 
     def assess_one_candidate_terrain(
-        self, repeaters, outcomes, targets=(), *, deadline=None, work_budget=None
+        self,
+        repeaters,
+        outcomes,
+        targets=(),
+        *,
+        request_document=PLAN,
+        deadline=None,
+        work_budget=None,
     ):
-        request = planner.validate_plan_request(PLAN)
+        request = planner.validate_plan_request(request_document)
         candidate = planner._base_candidate_score(
             {"lat": 37.5, "lon": -122.2},
             [],
@@ -96,10 +125,10 @@ class RepeaterPlannerTests(unittest.TestCase):
                     budget.mark_unassessed(reason)
                 else:
                     budget.mark_unavailable(reason)
-            return visible
+            return los_analysis(visible, reason)
 
         with mock.patch("repeater_planner._sample_elevation", return_value=100.0), mock.patch(
-            "repeater_planner._los", side_effect=fake_los
+            "repeater_planner._los_analysis", side_effect=fake_los
         ):
             planner._assess_terrain(
                 [candidate],
@@ -447,6 +476,55 @@ class RepeaterPlannerTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     planner.validate_plan_request({**PLAN, "score_weights": invalid_weights})
 
+    def test_fresnel_settings_are_validated_and_defaults_are_disclosed(self):
+        defaults = planner.validate_plan_request(PLAN)
+        self.assertEqual(defaults["radio_frequency_mhz"], 869.0)
+        self.assertEqual(defaults["radio_frequency_source"], "default_modelling_assumption")
+        self.assertEqual(defaults["fresnel_clearance_fraction"], 0.6)
+        self.assertEqual(
+            defaults["fresnel_clearance_fraction_source"],
+            "default_engineering_screening_criterion",
+        )
+        explicit = planner.validate_plan_request({
+            **PLAN,
+            "radio_frequency_mhz": 915,
+            "fresnel_clearance_fraction": 0.4,
+        })
+        self.assertEqual(explicit["radio_frequency_mhz"], 915)
+        self.assertEqual(explicit["radio_frequency_source"], "request")
+        self.assertEqual(explicit["fresnel_clearance_fraction"], 0.4)
+        self.assertEqual(explicit["fresnel_clearance_fraction_source"], "request")
+        for invalid in (
+            {**PLAN, "radio_frequency_mhz": 0},
+            {**PLAN, "radio_frequency_mhz": True},
+            {**PLAN, "fresnel_clearance_fraction": -0.1},
+            {**PLAN, "fresnel_clearance_fraction": 1.1},
+        ):
+            with self.subTest(invalid=invalid):
+                with self.assertRaises(ValueError):
+                    planner.validate_plan_request(invalid)
+
+    def test_fresnel_configuration_does_not_change_geometric_planner_scoring(self):
+        target = {"lat": 37.5, "lon": -122.2, "category": "weak", "weight": 1}
+        one = self.assess_one_candidate_terrain(
+            [],
+            [(True, None)],
+            [target],
+            request_document={**PLAN, "radio_frequency_mhz": 100},
+        )
+        two = self.assess_one_candidate_terrain(
+            [],
+            [(True, None)],
+            [target],
+            request_document={
+                **PLAN,
+                "radio_frequency_mhz": 2400,
+                "fresnel_clearance_fraction": 0.9,
+            },
+        )
+        self.assertEqual(one["score"], two["score"])
+        self.assertEqual(one["score_breakdown"], two["score_breakdown"])
+
     def test_api_is_read_only_and_returns_bounded_plan(self):
         with server.connect() as connection:
             connection.execute(
@@ -476,6 +554,14 @@ class RepeaterPlannerTests(unittest.TestCase):
         response = self.client.post("/api/lab/plan", json=PLAN)
         self.assertEqual(response.status_code, 200, response.get_json())
         self.assertIn("candidates", response.get_json())
+        self.assertEqual(
+            response.get_json()["fresnel_assumptions"]["radio_frequency_mhz"],
+            planner.DEFAULT_RADIO_FREQUENCY_MHZ,
+        )
+        self.assertEqual(
+            response.get_json()["fresnel_assumptions"]["frequency_basis"],
+            "default_modelling_assumption",
+        )
         with server.connect() as connection:
             after_counts = (
                 connection.execute("SELECT COUNT(*) FROM observations").fetchone()[0],
@@ -520,8 +606,12 @@ class RepeaterPlannerTests(unittest.TestCase):
             "repeater_planner._open_dem",
             return_value=([FakeDataset()], "Terrain analysis performed", None),
         ), mock.patch(
-            "repeater_planner._los",
-            side_effect=[True, False, None],
+            "repeater_planner._los_analysis",
+            side_effect=[
+                los_analysis(True),
+                los_analysis(False),
+                los_analysis(None, "dem_missing"),
+            ],
         ):
             result = planner.assess_candidate_connections(candidate, repeaters, request, "/fake-dem")
         self.assertEqual(
@@ -541,7 +631,7 @@ class RepeaterPlannerTests(unittest.TestCase):
         with mock.patch(
             "repeater_planner._open_dem",
             return_value=([], "Terrain unavailable", "No DEM"),
-        ), mock.patch("repeater_planner._los") as los:
+        ), mock.patch("repeater_planner._los_analysis") as los:
             unavailable = planner.assess_candidate_connections(candidate, repeaters[:1], request)
         los.assert_not_called()
         self.assertEqual(unavailable["connections"][0]["status"], "terrain_unavailable")
@@ -579,7 +669,10 @@ class RepeaterPlannerTests(unittest.TestCase):
         with mock.patch(
             "repeater_planner._open_dem",
             return_value=([FakeDataset()], "Terrain analysis performed", None),
-        ), mock.patch("repeater_planner._los", return_value=True) as los:
+        ), mock.patch(
+            "repeater_planner._los_analysis",
+            return_value=los_analysis(True),
+        ) as los:
             result = planner.assess_candidate_connections(candidate, repeaters, request, "/fake-dem")
         self.assertEqual(los.call_count, planner.MAX_CONNECTION_ASSESSMENTS)
         self.assertEqual(result["assessment_count"], planner.MAX_CONNECTION_ASSESSMENTS)
@@ -613,17 +706,27 @@ class RepeaterPlannerTests(unittest.TestCase):
             "candidate_height_m": 12,
             "existing_height_m": 10,
             "max_radius_km": 15,
+            "radio_frequency_mhz": 915,
+            "fresnel_clearance_fraction": 0.5,
         }
         with mock.patch(
             "repeater_planner._open_dem",
             return_value=([FakeDataset()], "Terrain analysis performed", None),
-        ), mock.patch("repeater_planner._los", return_value=True):
+        ), mock.patch("repeater_planner._los_analysis", return_value=los_analysis(True)):
             response = self.client.post("/api/lab/connections", json=body)
         self.assertEqual(response.status_code, 200, response.get_json())
         self.assertEqual([item["name"] for item in response.get_json()["connections"]], [
             "Nearby relay", "Existing relay",
         ])
         self.assertTrue(all(item["status"] == "terrain_clear" for item in response.get_json()["connections"]))
+        self.assertEqual(
+            response.get_json()["fresnel_assumptions"]["radio_frequency_mhz"],
+            915,
+        )
+        self.assertEqual(
+            response.get_json()["fresnel_assumptions"]["clearance_fraction"],
+            0.5,
+        )
         self.assertEqual(self.client.get("/api/coverage").status_code, 200)
         invalid = self.client.post(
             "/api/lab/connections",

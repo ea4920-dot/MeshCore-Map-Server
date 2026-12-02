@@ -43,6 +43,16 @@ MAX_BACKHAUL_REPEATERS = 100
 MAX_CONNECTION_ASSESSMENTS = 40
 CONNECTION_TIME_LIMIT_SECONDS = 5.0
 PLANNING_TIME_LIMIT_SECONDS = 12.0
+LIGHT_SPEED_M_S = 299_792_458
+DEFAULT_RADIO_FREQUENCY_MHZ = 869.0
+DEFAULT_FRESNEL_CLEARANCE_FRACTION = 0.6
+FRESNEL_PATH_STATUSES = (
+    "geometric_los_blocked",
+    "insufficient_fresnel_clearance",
+    "sufficient_fresnel_clearance",
+    "terrain_unavailable",
+    "unassessed",
+)
 SURVEY_CELL_SIZE_M = 500
 WEAK_RSSI_DBM = -110
 WEAK_SNR_DB = -5
@@ -103,6 +113,8 @@ def validate_plan_request(document):
         "recommendation_count",
         "grid_size",
         "score_weights",
+        "radio_frequency_mhz",
+        "fresnel_clearance_fraction",
     }
     if set(document) - allowed:
         raise ValueError("Request contains unsupported planning options")
@@ -140,6 +152,25 @@ def validate_plan_request(document):
     candidate_height = bounded_number("candidate_height_m", 10, 0, 1000)
     existing_height = bounded_number("existing_height_m", 10, 0, 1000)
     radius = bounded_number("max_radius_km", 15, 0.5, 50)
+    radio_frequency_mhz = bounded_number(
+        "radio_frequency_mhz", DEFAULT_RADIO_FREQUENCY_MHZ, 0, float("inf")
+    )
+    frequency_hz = radio_frequency_mhz * 1_000_000
+    wavelength_m = LIGHT_SPEED_M_S / frequency_hz if frequency_hz > 0 else None
+    if (
+        radio_frequency_mhz <= 0
+        or not math.isfinite(frequency_hz)
+        or wavelength_m is None
+        or not math.isfinite(wavelength_m)
+        or wavelength_m <= 0
+    ):
+        raise ValueError("radio_frequency_mhz must be a positive, representable frequency")
+    fresnel_clearance_fraction = bounded_number(
+        "fresnel_clearance_fraction",
+        DEFAULT_FRESNEL_CLEARANCE_FRACTION,
+        0,
+        1,
+    )
     recommendation_count = document.get("recommendation_count", 5)
     if (
         isinstance(recommendation_count, bool)
@@ -184,6 +215,16 @@ def validate_plan_request(document):
         "area_height_km": height_km,
         "area_km2": area_km2,
         "score_weights": score_weights,
+        "radio_frequency_mhz": radio_frequency_mhz,
+        "radio_frequency_source": (
+            "request" if "radio_frequency_mhz" in document else "default_modelling_assumption"
+        ),
+        "fresnel_clearance_fraction": fresnel_clearance_fraction,
+        "fresnel_clearance_fraction_source": (
+            "request"
+            if "fresnel_clearance_fraction" in document
+            else "default_engineering_screening_criterion"
+        ),
     }
 
 
@@ -503,6 +544,10 @@ def _base_candidate_score(candidate, targets, strong_receptions, repeaters, requ
         "terrain_assessed": False,
         "terrain_visibility_assessed_weight_fraction": None,
         "terrain_visibility_targets": [],
+        "fresnel_target_path_counts": _new_fresnel_path_counts(),
+        "fresnel_target_paths": [],
+        "fresnel_backhaul_path_counts": _new_fresnel_path_counts(),
+        "fresnel_backhaul_paths": [],
         "warnings": [],
         "_base_rank": score,
     }
@@ -738,29 +783,61 @@ def _sample_candidate_elevation(datasets, latitude, longitude, budget, deadline)
     return None
 
 
-def _los(
-    datasets, first, second, first_height, second_height, *, budget=None, deadline=None
-):
-    """Test sampled geometric LOS; a clear result is not an RF link prediction.
+def _fresnel_radius_m(distance_m, fraction, frequency_mhz):
+    frequency_hz = frequency_mhz * 1_000_000
+    wavelength_m = LIGHT_SPEED_M_S / frequency_hz
+    d1 = distance_m * fraction
+    d2 = distance_m * (1 - fraction)
+    return math.sqrt(wavelength_m * d1 * d2 / (d1 + d2))
 
-    The endpoint antenna heights are above sampled ground. Earth curvature uses
-    the true mean Earth radius (k=1), and terrain is assessed at half-pixel
-    spacing in each raster grid axis. There is no Fresnel-zone allowance.
+
+def _unassessed_los_analysis(budget):
+    return {
+        "geometric_los": None,
+        "fresnel_status": (
+            "unassessed"
+            if budget.last_failure_status == "unassessed"
+            else "terrain_unavailable"
+        ),
+        "minimum_fresnel_clearance_m": None,
+        "minimum_fresnel_clearance_ratio": None,
+        "terrain_failure_reason": budget.last_failure_reason,
+    }
+
+
+def _los_analysis(
+    datasets,
+    first,
+    second,
+    first_height,
+    second_height,
+    *,
+    radio_frequency_mhz=DEFAULT_RADIO_FREQUENCY_MHZ,
+    fresnel_clearance_fraction=DEFAULT_FRESNEL_CLEARANCE_FRACTION,
+    calculate_fresnel=True,
+    budget=None,
+    deadline=None,
+):
+    """Assess geometric LOS and first-zone clearance in one bounded DEM pass.
+
+    Antenna heights are above endpoint ground, the path is linearly interpolated
+    in latitude/longitude, and Earth curvature uses the true mean radius (k=1).
+    Fresnel clearance is a geometric screening criterion, not a link prediction.
     """
     active_budget = budget or _TerrainWorkBudget()
     active_budget.last_failure_status = None
     active_budget.last_failure_reason = None
     if not active_budget.check_deadline(deadline):
-        return None
+        return _unassessed_los_analysis(active_budget)
     try:
         first = tuple(first)
         second = tuple(second)
     except TypeError:
         active_budget.mark_unavailable("invalid_input")
-        return None
+        return _unassessed_los_analysis(active_budget)
     if len(first) != 2 or len(second) != 2:
         active_budget.mark_unavailable("invalid_input")
-        return None
+        return _unassessed_los_analysis(active_budget)
     first = tuple(_finite_number(value) for value in first)
     second = tuple(_finite_number(value) for value in second)
     if (
@@ -776,38 +853,56 @@ def _los(
         )
     ):
         active_budget.mark_unavailable("invalid_input")
-        return None
+        return _unassessed_los_analysis(active_budget)
+    if (
+        not isinstance(radio_frequency_mhz, (int, float))
+        or isinstance(radio_frequency_mhz, bool)
+        or not math.isfinite(radio_frequency_mhz)
+        or radio_frequency_mhz <= 0
+        or not isinstance(fresnel_clearance_fraction, (int, float))
+        or isinstance(fresnel_clearance_fraction, bool)
+        or not math.isfinite(fresnel_clearance_fraction)
+        or not 0 <= fresnel_clearance_fraction <= 1
+    ):
+        active_budget.mark_unassessed("invalid_fresnel_configuration")
+        return _unassessed_los_analysis(active_budget)
+    frequency_hz = radio_frequency_mhz * 1_000_000
+    if not math.isfinite(frequency_hz) or frequency_hz <= 0:
+        active_budget.mark_unassessed("invalid_fresnel_configuration")
+        return _unassessed_los_analysis(active_budget)
 
     fractions = _los_sampling_fractions(
         datasets, first, second, active_budget, deadline
     )
     if fractions is None:
-        return None
+        return _unassessed_los_analysis(active_budget)
     if len(fractions) > MAX_LOS_SAMPLES_PER_PATH:
         active_budget.mark_unassessed("sample_limit_exhausted")
-        return None
+        return _unassessed_los_analysis(active_budget)
     if not active_budget.charge(len(fractions) * len(datasets)):
-        return None
+        return _unassessed_los_analysis(active_budget)
 
     if not active_budget.check_deadline(deadline):
-        return None
+        return _unassessed_los_analysis(active_budget)
     points = _path_coordinates(first, second, fractions)
     elevations = _sample_path_elevations(
         datasets, points, budget=active_budget, deadline=deadline
     )
     if not active_budget.check_deadline(deadline):
-        return None
+        return _unassessed_los_analysis(active_budget)
     if any(elevation is None for elevation in elevations):
         if active_budget.last_failure_status != "terrain_unavailable":
             active_budget.mark_unavailable()
-        return None
+        return _unassessed_los_analysis(active_budget)
 
     distance_m = distance_km(first[0], first[1], second[0], second[1]) * 1000
     first_elevation, second_elevation = elevations[0], elevations[-1]
     curvature_radius = EARTH_EFFECTIVE_RADIUS_M
+    minimum_clearance_m = None
+    minimum_clearance_ratio = None
     for fraction, terrain in zip(fractions[1:-1], elevations[1:-1]):
         if not active_budget.check_deadline(deadline):
-            return None
+            return _unassessed_los_analysis(active_budget)
         line_height = first_elevation + first_height + (
             second_elevation + second_height - first_elevation - first_height
         ) * fraction
@@ -816,10 +911,67 @@ def _los(
             / (2 * curvature_radius)
         )
         if terrain > line_height - curvature_drop:
-            return False
+            return {
+                "geometric_los": False,
+                "fresnel_status": "geometric_los_blocked",
+                "minimum_fresnel_clearance_m": None,
+                "minimum_fresnel_clearance_ratio": None,
+                "terrain_failure_reason": None,
+            }
+        clearance_m = line_height - curvature_drop - terrain
+        if not calculate_fresnel or distance_m <= 0:
+            continue
+        radius_m = _fresnel_radius_m(distance_m, fraction, radio_frequency_mhz)
+        if radius_m > 0:
+            clearance_ratio = clearance_m / radius_m
+            if minimum_clearance_m is None or clearance_m < minimum_clearance_m:
+                minimum_clearance_m = clearance_m
+            if (
+                minimum_clearance_ratio is None
+                or clearance_ratio < minimum_clearance_ratio
+            ):
+                minimum_clearance_ratio = clearance_ratio
     if not active_budget.check_deadline(deadline):
-        return None
-    return True
+        return _unassessed_los_analysis(active_budget)
+    if minimum_clearance_ratio is None:
+        fresnel_status = "unassessed"
+    elif minimum_clearance_ratio >= fresnel_clearance_fraction:
+        fresnel_status = "sufficient_fresnel_clearance"
+    else:
+        fresnel_status = "insufficient_fresnel_clearance"
+    return {
+        "geometric_los": True,
+        "fresnel_status": fresnel_status,
+        "minimum_fresnel_clearance_m": minimum_clearance_m,
+        "minimum_fresnel_clearance_ratio": minimum_clearance_ratio,
+        "terrain_failure_reason": None,
+    }
+
+
+def _los(
+    datasets, first, second, first_height, second_height, *, budget=None, deadline=None
+):
+    """Return geometric LOS only; a clear result is not an RF link prediction."""
+    return _los_analysis(
+        datasets,
+        first,
+        second,
+        first_height,
+        second_height,
+        calculate_fresnel=False,
+        budget=budget,
+        deadline=deadline,
+    )["geometric_los"]
+
+
+def _fresnel_assumptions(request):
+    return {
+        "radio_frequency_mhz": request["radio_frequency_mhz"],
+        "frequency_basis": request["radio_frequency_source"],
+        "clearance_fraction": request["fresnel_clearance_fraction"],
+        "clearance_fraction_basis": request["fresnel_clearance_fraction_source"],
+        "interpretation": "Geometric screening criterion only; not a probability of communication.",
+    }
 
 
 def validate_connection_request(document):
@@ -831,15 +983,22 @@ def validate_connection_request(document):
         "candidate_height_m",
         "existing_height_m",
         "max_radius_km",
+        "radio_frequency_mhz",
+        "fresnel_clearance_fraction",
     }
-    if set(document) != allowed:
+    required = allowed - {"radio_frequency_mhz", "fresnel_clearance_fraction"}
+    if not required.issubset(document) or set(document) - allowed:
         raise ValueError("Request must contain candidate, area, antenna heights, and max_radius_km")
-    plan = validate_plan_request({
+    plan_document = {
         "area": document["area"],
         "candidate_height_m": document["candidate_height_m"],
         "existing_height_m": document["existing_height_m"],
         "max_radius_km": document["max_radius_km"],
-    })
+    }
+    for key in ("radio_frequency_mhz", "fresnel_clearance_fraction"):
+        if key in document:
+            plan_document[key] = document[key]
+    plan = validate_plan_request(plan_document)
     candidate = document["candidate"]
     if not isinstance(candidate, dict) or set(candidate) != {"lat", "lon"}:
         raise ValueError("candidate must contain lat and lon")
@@ -860,6 +1019,10 @@ def validate_connection_request(document):
         "candidate_height_m": plan["candidate_height_m"],
         "existing_height_m": plan["existing_height_m"],
         "max_radius_km": plan["max_radius_km"],
+        "radio_frequency_mhz": plan["radio_frequency_mhz"],
+        "radio_frequency_source": plan["radio_frequency_source"],
+        "fresnel_clearance_fraction": plan["fresnel_clearance_fraction"],
+        "fresnel_clearance_fraction_source": plan["fresnel_clearance_fraction_source"],
     }
 
 
@@ -890,25 +1053,34 @@ def assess_candidate_connections(candidate, directory, request, dem_dir=None):
         for index, repeater in enumerate(assessed_items):
             connection = {**repeater, "connection_id": index}
             if not datasets:
+                analysis = {
+                    **_unassessed_los_analysis(work_budget),
+                    "fresnel_status": "terrain_unavailable",
+                }
                 connection.update(
                     status="terrain_unavailable",
                     detail="No usable local DEM is available.",
                 )
             elif time.monotonic() >= deadline:
+                work_budget.mark_unassessed("deadline_exhausted")
+                analysis = _unassessed_los_analysis(work_budget)
                 connection.update(
                     status="unassessed",
                     detail="The per-candidate terrain calculation time budget was reached.",
                 )
             else:
-                visible = _los(
+                analysis = _los_analysis(
                     datasets,
                     (candidate["lat"], candidate["lon"]),
                     (repeater["lat"], repeater["lon"]),
                     request["candidate_height_m"],
                     request["existing_height_m"],
+                    radio_frequency_mhz=request["radio_frequency_mhz"],
+                    fresnel_clearance_fraction=request["fresnel_clearance_fraction"],
                     budget=work_budget,
                     deadline=deadline,
                 )
+                visible = analysis["geometric_los"]
                 if visible is True:
                     connection.update(
                         status="terrain_clear",
@@ -935,6 +1107,11 @@ def assess_candidate_connections(candidate, directory, request, dem_dir=None):
                         status="terrain_unavailable",
                         detail="Required DEM elevation is missing at an endpoint or along the path.",
                     )
+            connection.update(
+                fresnel_status=analysis["fresnel_status"],
+                minimum_fresnel_clearance_m=analysis["minimum_fresnel_clearance_m"],
+                minimum_fresnel_clearance_ratio=analysis["minimum_fresnel_clearance_ratio"],
+            )
             connections.append(connection)
     finally:
         for dataset in datasets:
@@ -946,8 +1123,11 @@ def assess_candidate_connections(candidate, directory, request, dem_dir=None):
         "unassessed": max(0, len(nearby) - len(assessed_items)),
         "terrain_unavailable": 0,
     }
+    fresnel_counts = _new_fresnel_path_counts()
+    fresnel_counts["unassessed"] = max(0, len(nearby) - len(assessed_items))
     for connection in connections:
         counts[connection["status"]] += 1
+        fresnel_counts[connection["fresnel_status"]] += 1
     return {
         "candidate": candidate,
         "antenna_heights_m": {
@@ -955,6 +1135,7 @@ def assess_candidate_connections(candidate, directory, request, dem_dir=None):
             "existing_repeater": request["existing_height_m"],
         },
         "max_radius_km": request["max_radius_km"],
+        "fresnel_assumptions": _fresnel_assumptions(request),
         "terrain_status": (
             "Terrain unavailable" if not datasets else
             "No nearby repeaters" if not nearby else
@@ -968,6 +1149,7 @@ def assess_candidate_connections(candidate, directory, request, dem_dir=None):
         "assessment_limit": MAX_CONNECTION_ASSESSMENTS,
         "omitted_connection_count": max(0, len(nearby) - len(assessed_items)),
         "counts": counts,
+        "fresnel_path_counts": fresnel_counts,
         "interpretation": (
             "Terrain visibility only; a clear path does not establish MeshCore radio connectivity."
         ),
@@ -980,6 +1162,24 @@ def _new_terrain_path_counts():
         "blocked": 0,
         **{reason: 0 for reason in TERRAIN_PATH_FAILURE_REASONS},
     }
+
+
+def _new_fresnel_path_counts():
+    return {status: 0 for status in FRESNEL_PATH_STATUSES}
+
+
+def _sum_fresnel_path_counts(candidates, key):
+    totals = _new_fresnel_path_counts()
+    for candidate in candidates:
+        counts = candidate.get(key, {})
+        for status in totals:
+            totals[status] += counts.get(status, 0)
+    return totals
+
+
+def _record_fresnel_path_result(counts, analysis):
+    status = analysis.get("fresnel_status")
+    counts[status if status in counts else "unassessed"] += 1
 
 
 def _sum_path_counts(candidates, key):
@@ -1076,6 +1276,8 @@ def _assess_terrain(
         candidate_position = (candidate["lat"], candidate["lon"])
         visible_targets = []
         target_path_counts = _new_terrain_path_counts()
+        fresnel_target_path_counts = _new_fresnel_path_counts()
+        fresnel_target_paths = []
         eligible_targets = []
         for target in selected_targets:
             distance = distance_km(*candidate_position, target["lat"], target["lon"])
@@ -1086,20 +1288,33 @@ def _assess_terrain(
         visible_weight = 0.0
         for target, distance in eligible_targets:
             if not work_budget.check_deadline(deadline):
-                visible = None
-                failure_reason = "deadline_exhausted"
+                work_budget.mark_unassessed("deadline_exhausted")
+                analysis = _unassessed_los_analysis(work_budget)
             else:
-                visible = _los(
+                analysis = _los_analysis(
                     datasets,
                     candidate_position,
                     (target["lat"], target["lon"]),
                     request["candidate_height_m"],
                     2.0,
+                    radio_frequency_mhz=request["radio_frequency_mhz"],
+                    fresnel_clearance_fraction=request["fresnel_clearance_fraction"],
                     budget=work_budget,
                     deadline=deadline,
                 )
-                failure_reason = work_budget.last_failure_reason
+            visible = analysis["geometric_los"]
+            failure_reason = analysis["terrain_failure_reason"]
             _record_terrain_path_result(target_path_counts, visible, failure_reason)
+            _record_fresnel_path_result(fresnel_target_path_counts, analysis)
+            fresnel_target_paths.append({
+                "lat": target["lat"],
+                "lon": target["lon"],
+                "category": target["category"],
+                "distance_km": distance,
+                "status": analysis["fresnel_status"],
+                "minimum_fresnel_clearance_m": analysis["minimum_fresnel_clearance_m"],
+                "minimum_fresnel_clearance_ratio": analysis["minimum_fresnel_clearance_ratio"],
+            })
             if visible is None:
                 continue
             assessed_target_weight += target["weight"]
@@ -1127,22 +1342,37 @@ def _assess_terrain(
         ]
         visible_links = []
         backhaul_path_counts = _new_terrain_path_counts()
+        fresnel_backhaul_path_counts = _new_fresnel_path_counts()
+        fresnel_backhaul_paths = []
         for distance, repeater in eligible_links:
             if not work_budget.check_deadline(deadline):
-                visible = None
-                failure_reason = "deadline_exhausted"
+                work_budget.mark_unassessed("deadline_exhausted")
+                analysis = _unassessed_los_analysis(work_budget)
             else:
-                visible = _los(
+                analysis = _los_analysis(
                     datasets,
                     candidate_position,
                     (repeater["lat"], repeater["lon"]),
                     request["candidate_height_m"],
                     request["existing_height_m"],
+                    radio_frequency_mhz=request["radio_frequency_mhz"],
+                    fresnel_clearance_fraction=request["fresnel_clearance_fraction"],
                     budget=work_budget,
                     deadline=deadline,
                 )
-                failure_reason = work_budget.last_failure_reason
+            visible = analysis["geometric_los"]
+            failure_reason = analysis["terrain_failure_reason"]
             _record_terrain_path_result(backhaul_path_counts, visible, failure_reason)
+            _record_fresnel_path_result(fresnel_backhaul_path_counts, analysis)
+            fresnel_backhaul_paths.append({
+                "name": repeater["name"],
+                "lat": repeater["lat"],
+                "lon": repeater["lon"],
+                "distance_km": distance,
+                "status": analysis["fresnel_status"],
+                "minimum_fresnel_clearance_m": analysis["minimum_fresnel_clearance_m"],
+                "minimum_fresnel_clearance_ratio": analysis["minimum_fresnel_clearance_ratio"],
+            })
             if visible:
                 visible_links.append({
                     "name": repeater["name"],
@@ -1155,6 +1385,10 @@ def _assess_terrain(
         candidate["terrain_assessed"] = candidate["elevation_m"] is not None
         candidate["terrain_visibility_targets"] = visible_targets[:20]
         candidate["terrain_visible_existing_repeaters"] = visible_links[:10]
+        candidate["fresnel_target_path_counts"] = fresnel_target_path_counts
+        candidate["fresnel_target_paths"] = fresnel_target_paths
+        candidate["fresnel_backhaul_path_counts"] = fresnel_backhaul_path_counts
+        candidate["fresnel_backhaul_paths"] = fresnel_backhaul_paths
         candidate["terrain_unassessed_target_count"] = sum(
             target_path_counts[reason] for reason in TERRAIN_PATH_FAILURE_REASONS
         )
@@ -1270,6 +1504,8 @@ def plan_repeater_sites(rows, directory, request, dem_dir=None):
         },
         "target_path_counts": _new_terrain_path_counts(),
         "backhaul_path_counts": _new_terrain_path_counts(),
+        "fresnel_target_path_counts": _new_fresnel_path_counts(),
+        "fresnel_backhaul_path_counts": _new_fresnel_path_counts(),
     }
     if datasets:
         try:
@@ -1303,6 +1539,12 @@ def plan_repeater_sites(rows, directory, request, dem_dir=None):
         )
         terrain_coverage["backhaul_path_counts"] = _sum_path_counts(
             terrain_candidates, "backhaul_terrain_path_counts"
+        )
+        terrain_coverage["fresnel_target_path_counts"] = _sum_fresnel_path_counts(
+            terrain_candidates, "fresnel_target_path_counts"
+        )
+        terrain_coverage["fresnel_backhaul_path_counts"] = _sum_fresnel_path_counts(
+            terrain_candidates, "fresnel_backhaul_path_counts"
         )
         terrain_coverage["target_paths_unavailable"] = sum(
             terrain_coverage["target_path_counts"][reason]
@@ -1447,6 +1689,8 @@ def plan_repeater_sites(rows, directory, request, dem_dir=None):
             "max_radius_km": request["max_radius_km"],
             "recommendation_count": request["recommendation_count"],
             "grid_size": request["grid_size"],
+            "radio_frequency_mhz": request["radio_frequency_mhz"],
+            "fresnel_clearance_fraction": request["fresnel_clearance_fraction"],
             "candidate_count_evaluated": len(candidates),
             "candidate_count_terrain_assessed": terrain_coverage["candidate_sites_assessed"],
         },
@@ -1462,6 +1706,7 @@ def plan_repeater_sites(rows, directory, request, dem_dir=None):
             "radio coverage prediction, or guarantee of connectivity."
         ),
         "scoring_weights": dict(request["score_weights"]),
+        "fresnel_assumptions": _fresnel_assumptions(request),
         "evidence_thresholds": {
             "weak_rssi_dbm_or_lower": WEAK_RSSI_DBM,
             "weak_snr_db_or_lower": WEAK_SNR_DB,
