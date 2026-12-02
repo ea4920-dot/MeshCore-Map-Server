@@ -39,6 +39,27 @@ def _safe_token(value):
     return None
 
 
+def _stable_token_key(value):
+    if isinstance(value, bool):
+        return (0, int(value))
+    if isinstance(value, (int, float)):
+        return (0, value)
+    if isinstance(value, str):
+        return (1, value)
+    return (2, "")
+
+
+def _provenance_sort_key(provenance):
+    return (
+        _stable_token_key(provenance.get("session_id")),
+        _stable_token_key(provenance.get("timestamp")),
+        _stable_token_key(provenance.get("observation_id")),
+        provenance.get("route_type", -1),
+        provenance.get("source_hop_index", -1),
+        provenance.get("target_hop_index", -1),
+    )
+
+
 def _finite_number(value):
     if isinstance(value, bool):
         return None
@@ -160,12 +181,24 @@ def extract_connectivity_evidence(observations, repeaters):
         if previous is not None:
             diagnostics["duplicate_observation_count"] += 1
             duplicate_id = _safe_token(row.get("id"))
-            if (
-                duplicate_id is not None
-                and duplicate_id != previous["observation_id"]
-                and duplicate_id not in previous["duplicate_observation_ids"]
-            ):
-                previous["duplicate_observation_ids"].append(duplicate_id)
+            primary_id = previous["observation_id"]
+            if duplicate_id is not None and duplicate_id != primary_id:
+                duplicate_ids = previous["duplicate_observation_ids"]
+                if duplicate_id not in duplicate_ids:
+                    if (
+                        primary_id is None
+                        or _stable_token_key(duplicate_id)
+                        < _stable_token_key(primary_id)
+                    ):
+                        if primary_id is not None:
+                            duplicate_ids.append(primary_id)
+                        previous["observation_id"] = duplicate_id
+                        previous["route_record"]["observation_id"] = duplicate_id
+                        for item in previous["provenance"]:
+                            item["observation_id"] = duplicate_id
+                    else:
+                        duplicate_ids.append(duplicate_id)
+                    duplicate_ids.sort(key=_stable_token_key)
             continue
 
         width = route["width"]
@@ -212,6 +245,8 @@ def extract_connectivity_evidence(observations, repeaters):
         seen_observations[signature] = {
             "observation_id": route_record["observation_id"],
             "duplicate_observation_ids": duplicate_ids,
+            "route_record": route_record,
+            "provenance": [],
         }
         diagnostics["supported_route_observation_count"] += 1
 
@@ -252,7 +287,7 @@ def extract_connectivity_evidence(observations, repeaters):
                     edge["_sessions"].add(session_id)
             edge["adjacency_occurrence_count"] += 1
             diagnostics["inferred_adjacency_occurrence_count"] += 1
-            edge["provenance"].append({
+            edge_provenance = {
                 **provenance,
                 "duplicate_observation_ids": duplicate_ids,
                 "route_type": route["route_type"],
@@ -264,13 +299,26 @@ def extract_connectivity_evidence(observations, repeaters):
                 "target_hash": target_hop["hash"],
                 "target_hash_width_bytes": target_hop["hash_width_bytes"],
                 "target_candidate_count": target_hop["candidate_count"],
-            })
+            }
+            edge["provenance"].append(edge_provenance)
+            seen_observations[signature]["provenance"].append(edge_provenance)
 
     adjacencies = []
     for edge_key in sorted(adjacency_by_keys):
         edge = adjacency_by_keys[edge_key]
         edge["distinct_session_count"] = len(edge.pop("_sessions"))
+        edge["provenance"].sort(key=_provenance_sort_key)
         adjacencies.append(edge)
+
+    routes.sort(key=lambda route: (
+        _provenance_sort_key({
+            **route,
+            "source_hop_index": -1,
+            "target_hop_index": -1,
+        }),
+        route["hash_width_bytes"],
+        tuple(hop["hash"] for hop in route["hops"]),
+    ))
 
     return {
         "evidence_type": ADJACENCY_EVIDENCE_TYPE,
