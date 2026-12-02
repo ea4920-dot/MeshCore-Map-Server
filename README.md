@@ -24,6 +24,12 @@ With local DEM coverage, approximate terrain line of sight is sampled between ca
 
 The planner checks its 12-second terrain deadline between sampling and raster operations; blocking GDAL calls cannot be interrupted, so this is a cooperative deadline rather than a hard wall-clock guarantee. A backhaul is terrain-clear when at least one path is clear, terrain-blocked only when every relevant path was assessed and blocked, and otherwise remains unavailable or unassessed. For the selected terrain targets, the visibility score is a conservative lower bound: visible target weight divided by all eligible selected-target weight. The assessed-weight fraction and path-reason counts disclose incomplete sampling; this score is neither a probability nor proof that unassessed paths are blocked.
 
+### Standalone RF link-budget calculations
+
+`rf_link_budget.py` provides independent, configurable calculations for free-space path loss, received power, receiver sensitivity, link margin, and asymmetric bidirectional links. Inputs explicitly use metres, hertz, dBm, dBi, and dB; transmit power, both antenna gains, both system losses, and receiver sensitivity are required for each direction. The module has no assumed MeshCore radio configuration and is not integrated into planner scoring or API responses.
+
+The path-loss result is free-space spreading only. Terrain LOS and first Fresnel-zone clearance remain separate geometric diagnostics; neither is applied to the link budget. Diffraction, clutter, fading, interference, antenna orientation, and other propagation effects are not modelled unless represented by an explicitly supplied system-loss value. An optional sensitivity estimate uses `-174 dBm/Hz` (thermal-noise density near 290 K), bandwidth, noise figure, and required SNR; it is not a hard-coded LoRa sensitivity. Positive margin means predicted received power exceeds the supplied sensitivity, not that a packet will be delivered. Zero-distance FSPL is rejected because the point-to-point expression is undefined there.
+
 ### Optional Ordnance Survey Terrain 50
 
 The planner supports locally prepared [OS Terrain 50](https://osdatahub.os.uk/data/downloads/open/Terrain50) grids under the Open Government Licence v3.0. Terrain can be mounted locally or uploaded directly to the server's persistent data volume. Missing raster coverage remains unavailable, and any terrain line of sight is only approximate.
