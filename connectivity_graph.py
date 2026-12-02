@@ -6,7 +6,7 @@ They are not verified radio links, and their counts are not transmission counts.
 
 import math
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 
 from connectivity_evidence import (
     ADJACENCY_EVIDENCE_TYPE,
@@ -25,6 +25,8 @@ MAX_GRAPH_CANDIDATE_REFERENCES = MAX_CONNECTIVITY_CANDIDATE_REFERENCES
 MAX_GRAPH_PROVENANCE_RECORDS = MAX_CONNECTIVITY_ROUTE_HOPS * 2
 MAX_GRAPH_OUTPUT_RECORDS = 500_000
 MAX_GRAPH_PROVENANCE_TEXT_CHARS = 256
+MAX_GRAPH_DIAGNOSTIC_REPEATER_KEYS = 500
+MAX_GRAPH_NEIGHBOR_KEYS_PER_REPEATER = 10
 
 _PUBLIC_KEY_PATTERN = re.compile(r"[a-fA-F0-9]{64}\Z")
 _IDENTITY_STATUSES = {"unique_match", "ambiguous", "unknown"}
@@ -609,3 +611,125 @@ def unresolved_adjacency_counts(graph):
             for session_id in sorted(by_session, key=_token_sort_key)
         ],
     }
+
+
+def summarize_repeater_connectivity(graph, public_keys):
+    """Return bounded, exact-key connectivity summaries for selected directory entries."""
+    _validate_graph(graph)
+    if (
+        isinstance(public_keys, (str, bytes, Mapping))
+        or not isinstance(public_keys, Iterable)
+    ):
+        raise TypeError("public_keys must be an iterable of full public keys")
+
+    selected_set = set()
+    input_count = 0
+    for raw_key in public_keys:
+        input_count += 1
+        if input_count > MAX_GRAPH_DIAGNOSTIC_REPEATER_KEYS:
+            raise ValueError(
+                "repeater summaries exceed the "
+                f"{MAX_GRAPH_DIAGNOSTIC_REPEATER_KEYS} item limit"
+            )
+        selected_set.add(_public_key(raw_key, "public key"))
+    selected_keys = sorted(selected_set)
+
+    selected = set(selected_keys)
+    nodes = {
+        node["public_key"]: node
+        for node in graph["nodes"]
+        if node["public_key"] in selected
+    }
+    incoming = {key: [] for key in selected_keys}
+    outgoing = {key: [] for key in selected_keys}
+    sessions_by_key = {key: set() for key in selected_keys}
+
+    for edge in graph["directed_edges"]:
+        source = edge["source_public_key"]
+        target = edge["target_public_key"]
+        if source in selected:
+            outgoing[source].append(edge)
+        if target in selected:
+            incoming[target].append(edge)
+        for session_evidence in edge["evidence_counts_by_session"]:
+            session_id = session_evidence["session_id"]
+            if session_id is None:
+                continue
+            if source in selected:
+                sessions_by_key[source].add(session_id)
+            if target in selected:
+                sessions_by_key[target].add(session_id)
+
+    component_by_key = {}
+    for component_index, component in enumerate(
+        weakly_connected_components(graph),
+        1,
+    ):
+        component_id = f"inferred-component-{component_index}"
+        for key in component["public_keys"]:
+            if key in selected:
+                component_by_key[key] = component_id
+
+    summaries = []
+    neighbor_limit = MAX_GRAPH_NEIGHBOR_KEYS_PER_REPEATER
+    for key in selected_keys:
+        node = nodes.get(key)
+        unique_occurrences = (
+            node["unique_hash_match_occurrences"] if node else 0
+        )
+        ambiguous_occurrences = (
+            node["ambiguous_candidate_occurrences"] if node else 0
+        )
+        if unique_occurrences:
+            route_hash_status = "unique_hash_match_observed"
+        elif ambiguous_occurrences:
+            route_hash_status = "ambiguous_candidate_only"
+        else:
+            route_hash_status = "not_seen_in_scanned_route_evidence"
+
+        incoming_neighbors = sorted({
+            edge["source_public_key"] for edge in incoming[key]
+        })
+        outgoing_neighbors = sorted({
+            edge["target_public_key"] for edge in outgoing[key]
+        })
+        incoming_observations = sum(
+            edge["evidence_observation_count"] for edge in incoming[key]
+        )
+        outgoing_observations = sum(
+            edge["evidence_observation_count"] for edge in outgoing[key]
+        )
+        summaries.append({
+            "public_key": key,
+            "appears_in_route_hash_evidence": node is not None,
+            "route_hash_evidence_status": route_hash_status,
+            "unique_hash_match_occurrences": unique_occurrences,
+            "ambiguous_candidate_occurrences": ambiguous_occurrences,
+            "directory_only": node is None,
+            "active_status": "unknown",
+            "connectivity_status": (
+                "inferred_relationships_present"
+                if incoming[key] or outgoing[key]
+                else "unknown"
+            ),
+            "inferred_component_id": component_by_key.get(key),
+            "incoming_relationship_count": len(incoming_neighbors),
+            "incoming_repeater_public_keys": incoming_neighbors[:neighbor_limit],
+            "incoming_relationships_omitted": max(
+                0, len(incoming_neighbors) - neighbor_limit
+            ),
+            "incoming_evidence_observation_count": incoming_observations,
+            "outgoing_relationship_count": len(outgoing_neighbors),
+            "outgoing_repeater_public_keys": outgoing_neighbors[:neighbor_limit],
+            "outgoing_relationships_omitted": max(
+                0, len(outgoing_neighbors) - neighbor_limit
+            ),
+            "outgoing_evidence_observation_count": outgoing_observations,
+            "incident_edge_evidence_observation_count": (
+                incoming_observations + outgoing_observations
+            ),
+            "distinct_session_count": len(sessions_by_key[key]),
+            "independent_transmission_count": None,
+            "independent_transmission_count_available": False,
+        })
+    return summaries

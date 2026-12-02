@@ -3,11 +3,14 @@ from unittest import mock
 
 from connectivity_evidence import extract_connectivity_evidence
 from connectivity_graph import (
+    MAX_GRAPH_DIAGNOSTIC_REPEATER_KEYS,
+    MAX_GRAPH_NEIGHBOR_KEYS_PER_REPEATER,
     build_connectivity_graph,
     evidence_counts_by_session,
     incoming_relationships,
     nodes_with_inferred_connections,
     outgoing_relationships,
+    summarize_repeater_connectivity,
     unresolved_adjacency_counts,
     weakly_connected_components,
 )
@@ -58,6 +61,54 @@ def make_graph(rows, repeaters):
 
 
 class ConnectivityGraphTests(unittest.TestCase):
+    def test_selected_repeater_summaries_are_exact_bounded_and_inferred(self):
+        targets = [
+            f"{index:06x}" + f"{index:02x}" * 29
+            for index in range(MAX_GRAPH_NEIGHBOR_KEYS_PER_REPEATER + 1)
+        ]
+        repeaters = [{"public_key": REPEATER_A}] + [
+            {"public_key": key} for key in targets
+        ]
+        rows = [
+            observation(
+                route_packet([REPEATER_A[:6], key[:6]]),
+                id=index,
+                session_id="survey-a",
+                ts=f"t{index}",
+            )
+            for index, key in enumerate(targets, 1)
+        ]
+        graph = make_graph(rows, repeaters)
+
+        summaries = summarize_repeater_connectivity(
+            graph, [REPEATER_A.upper(), *targets]
+        )
+        by_key = {summary["public_key"]: summary for summary in summaries}
+        source = by_key[REPEATER_A]
+
+        self.assertEqual(source["public_key"], REPEATER_A)
+        self.assertEqual(source["route_hash_evidence_status"], "unique_hash_match_observed")
+        self.assertEqual(source["outgoing_relationship_count"], len(targets))
+        self.assertEqual(
+            len(source["outgoing_repeater_public_keys"]),
+            MAX_GRAPH_NEIGHBOR_KEYS_PER_REPEATER,
+        )
+        self.assertEqual(source["outgoing_relationships_omitted"], 1)
+        self.assertEqual(source["distinct_session_count"], 1)
+        self.assertIsNone(source["independent_transmission_count"])
+        self.assertEqual(source["active_status"], "unknown")
+        self.assertEqual(len(summaries), len(targets) + 1)
+
+    def test_selected_repeater_summary_input_limit_is_enforced(self):
+        graph = make_graph([], [])
+        public_keys = [
+            f"{index:064x}"
+            for index in range(MAX_GRAPH_DIAGNOSTIC_REPEATER_KEYS + 1)
+        ]
+
+        with self.assertRaisesRegex(ValueError, "repeater summaries exceed"):
+            summarize_repeater_connectivity(graph, public_keys)
+
     def test_three_repeater_route_builds_ordered_directed_edges_and_queries(self):
         payload = route_packet(
             [REPEATER_A[:6], REPEATER_B[:6], REPEATER_C[:6]]

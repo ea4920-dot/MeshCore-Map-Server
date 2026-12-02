@@ -26,6 +26,7 @@ from location_lab import (
     _open_dem,
 )
 from repeater_planner import (
+    MAX_CONNECTIVITY_DIAGNOSTIC_OBSERVATIONS,
     MAX_PLANNING_ROWS,
     PlanningLimitError,
     assess_candidate_connections,
@@ -915,7 +916,10 @@ def lab_plan():
     except ValueError as error:
         return jsonify(error='Invalid planning request', detail=str(error)), 400
 
-    with connect() as connection:
+    connectivity_observation_rows = []
+    connectivity_scan_capped = False
+    connectivity_observation_count = None
+    with connect_readonly() as connection:
         directory_rows = connection.execute(
             'SELECT public_key,name,lat,lon FROM repeaters ORDER BY name,public_key LIMIT 10001'
         ).fetchall()
@@ -926,17 +930,54 @@ def lab_plan():
                ORDER BY id ASC''',
             (MAX_PLANNING_ROWS + 1,),
         ).fetchall()
+        if plan_request["include_connectivity"]:
+            connectivity_observation_rows = connection.execute(
+                '''SELECT id,kind,ts,lat,lon,rssi,snr,payload_hex,node_id,session_id
+                   FROM (
+                       SELECT id,kind,ts,lat,lon,rssi,snr,payload_hex,node_id,session_id
+                       FROM observations
+                       WHERE kind='packet'
+                       ORDER BY id DESC
+                       LIMIT ?
+                   )
+                   ORDER BY id ASC''',
+                (MAX_CONNECTIVITY_DIAGNOSTIC_OBSERVATIONS + 1,),
+            ).fetchall()
+            if (
+                   len(connectivity_observation_rows)
+                   <= MAX_CONNECTIVITY_DIAGNOSTIC_OBSERVATIONS
+            ):
+                   connectivity_observation_count = len(
+                       connectivity_observation_rows
+                   )
     if len(directory_rows) > 10_000:
         return jsonify(error='Planning limit exceeded', detail='Repeater directory scan is limited to 10000 entries'), 413
     scan_capped = len(observation_rows) > MAX_PLANNING_ROWS
     rows = [dict(row) for row in observation_rows[:MAX_PLANNING_ROWS]]
     directory = [dict(row) for row in directory_rows]
+    connectivity_scan_capped = (
+        len(connectivity_observation_rows)
+        > MAX_CONNECTIVITY_DIAGNOSTIC_OBSERVATIONS
+    )
+    connectivity_observation_rows = [
+        dict(row)
+        for row in connectivity_observation_rows[
+            :MAX_CONNECTIVITY_DIAGNOSTIC_OBSERVATIONS
+        ]
+    ]
     try:
         result = plan_repeater_sites(
             rows,
             directory,
             plan_request,
             dem_dir=dem_directory(),
+            connectivity_rows=(
+                connectivity_observation_rows
+                if plan_request["include_connectivity"]
+                else None
+            ),
+            connectivity_scan_capped=connectivity_scan_capped,
+            connectivity_observation_count=connectivity_observation_count,
         )
     except PlanningLimitError as error:
         return jsonify(error='Planning limit exceeded', detail=str(error)), 413

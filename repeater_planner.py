@@ -2,7 +2,10 @@
 
 import math
 import time
+from collections import Counter
+from collections.abc import Mapping
 from datetime import datetime
+from itertools import islice
 
 from location_lab import (
     EARTH_RADIUS_M,
@@ -17,8 +20,18 @@ from rf_link_budget import (
     RadioPathParameters,
     calculate_bidirectional_link_budget,
 )
+from connectivity_evidence import extract_connectivity_evidence
+from connectivity_graph import (
+    MAX_GRAPH_DIAGNOSTIC_REPEATER_KEYS,
+    build_connectivity_graph,
+    evidence_counts_by_session,
+    nodes_with_inferred_connections,
+    summarize_repeater_connectivity,
+    weakly_connected_components,
+)
 
 MAX_PLANNING_ROWS = 10_000
+MAX_CONNECTIVITY_DIAGNOSTIC_OBSERVATIONS = 10_000
 MAX_GRID_SIZE = 21
 MIN_GRID_SIZE = 5
 MAX_PLANNING_AREA_KM2 = 2_500
@@ -139,6 +152,7 @@ def validate_plan_request(document):
         "radio_frequency_mhz",
         "fresnel_clearance_fraction",
         "rf_configuration",
+        "include_connectivity",
     }
     if set(document) - allowed:
         raise ValueError("Request contains unsupported planning options")
@@ -196,6 +210,9 @@ def validate_plan_request(document):
         1,
     )
     rf_configuration = _validate_rf_configuration(document.get("rf_configuration"))
+    include_connectivity = document.get("include_connectivity", False)
+    if not isinstance(include_connectivity, bool):
+        raise ValueError("include_connectivity must be a boolean")
     recommendation_count = document.get("recommendation_count", 5)
     if (
         isinstance(recommendation_count, bool)
@@ -251,6 +268,7 @@ def validate_plan_request(document):
             else "default_engineering_screening_criterion"
         ),
         "rf_configuration": rf_configuration,
+        "include_connectivity": include_connectivity,
     }
 
 
@@ -647,6 +665,22 @@ def _base_candidate_score(candidate, targets, strong_receptions, repeaters, requ
         "fresnel_backhaul_paths": [],
         "warnings": [],
         "_base_rank": score,
+        "_backhaul_repeater_public_keys": (
+            [
+                repeater.get("public_key", "").lower()
+                for _, repeater in in_range
+                if (
+                    isinstance(repeater.get("public_key"), str)
+                    and len(repeater["public_key"]) == 64
+                    and all(
+                        character in "0123456789abcdefABCDEF"
+                        for character in repeater["public_key"]
+                    )
+                )
+            ]
+            if request.get("include_connectivity", False)
+            else []
+        ),
     }
 
 
@@ -1797,12 +1831,265 @@ def _assess_terrain(
     return candidates
 
 
-def plan_repeater_sites(rows, directory, request, dem_dir=None):
+def _prepare_connectivity_snapshot(
+    rows,
+    directory,
+    connectivity_rows,
+    scan_capped,
+    available_observation_count,
+):
+    source_rows = connectivity_rows
+    if source_rows is None:
+        source_rows = rows
+    if isinstance(available_observation_count, bool) or not isinstance(
+        available_observation_count, int
+    ) or available_observation_count < 0:
+        available_observation_count = None
+    try:
+        staged_rows = list(islice(
+            iter(source_rows),
+            MAX_CONNECTIVITY_DIAGNOSTIC_OBSERVATIONS + 1,
+        ))
+    except TypeError:
+        return {
+            "status": "incomplete",
+            "scan": {
+                "available_packet_observation_count": available_observation_count,
+                "available_count_known": (
+                    available_observation_count is not None
+                ),
+                "limit": MAX_CONNECTIVITY_DIAGNOSTIC_OBSERVATIONS,
+                "observations_scanned": 0,
+                "capped": bool(scan_capped),
+            },
+            "warnings": [
+                "The connectivity graph could not be completed because the "
+                "observation batch is invalid."
+            ],
+            "failure_reason": "invalid_observation_batch",
+            "evidence": None,
+            "graph": None,
+        }
+    internally_capped = len(staged_rows) > MAX_CONNECTIVITY_DIAGNOSTIC_OBSERVATIONS
+    staged_rows = staged_rows[:MAX_CONNECTIVITY_DIAGNOSTIC_OBSERVATIONS]
+    packet_rows = [
+        row for row in staged_rows
+        if not isinstance(row, Mapping) or row.get("kind") == "packet"
+    ]
+    capped = bool(scan_capped or internally_capped)
+
+    snapshot = {
+        "status": (
+            "partial" if capped
+            else "no_packet_observations" if not packet_rows
+            else "available"
+        ),
+        "scan": {
+            "available_packet_observation_count": available_observation_count,
+            "available_count_known": available_observation_count is not None,
+            "limit": MAX_CONNECTIVITY_DIAGNOSTIC_OBSERVATIONS,
+            "observations_scanned": len(packet_rows),
+            "capped": capped,
+        },
+        "warnings": [],
+        "evidence": None,
+        "graph": None,
+    }
+    if capped:
+        snapshot["warnings"].append(
+            "Only the most recent "
+            f"{MAX_CONNECTIVITY_DIAGNOSTIC_OBSERVATIONS} packet observations "
+            "were scanned; connectivity evidence is partial."
+        )
+    if available_observation_count is None:
+        snapshot["warnings"].append(
+            "The complete database packet-observation count is unknown; "
+            "completeness applies only to the supplied observation batch."
+        )
+    if not packet_rows:
+        snapshot["warnings"].append(
+            "No packet observations were available in the scanned batch."
+        )
+    if not directory:
+        snapshot["warnings"].append(
+            "The repeater directory is empty; routing hashes cannot be "
+            "resolved to directory identities."
+        )
+    snapshot["warnings"].append(
+        "Route-hash relationships are inferred evidence only; directory "
+        "presence does not establish an active repeater or verified "
+        "radio connectivity."
+    )
+
+    try:
+        evidence = extract_connectivity_evidence(packet_rows, directory)
+        graph = build_connectivity_graph(evidence)
+    except (TypeError, ValueError):
+        snapshot["status"] = "incomplete"
+        snapshot["failure_reason"] = "analysis_limit_or_invalid_evidence"
+        snapshot["warnings"].append(
+            "The connectivity graph could not be completed because the "
+            "evidence was invalid or an analysis limit was reached."
+        )
+        return snapshot
+
+    snapshot["evidence"] = evidence
+    snapshot["graph"] = graph
+    return snapshot
+
+
+def _connectivity_graph_diagnostics(snapshot, directory, public_keys):
+    graph = snapshot["graph"]
+    evidence = snapshot["evidence"]
+    diagnostics = {
+        "status": snapshot["status"],
+        "evidence_type": "inferred_route_adjacency_not_verified_connectivity",
+        "radio_connectivity_verified": False,
+        "active_repeater_status_available": False,
+        "independent_transmission_count_available": False,
+        "scan": dict(snapshot["scan"]),
+        "warnings": list(snapshot["warnings"]),
+        "repeater_summaries": [],
+    }
+    if graph is None:
+        diagnostics["graph"] = {
+            "status": "incomplete",
+            "failure_reason": snapshot["failure_reason"],
+        }
+        return diagnostics
+
+    route_hash_occurrences = Counter()
+    distinct_route_hashes = {status: set() for status in (
+        "unique_match", "ambiguous", "unknown"
+    )}
+    for route in evidence["routes"]:
+        for hop in route["hops"]:
+            status = hop["identity_status"]
+            route_hash_occurrences[status] += 1
+            distinct_route_hashes[status].add(
+                (hop["hash_width_bytes"], hop["hash"])
+            )
+
+    components = weakly_connected_components(graph)
+    component_sizes = sorted(len(component["public_keys"]) for component in components)
+    if component_sizes:
+        middle = len(component_sizes) // 2
+        median_component_size = (
+            component_sizes[middle]
+            if len(component_sizes) % 2
+            else (
+                component_sizes[middle - 1] + component_sizes[middle]
+            ) / 2
+        )
+        component_size_summary = {
+            "minimum": component_sizes[0],
+            "median": median_component_size,
+            "maximum": component_sizes[-1],
+        }
+    else:
+        component_size_summary = {"minimum": 0, "median": 0, "maximum": 0}
+
+    edge_support_observation_count = sum(
+        edge["evidence_observation_count"]
+        for edge in graph["directed_edges"]
+    )
+    session_evidence = evidence_counts_by_session(graph)
+    known_sessions = {
+        item["session_id"]
+        for item in session_evidence
+        if item["session_id"] is not None
+    }
+    unresolved_reasons = Counter(
+        item["reason"] for item in graph["unresolved_adjacencies"]
+    )
+    extraction = evidence["diagnostics"]
+    processed = extraction["observations_scanned"]
+    valid_decoded_route_count = max(
+        0,
+        processed
+        - extraction["invalid_observation_count"]
+        - extraction["malformed_route_count"],
+    )
+    graph_summary = {
+        "status": "partial" if snapshot["scan"]["capped"] else "complete_for_scan",
+        "valid_decoded_route_count": valid_decoded_route_count,
+        "invalid_decoded_route_count": (
+            extraction["invalid_observation_count"]
+            + extraction["malformed_route_count"]
+        ),
+        "supported_flood_route_observation_count": (
+            extraction["supported_route_observation_count"]
+            + extraction["duplicate_observation_count"]
+        ),
+        "duplicate_observation_count": extraction["duplicate_observation_count"],
+        "unsupported_route_type_count": extraction["unsupported_route_type_count"],
+        "deduplicated_route_hash_occurrence_counts": {
+            status: route_hash_occurrences[status]
+            for status in ("unique_match", "ambiguous", "unknown")
+        },
+        "distinct_route_hash_counts": {
+            status: len(distinct_route_hashes[status])
+            for status in ("unique_match", "ambiguous", "unknown")
+        },
+        "inferred_graph_node_count": len(graph["nodes"]),
+        "repeaters_in_inferred_edges": len(nodes_with_inferred_connections(graph)),
+        "directed_inferred_edge_count": len(graph["directed_edges"]),
+        "inferred_component_count": len(components),
+        "inferred_component_size_summary": component_size_summary,
+        "unresolved_hop_count": len(graph["unresolved_hops"]),
+        "unresolved_adjacency_count": len(graph["unresolved_adjacencies"]),
+        "unresolved_adjacencies_by_reason": dict(sorted(unresolved_reasons.items())),
+        "edge_support_observation_count": edge_support_observation_count,
+        "distinct_edge_support_session_count": len(known_sessions),
+        "directory_entry_count": len(directory),
+    }
+    diagnostics["graph"] = graph_summary
+
+    try:
+        repeater_summaries = summarize_repeater_connectivity(graph, public_keys)
+    except (TypeError, ValueError):
+        diagnostics["status"] = "incomplete"
+        diagnostics["graph"]["status"] = "summary_incomplete"
+        diagnostics["warnings"].append(
+            "Per-repeater connectivity summaries could not be completed "
+            "within the configured limits."
+        )
+        return diagnostics
+
+    if snapshot["scan"]["capped"]:
+        for summary in repeater_summaries:
+            if summary["route_hash_evidence_status"] == (
+                "not_seen_in_scanned_route_evidence"
+            ):
+                summary["route_hash_evidence_status"] = "not_seen_in_capped_scan"
+                summary["directory_only"] = None
+    diagnostics["repeater_summaries"] = repeater_summaries
+    return diagnostics
+
+
+def plan_repeater_sites(
+    rows,
+    directory,
+    request,
+    dem_dir=None,
+    connectivity_rows=None,
+    connectivity_scan_capped=False,
+    connectivity_observation_count=None,
+):
     """Return bounded candidate areas with evidence-aware, explainable scores."""
     if len(rows) > MAX_PLANNING_ROWS:
         raise PlanningLimitError(f"Planning evidence scan is limited to {MAX_PLANNING_ROWS} rows")
     area = request["area"]
     evidence = collect_planning_evidence(rows, directory, area)
+    connectivity_snapshot = None
+    if request.get("include_connectivity", False):
+        connectivity_snapshot = _prepare_connectivity_snapshot(
+            rows,
+            directory,
+            connectivity_rows,
+            connectivity_scan_capped,
+            connectivity_observation_count,
+        )
     candidates = _candidate_grid(request)
     if len(candidates) > MAX_GRID_SIZE * MAX_GRID_SIZE:
         raise PlanningLimitError("Candidate grid exceeds the configured maximum")
@@ -2006,6 +2293,81 @@ def plan_repeater_sites(rows, directory, request, dem_dir=None):
         selected.append(candidate)
         if len(selected) >= request["recommendation_count"]:
             break
+
+    connectivity_diagnostics = None
+    if connectivity_snapshot is not None:
+        selected_public_keys = sorted({
+            public_key
+            for candidate in selected
+            for public_key in candidate.get("_backhaul_repeater_public_keys", [])
+        })
+        summary_public_keys = selected_public_keys[
+            :MAX_GRAPH_DIAGNOSTIC_REPEATER_KEYS
+        ]
+        connectivity_diagnostics = _connectivity_graph_diagnostics(
+            connectivity_snapshot,
+            directory,
+            summary_public_keys,
+        )
+        omitted_summary_count = len(selected_public_keys) - len(summary_public_keys)
+        if omitted_summary_count:
+            connectivity_diagnostics["repeater_summaries_omitted"] = (
+                omitted_summary_count
+            )
+            connectivity_diagnostics["warnings"].append(
+                "Some candidate backhaul repeaters were omitted from the "
+                "bounded per-repeater summary."
+            )
+        summary_by_key = {
+            summary["public_key"]: summary
+            for summary in connectivity_diagnostics["repeater_summaries"]
+        }
+        for candidate in selected:
+            candidate_keys = candidate.get(
+                "_backhaul_repeater_public_keys", []
+            )
+            candidate_summaries = [
+                summary_by_key[key]
+                for key in candidate_keys
+                if key in summary_by_key
+            ]
+            candidate["connectivity_diagnostics"] = {
+                "status": connectivity_diagnostics["status"],
+                "considered_backhaul_repeater_public_keys": candidate_keys,
+                "backhaul_repeater_count": len(candidate_keys),
+                "directory_only_repeater_count": (
+                    sum(summary["directory_only"] is True
+                        for summary in candidate_summaries)
+                    if (
+                        len(candidate_summaries) == len(candidate_keys)
+                        and all(
+                            summary["directory_only"] is not None
+                            for summary in candidate_summaries
+                        )
+                    )
+                    else None
+                ),
+                "repeaters_with_inferred_relationship_count": (
+                    sum(
+                        summary["connectivity_status"]
+                        == "inferred_relationships_present"
+                        for summary in candidate_summaries
+                    )
+                    if len(candidate_summaries) == len(candidate_keys)
+                    else None
+                ),
+                "radio_connectivity_verified": False,
+            }
+            for path in candidate["fresnel_backhaul_paths"]:
+                public_key = path.get("_repeater_public_key")
+                if (
+                    isinstance(public_key, str)
+                    and public_key.lower() in summary_by_key
+                ):
+                    path["connectivity_repeater_public_key"] = (
+                        public_key.lower()
+                    )
+
     for candidate in selected:
         rf_path_diagnostics = []
         for path in candidate["fresnel_backhaul_paths"]:
@@ -2099,4 +2461,9 @@ def plan_repeater_sites(rows, directory, request, dem_dir=None):
             for repeater in repeaters
         ][:MAX_MAP_POINTS],
         "candidates": selected,
+        **(
+            {"connectivity_diagnostics": connectivity_diagnostics}
+            if connectivity_diagnostics is not None
+            else {}
+        ),
     }

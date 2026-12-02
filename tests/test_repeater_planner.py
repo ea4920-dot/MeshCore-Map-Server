@@ -19,6 +19,12 @@ from location_lab import distance_km
 
 
 KEY = "aa" + "11" * 31
+KEY_B = "bb2233" + "44" * 29
+KEY_C = "778899" + "55" * 29
+KEY_D = "99aabb" + "66" * 29
+KEY_A_SHADOW = "aa11ff" + "77" * 29
+ETA1_BASE = "828f55" + "11" * 29
+OTHER_82 = "82" + "22" * 31
 AREA = {"south": 37.45, "west": -122.30, "north": 37.55, "east": -122.10}
 PLAN = {
     "area": AREA,
@@ -28,6 +34,36 @@ PLAN = {
     "recommendation_count": 5,
     "grid_size": 9,
 }
+
+
+def route_packet(hops, width=3, route_type=1, payload=b"\x00"):
+    header = bytes([route_type]) + (
+        b"\x11\x22\x33\x44" if route_type in (0, 3) else b""
+    )
+    path_length = ((width - 1) << 6) | len(hops)
+    return (
+        header
+        + bytes([path_length])
+        + b"".join(bytes.fromhex(value) for value in hops)
+        + payload
+    ).hex()
+
+
+def packet_observation(payload_hex, **overrides):
+    row = {
+        "id": 1,
+        "kind": "packet",
+        "session_id": "survey-a",
+        "ts": "2026-01-02T03:04:05Z",
+        "lat": 37.5,
+        "lon": -122.2,
+        "rssi": -90,
+        "snr": 4,
+        "node_id": "receiver-a",
+        "payload_hex": payload_hex,
+    }
+    row.update(overrides)
+    return row
 
 
 def make_rows(sessions=("survey-a", "survey-b", "survey-c"), packets=True):
@@ -666,6 +702,269 @@ class RepeaterPlannerTests(unittest.TestCase):
                 self.assertEqual(path["rf_diagnostics"]["status"], "calculated")
                 self.assertNotIn("public_key", path)
 
+    def test_connectivity_option_is_optional_and_strictly_boolean(self):
+        self.assertFalse(
+            planner.validate_plan_request(PLAN)["include_connectivity"]
+        )
+        self.assertTrue(
+            planner.validate_plan_request({
+                **PLAN, "include_connectivity": True
+            })["include_connectivity"]
+        )
+        for invalid in (None, 0, 1, "true", []):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                planner.validate_plan_request({
+                    **PLAN, "include_connectivity": invalid
+                })
+
+    def test_connectivity_diagnostics_are_additive_and_do_not_change_scores(self):
+        repeaters = [
+            {"public_key": KEY, "name": "A", "lat": 37.5, "lon": -122.29},
+            {"public_key": KEY_B, "name": "B", "lat": 37.5, "lon": -122.28},
+        ]
+        packet = packet_observation(
+            route_packet([KEY[:6], KEY_B[:6]]),
+            id=5,
+            session_id="route-session",
+        )
+        base_request = planner.validate_plan_request({
+            **PLAN,
+            "grid_size": 5,
+            "recommendation_count": 3,
+        })
+        connected_request = planner.validate_plan_request({
+            **PLAN,
+            "grid_size": 5,
+            "recommendation_count": 3,
+            "include_connectivity": True,
+        })
+        without = planner.plan_repeater_sites([], repeaters, base_request)
+        with mock.patch(
+            "repeater_planner.extract_connectivity_evidence",
+            wraps=planner.extract_connectivity_evidence,
+        ) as extract, mock.patch(
+            "repeater_planner.build_connectivity_graph",
+            wraps=planner.build_connectivity_graph,
+        ) as build:
+            with_connectivity = planner.plan_repeater_sites(
+                [],
+                repeaters,
+                connected_request,
+                connectivity_rows=[packet],
+                connectivity_observation_count=1,
+            )
+
+        self.assertEqual(extract.call_count, 1)
+        self.assertEqual(build.call_count, 1)
+        self.assertEqual(
+            [candidate["score"] for candidate in without["candidates"]],
+            [candidate["score"] for candidate in with_connectivity["candidates"]],
+        )
+        self.assertEqual(
+            [
+                candidate["score_breakdown"]
+                for candidate in without["candidates"]
+            ],
+            [
+                candidate["score_breakdown"]
+                for candidate in with_connectivity["candidates"]
+            ],
+        )
+        diagnostics = with_connectivity["connectivity_diagnostics"]
+        self.assertEqual(diagnostics["status"], "available")
+        self.assertEqual(diagnostics["scan"]["available_packet_observation_count"], 1)
+        self.assertEqual(diagnostics["graph"]["directed_inferred_edge_count"], 1)
+        self.assertFalse(diagnostics["radio_connectivity_verified"])
+        summaries = {
+            summary["public_key"]: summary
+            for summary in diagnostics["repeater_summaries"]
+        }
+        self.assertEqual(
+            summaries[KEY]["outgoing_repeater_public_keys"], [KEY_B]
+        )
+        self.assertEqual(
+            summaries[KEY_B]["incoming_repeater_public_keys"], [KEY]
+        )
+        self.assertEqual(summaries[KEY]["distinct_session_count"], 1)
+        self.assertIsNone(summaries[KEY]["independent_transmission_count"])
+        self.assertTrue(all(
+            "connectivity_diagnostics" in candidate
+            for candidate in with_connectivity["candidates"]
+        ))
+
+    def test_ambiguous_route_hashes_remain_ambiguous_in_planner_diagnostics(self):
+        repeaters = [
+            {"public_key": ETA1_BASE, "name": "ETA1 Base", "lat": 37.5, "lon": -122.29},
+            {"public_key": OTHER_82, "name": "Other 82", "lat": 37.5, "lon": -122.28},
+        ]
+        packet = packet_observation(
+            route_packet(["82"], width=1),
+            id=6,
+        )
+        result = planner.plan_repeater_sites(
+            [],
+            repeaters,
+            planner.validate_plan_request({
+                **PLAN,
+                "grid_size": 5,
+                "recommendation_count": 3,
+                "include_connectivity": True,
+            }),
+            connectivity_rows=[packet],
+            connectivity_observation_count=1,
+        )
+        diagnostics = result["connectivity_diagnostics"]
+        summaries = {
+            summary["public_key"]: summary
+            for summary in diagnostics["repeater_summaries"]
+        }
+
+        self.assertEqual(diagnostics["graph"]["directed_inferred_edge_count"], 0)
+        for key in (ETA1_BASE, OTHER_82):
+            self.assertEqual(
+                summaries[key]["route_hash_evidence_status"],
+                "ambiguous_candidate_only",
+            )
+            self.assertFalse(summaries[key]["directory_only"])
+            self.assertIsNone(summaries[key]["inferred_component_id"])
+
+    def test_connectivity_components_use_exact_keys_and_preserve_missing_evidence(self):
+        repeaters = [
+            {"public_key": key, "name": key[:6], "lat": 37.5, "lon": -122.29}
+            for key in (KEY, KEY_A_SHADOW, KEY_B, KEY_C, KEY_D)
+        ]
+        packets = [
+            packet_observation(
+                route_packet([KEY[:6], KEY_B[:6]]),
+                id=1,
+                session_id="session-one",
+            ),
+            packet_observation(
+                route_packet([KEY_C[:6], KEY_D[:6]]),
+                id=2,
+                session_id="session-two",
+                ts="2026-01-02T03:04:06Z",
+            ),
+        ]
+        result = planner.plan_repeater_sites(
+            [],
+            repeaters,
+            planner.validate_plan_request({
+                **PLAN,
+                "grid_size": 5,
+                "recommendation_count": 3,
+                "include_connectivity": True,
+            }),
+            connectivity_rows=packets,
+            connectivity_observation_count=2,
+        )
+        diagnostics = result["connectivity_diagnostics"]
+        summaries = {
+            summary["public_key"]: summary
+            for summary in diagnostics["repeater_summaries"]
+        }
+
+        self.assertEqual(diagnostics["graph"]["inferred_component_count"], 2)
+        self.assertNotEqual(
+            summaries[KEY]["inferred_component_id"],
+            summaries[KEY_C]["inferred_component_id"],
+        )
+        self.assertTrue(summaries[KEY_A_SHADOW]["directory_only"])
+        self.assertEqual(
+            summaries[KEY]["route_hash_evidence_status"],
+            "unique_hash_match_observed",
+        )
+
+    def test_connectivity_scan_limit_is_reported_without_claiming_directory_only(self):
+        repeaters = [
+            {"public_key": key, "name": key[:6], "lat": 37.5, "lon": -122.29}
+            for key in (KEY, KEY_B, KEY_C)
+        ]
+        packets = [
+            packet_observation(
+                route_packet([KEY[:6], KEY_B[:6]]),
+                id=1,
+            ),
+            packet_observation(
+                route_packet([KEY[:6], KEY_C[:6]]),
+                id=2,
+                ts="2026-01-02T03:04:06Z",
+            ),
+        ]
+        with mock.patch(
+            "repeater_planner.MAX_CONNECTIVITY_DIAGNOSTIC_OBSERVATIONS", 1
+        ):
+            result = planner.plan_repeater_sites(
+                [],
+                repeaters,
+                planner.validate_plan_request({
+                    **PLAN,
+                    "grid_size": 5,
+                    "recommendation_count": 3,
+                    "include_connectivity": True,
+                }),
+                connectivity_rows=packets,
+            )
+        diagnostics = result["connectivity_diagnostics"]
+        summary_by_key = {
+            summary["public_key"]: summary
+            for summary in diagnostics["repeater_summaries"]
+        }
+
+        self.assertEqual(diagnostics["status"], "partial")
+        self.assertTrue(diagnostics["scan"]["capped"])
+        self.assertEqual(diagnostics["scan"]["observations_scanned"], 1)
+        self.assertEqual(
+            summary_by_key[KEY_C]["route_hash_evidence_status"],
+            "not_seen_in_capped_scan",
+        )
+        self.assertIsNone(summary_by_key[KEY_C]["directory_only"])
+
+    def test_connectivity_diagnostics_support_empty_directory_and_unknown_hops(self):
+        packet = packet_observation(
+            route_packet(["deadbe", "deadbf"]),
+        )
+        result = planner.plan_repeater_sites(
+            [],
+            [],
+            planner.validate_plan_request({
+                **PLAN,
+                "grid_size": 5,
+                "recommendation_count": 3,
+                "include_connectivity": True,
+            }),
+            connectivity_rows=[packet],
+            connectivity_observation_count=1,
+        )
+        diagnostics = result["connectivity_diagnostics"]
+
+        self.assertEqual(diagnostics["status"], "available")
+        self.assertEqual(diagnostics["graph"]["directed_inferred_edge_count"], 0)
+        self.assertEqual(diagnostics["graph"]["unresolved_hop_count"], 2)
+        self.assertEqual(diagnostics["graph"]["unresolved_adjacency_count"], 1)
+        self.assertEqual(diagnostics["repeater_summaries"], [])
+        self.assertTrue(any("directory is empty" in warning for warning in diagnostics["warnings"]))
+
+    def test_connectivity_diagnostics_treat_empty_observation_store_as_supported(self):
+        result = planner.plan_repeater_sites(
+            [],
+            [],
+            planner.validate_plan_request({
+                **PLAN,
+                "grid_size": 5,
+                "recommendation_count": 3,
+                "include_connectivity": True,
+            }),
+            connectivity_rows=[],
+            connectivity_observation_count=0,
+        )
+        diagnostics = result["connectivity_diagnostics"]
+
+        self.assertEqual(diagnostics["status"], "no_packet_observations")
+        self.assertEqual(diagnostics["scan"]["available_packet_observation_count"], 0)
+        self.assertEqual(diagnostics["graph"]["directed_inferred_edge_count"], 0)
+        self.assertEqual(diagnostics["repeater_summaries"], [])
+
     def test_api_is_read_only_and_returns_bounded_plan(self):
         with server.connect() as connection:
             connection.execute(
@@ -704,6 +1003,7 @@ class RepeaterPlannerTests(unittest.TestCase):
             "default_modelling_assumption",
         )
         self.assertEqual(response.get_json()["rf_diagnostics"]["status"], "unavailable")
+        self.assertNotIn("connectivity_diagnostics", response.get_json())
         with server.connect() as connection:
             after_counts = (
                 connection.execute("SELECT COUNT(*) FROM observations").fetchone()[0],
@@ -716,6 +1016,66 @@ class RepeaterPlannerTests(unittest.TestCase):
             }
         self.assertEqual(after_counts, before_counts)
         self.assertEqual(after_schema, before_schema)
+
+    def test_api_optionally_returns_bounded_inferred_connectivity_diagnostics(self):
+        repeaters = [
+            (KEY, "Existing A", 37.5, -122.29),
+            (KEY_B, "Existing B", 37.5, -122.28),
+        ]
+        payload = route_packet([KEY[:6], KEY_B[:6]])
+        with server.connect() as connection:
+            connection.executemany(
+                "INSERT INTO repeaters(public_key,name,lat,lon) VALUES(?,?,?,?)",
+                repeaters,
+            )
+            connection.execute(
+                """INSERT INTO observations
+                   (kind,ts,lat,lon,rssi,snr,payload_hex,node_id,session_id)
+                   VALUES(?,?,?,?,?,?,?,?,?)""",
+                (
+                    "packet",
+                    "2026-01-02T03:04:05Z",
+                    37.5,
+                    -122.2,
+                    -90,
+                    4,
+                    payload,
+                    "receiver-a",
+                    "route-session",
+                ),
+            )
+
+        response = self.client.post(
+            "/api/lab/plan",
+            json={
+                **PLAN,
+                "grid_size": 5,
+                "recommendation_count": 3,
+                "include_connectivity": True,
+            },
+        )
+        self.assertEqual(response.status_code, 200, response.get_json())
+        result = response.get_json()
+        diagnostics = result["connectivity_diagnostics"]
+        summaries = {
+            summary["public_key"]: summary
+            for summary in diagnostics["repeater_summaries"]
+        }
+
+        self.assertEqual(diagnostics["status"], "available")
+        self.assertFalse(diagnostics["scan"]["capped"])
+        self.assertEqual(diagnostics["scan"]["available_packet_observation_count"], 1)
+        self.assertEqual(diagnostics["graph"]["directed_inferred_edge_count"], 1)
+        self.assertEqual(
+            summaries[KEY]["outgoing_repeater_public_keys"], [KEY_B]
+        )
+        self.assertFalse(diagnostics["radio_connectivity_verified"])
+        self.assertNotIn(payload, response.get_data(as_text=True))
+        self.assertNotIn("observation_id", diagnostics)
+        self.assertTrue(all(
+            "connectivity_diagnostics" in candidate
+            for candidate in result["candidates"]
+        ))
 
     def test_api_validates_input_and_preserves_existing_coverage_api(self):
         self.assertEqual(self.client.post("/api/lab/plan", json=[]).status_code, 400)
