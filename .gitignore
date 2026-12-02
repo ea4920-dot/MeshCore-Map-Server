@@ -9,6 +9,8 @@ data-synthetic/
 *.json
 *.zip
 *.bak
+dem-data/*
+!dem-data/README.md
 .DS_Store
 __pycache__/
 *.pyc
@@ -16,3 +18,4 @@ __pycache__/
 compose.synthetic.yaml
 meshcore-synthetic-*
 wardriver-local-test-upload.json
+.aider*

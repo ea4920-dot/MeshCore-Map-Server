@@ -1,15 +1,258 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MeshCore Coverage Map v0.3.0</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MeshCore Coverage Map v0.4.1-dev</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
-*{box-sizing:border-box}html,body{height:100%;margin:0;background:#101820;color:#e9f1f6;font:14px system-ui,-apple-system,sans-serif}body{display:flex;flex-direction:column}header{display:flex;gap:8px;align-items:center;padding:10px;flex-wrap:wrap;background:#172631}strong{margin-right:8px}select,input,button{padding:9px;background:#263d4d;color:white;border:1px solid #587080;border-radius:7px;font:inherit}input{font-size:16px;min-width:100px;flex:1}button{cursor:pointer}button.active{background:#197c55;border-color:#43b78a}button:disabled{opacity:.45;cursor:default}.toolbar{display:flex;align-items:center;gap:7px;flex-wrap:wrap;padding:7px 10px;background:#1c2b36}.toolbar label{display:flex;align-items:center;gap:4px}#map{flex:1;min-height:230px}.leaflet-container{background:#253b4a}#status{font-size:12px;color:#c4d6e1}#notice{padding:5px 10px;color:#f1c078;font-size:12px}.legend{background:#142631;color:#fff;padding:8px;border-radius:6px;font-size:12px;line-height:1.7;max-width:260px}.legend-row{display:flex;align-items:center;gap:6px}.swatch{display:inline-block;width:12px;height:12px;border-radius:50%;flex:none}.muted{color:#9aafbd}#repeaterChooser{position:relative;flex:1 1 300px;max-width:510px}#search{width:100%}#choices{position:absolute;z-index:1200;top:100%;left:0;right:0;max-height:230px;overflow-y:auto;background:#1a303d;border:1px solid #587080;border-radius:7px;box-shadow:0 6px 20px #0008}#choices[hidden]{display:none}.choice{display:flex;align-items:center;gap:9px;width:100%;text-align:left;border:0;border-radius:0;background:transparent;padding:10px}.choice:hover,.choice:focus-visible{background:#304e5e}.choice .swatch{width:13px;height:13px}.choice small{margin-left:auto;color:#bbccd5}#selected{display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-height:25px} .chip{display:flex;align-items:center;gap:6px;background:#304451;border:1px solid #4a6677;border-radius:20px;padding:4px 7px;font-size:12px}.chip button{padding:0 3px;border:0;background:none;font-size:16px;line-height:1}#overlapCount{font-size:12px;color:#f0d787}#limitNote{font-size:12px;color:#f0d787}@media(max-width:620px){header{padding:7px}.toolbar{padding:6px}select,button{padding:7px}#repeaterChooser{max-width:100%;flex-basis:100%}}
+*{box-sizing:border-box}html,body{height:100%;margin:0;background:#101820;color:#e9f1f6;font:14px system-ui,-apple-system,sans-serif}body{display:flex;flex-direction:column}header{display:flex;gap:8px;align-items:center;padding:10px;flex-wrap:wrap;background:#172631}strong{margin-right:8px}select,input,button{padding:9px;background:#263d4d;color:white;border:1px solid #587080;border-radius:7px;font:inherit}input{font-size:16px;min-width:100px;flex:1}button{cursor:pointer}button.active{background:#197c55;border-color:#43b78a}button:disabled{opacity:.45;cursor:default}.toolbar{display:flex;align-items:center;gap:7px;flex-wrap:wrap;padding:7px 10px;background:#1c2b36}.toolbar label{display:flex;align-items:center;gap:4px}#map{flex:1;min-height:230px}.leaflet-container{background:#253b4a}#status{font-size:12px;color:#c4d6e1}#notice{padding:5px 10px;color:#f1c078;font-size:12px}.legend{background:#142631;color:#fff;padding:8px;border-radius:6px;font-size:12px;line-height:1.7;max-width:260px}.legend-row{display:flex;align-items:center;gap:6px}.swatch{display:inline-block;width:12px;height:12px;border-radius:50%;flex:none}.muted{color:#9aafbd}#repeaterChooser{position:relative;flex:1 1 300px;max-width:510px}#search{width:100%}#choices{position:absolute;z-index:1200;top:100%;left:0;right:0;max-height:230px;overflow-y:auto;background:#1a303d;border:1px solid #587080;border-radius:7px;box-shadow:0 6px 20px #0008}#choices[hidden]{display:none}.choice{display:flex;align-items:center;gap:9px;width:100%;text-align:left;border:0;border-radius:0;background:transparent;padding:10px}.choice:hover,.choice:focus-visible{background:#304e5e}.choice .swatch{width:13px;height:13px}.choice small{margin-left:auto;color:#bbccd5}#selected{display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-height:25px} .chip{display:flex;align-items:center;gap:6px;background:#304451;border:1px solid #4a6677;border-radius:20px;padding:4px 7px;font-size:12px}.chip button{padding:0 3px;border:0;background:none;font-size:16px;line-height:1}#overlapCount{font-size:12px;color:#f0d787}#limitNote{font-size:12px;color:#f0d787}
+header .tabs{display:flex;gap:6px;margin-left:auto}header .tabs button{padding:7px 11px}header .tabs button.active{background:#197c55;border-color:#43b78a}
+#mapView{display:flex;flex-direction:column;flex:1;min-height:0}#labView{flex:1;min-height:0;display:grid;grid-template-rows:auto auto minmax(0,1fr);gap:8px;padding:8px 10px 10px;overflow:hidden}#labView[hidden],#mapView[hidden]{display:none}
+#plannerToolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}#plannerActions{display:flex;align-items:center;gap:7px;flex-wrap:wrap;flex:1 1 auto;min-width:0}#plannerActions button{white-space:nowrap}#plannerAreaStatus,#plannerStatus{font-size:12px;min-width:0;overflow-wrap:anywhere;color:#c4d6e1}#plannerStatus{flex:1 1 180px}#planningSettings,#areaDetails,#plannerDiagnosticsPanel,#plannerLimitations{border:1px solid #344d5b;background:#172631;border-radius:7px;padding:7px 10px;font-size:12px;min-width:0}#planningSettings summary,#areaDetails summary,#plannerDiagnosticsPanel summary,#plannerLimitations summary{cursor:pointer;color:#d4e4ec;font-weight:600}#planningSettings{flex:0 1 auto}#plannerSettingsGrid{display:grid;grid-template-columns:repeat(3,minmax(145px,1fr));gap:8px 10px;padding:10px 0 3px}#plannerSettingsGrid label,#plannerBoundsGrid label{display:flex;flex-direction:column;gap:4px;min-width:0;color:#c4d6e1;font-size:12px}#plannerSettingsGrid input,#plannerSettingsGrid select,#plannerBoundsGrid input,#plannerBoundsGrid select{width:100%;min-width:0;flex:0 1 auto;font-size:14px;padding:7px}#scoreWeights{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,minmax(145px,1fr));gap:8px}#plannerBoundsGrid{display:grid;grid-template-columns:repeat(4,minmax(100px,1fr));gap:8px;padding:10px 0 3px}#plannerMetrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) auto;gap:8px;align-items:stretch;min-width:0}#plannerMetrics .metric{background:#1b303c;border:1px solid #344d5b;border-radius:7px;padding:7px 10px;min-width:0}#plannerMetrics .metric-label{display:block;font-size:10px;color:#99b2bf;text-transform:uppercase;letter-spacing:.04em}#plannerMetrics .metric-value{font-size:15px;font-weight:650;white-space:nowrap}#terrainBadge{align-self:center;white-space:nowrap;border-radius:20px;padding:6px 9px;background:#344d5b;color:#dce8ed;font-size:11px}#terrainBadge.geographic-only{background:#634d2b;color:#ffe1a3}
+#plannerLayout{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,330px);gap:10px;min-height:0;min-width:0}#plannerMapPanel{position:relative;min-width:0;min-height:65vh;max-height:75vh;height:100%;border:1px solid #344d5b;border-radius:8px;overflow:hidden}#labMap{position:absolute;inset:0;width:100%;height:100%;min-width:0;min-height:0;background:#263b47}#plannerSidebar{display:flex;flex-direction:column;gap:8px;min-height:0;min-width:0;overflow:auto;padding-right:2px}#candidatePanel{flex:0 0 auto;border:1px solid #344d5b;background:#172631;border-radius:8px;min-width:0;overflow:hidden}#candidatePanel h2{font-size:14px;margin:0;padding:10px;border-bottom:1px solid #344d5b}#candidateEmpty{padding:14px 10px;color:#a8bec9;font-size:12px;line-height:1.45}#candidateList{display:flex;flex-direction:column}#candidateList:empty{display:none}.candidate-row{display:grid;grid-template-columns:32px minmax(0,1fr) auto;align-items:center;gap:8px;text-align:left;width:100%;border:0;border-bottom:1px solid #293e49;border-radius:0;background:#172631;padding:9px 10px}.candidate-row:hover,.candidate-row:focus-visible{background:#203946}.candidate-row.selected{background:#234454;box-shadow:inset 3px 0 #ff7188}.candidate-number{display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:#ff617f;color:#17212a;font-weight:750}.candidate-position{min-width:0}.candidate-position strong,.candidate-position small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.candidate-position small{color:#a7bdc8;font-size:11px;margin-top:3px}.candidate-score{font-variant-numeric:tabular-nums;font-weight:650;text-align:right}.candidate-status{display:block;color:#9eb3bd;font-size:10px;font-weight:500;margin-top:3px}.candidate-row.selected .candidate-status{color:#ffd2da}#candidateDetail{padding:10px;border-top:1px solid #344d5b;font-size:12px;line-height:1.45}#candidateDetail h3{margin:0 0 7px;font-size:13px}#candidateDetail .score-total{color:#ffb8c5;font-weight:650}#candidateDetail dl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;margin:8px 0}#candidateDetail dt{color:#b5c8d1}#candidateDetail dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}#candidateDetail .candidate-warning{color:#f0c983;margin-top:7px}#plannerDiagnosticsPanel,#plannerLimitations{color:#b9cbd4;line-height:1.5}#plannerDiagnostics,#plannerLimitationsText{padding:8px 0 2px;overflow-wrap:anywhere;font-size:11px}.planner-map-legend{background:#12232ddd;color:#f3f7f9;border:1px solid #607481;border-radius:7px;padding:7px 9px;font-size:10px;line-height:1.7;box-shadow:0 2px 8px #0005}.planner-map-legend strong{display:block;margin:0 0 3px}.planner-map-legend span{display:flex;align-items:center;gap:6px;white-space:nowrap}.legend-dot{width:9px;height:9px;border-radius:50%;display:inline-block;flex:none}.legend-square{width:9px;height:9px;display:inline-block;transform:rotate(45deg);flex:none}.legend-line{display:inline-block;width:17px;border-top:2px solid;flex:none}.legend-line.clear{border-color:#47d18c}.legend-line.blocked{border-color:#ff625f}.legend-line.unassessed{border-color:#b9c4cb;border-top-style:dashed}.candidate-pin{display:grid;place-items:center;width:27px;height:27px;border:2px solid #fff;border-radius:50%;background:#ff617f;color:#15232b;font-size:13px;font-weight:800;box-shadow:0 1px 5px #000b;transition:transform .15s,box-shadow .15s}.candidate-pin.is-selected{transform:scale(1.35);box-shadow:0 0 0 5px #ff617f66,0 1px 6px #000c}.candidate-pin.is-dimmed{opacity:.3}.existing-repeater-pin{width:18px;height:18px;transform:rotate(45deg);border:2px solid #fff;border-radius:4px;background:#8b7bff;box-shadow:0 1px 5px #000b}.leaflet-control-layers{border-radius:7px!important}
+#candidatePanel h2{display:flex;align-items:center;gap:8px}#candidateCount{margin-right:auto}#showAllCandidates{padding:5px 8px;font-size:11px;white-space:nowrap}#candidateFocus{margin-top:10px;padding-top:9px;border-top:1px solid #344d5b}#candidateFocus h4{margin:0 0 6px;font-size:12px;color:#ffd2da}#candidateFocus dl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 8px;margin:6px 0}#candidateFocus dt{color:#b5c8d1}#candidateFocus dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}#candidateFocus .focus-note{margin:6px 0;color:#a8bec9;font-size:11px}.focus-connection-tools{display:flex;align-items:center;gap:6px;margin:8px 0}.focus-connection-tools label{font-size:11px;color:#b9cbd4}.focus-connection-tools select{min-width:0;flex:1;padding:5px;font-size:11px}.focus-connection-list{display:flex;flex-direction:column;max-height:300px;overflow:auto;border:1px solid #344d5b;border-radius:6px}.focus-connection-row{display:block;width:100%;padding:7px 8px;text-align:left;border:0;border-bottom:1px solid #293e49;border-radius:0;background:#14232c;font-size:11px}.focus-connection-row:last-child{border-bottom:0}.focus-connection-row:hover,.focus-connection-row:focus-visible,.focus-connection-row.selected{background:#294351}.focus-connection-row strong{display:inline-block;margin:0 6px 0 0}.focus-connection-row small{display:block;margin-top:3px;color:#b4c6cf;line-height:1.35}.connection-status{float:right;font-weight:650}.connection-status.terrain_clear{color:#69e0a1}.connection-status.terrain_blocked{color:#ff8580}.connection-status.unassessed,.connection-status.terrain_unavailable{color:#c3ccd1}
+#coverageGainPanel{border:1px solid #344d5b;background:#172631;border-radius:8px;min-width:0;padding:9px 10px;font-size:12px;line-height:1.45}#coverageGainPanel>summary{cursor:pointer;font-weight:700;color:#d4e4ec}#coverageGainPanel .coverage-intro,#coverageLimitations{color:#a8bec9;font-size:11px}#coverageFields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;padding:9px 0}#coverageFields label,#coverageBounds label,.coverage-profile-grid label{display:flex;flex-direction:column;gap:3px;min-width:0;color:#c4d6e1;font-size:11px}#coverageFields input,#coverageFields select,#coverageBounds input,.coverage-profile-grid input,#coverageRepeaterSearch{width:100%;min-width:0;flex:0 1 auto;padding:6px;font-size:13px}#coverageBounds,.coverage-profile-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding:7px 0}#coverageBounds[hidden],#coverageRepeaterPicker[hidden]{display:none}#coverageRepeaterPicker{margin:7px 0;padding:7px;border:1px solid #344d5b;border-radius:6px}#coverageRepeaterList{max-height:190px;overflow:auto;margin-top:6px}#coverageRepeaterList .coverage-repeater-option{display:flex;align-items:center;gap:7px;padding:4px 2px;color:#d5e0e5;font-size:11px}#coverageRepeaterList input{width:auto;min-width:0;flex:none;margin:0}#coverageRepeaterList small{margin-left:auto;color:#9eb3bd}#coverageRepeaterCount,#coverageAssessmentStatus{color:#c4d6e1;font-size:11px;margin:6px 0}#coverageAssessmentResult{border-top:1px solid #344d5b;margin-top:8px;padding-top:8px;overflow-wrap:anywhere}#coverageAssessmentResult dl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;margin:7px 0}#coverageAssessmentResult dt{color:#b5c8d1}#coverageAssessmentResult dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}#coverageAssessmentResult ul{padding-left:18px;margin:5px 0}#coverageAssessmentResult .coverage-warning{color:#f0c983}
+#coverageGainPanel{flex:0 0 auto}
+#coverageSettingsPanel{min-width:185px;max-width:700px}#coverageSettingsPanel>summary{cursor:pointer;font-weight:650}#coverageSettingsPanel[open]{flex-basis:100%;max-width:700px}#coverageSettingsPanel #coverageFields{grid-template-columns:repeat(2,minmax(0,1fr))}
+#coverageSettingsPanel #coverageAdvancedFields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}#coverageSettingsPanel #coverageAdvancedFields label{display:flex;flex-direction:column;min-width:0;gap:3px}#coverageSettingsPanel input,#coverageSettingsPanel select{width:100%;min-width:0}
+
+.coverage-map-toggle{position:absolute;z-index:500;top:94px;right:10px;background:#12232ddd;border:1px solid #607481;border-radius:7px;padding:7px 9px;font-size:11px;display:flex;align-items:center;gap:6px}.coverage-map-toggle input{width:auto;min-width:0;margin:0}
+.coverage-quick-summary{padding:9px 10px;margin:8px 0;border:1px solid #456779;border-radius:7px;background:#203945;color:#e8f3f8;font-weight:600;line-height:1.6}
+#coverageAssessmentResult details>summary{cursor:pointer;margin:7px 0;color:#d5e5ec}
+
+#coverageComparisonPanel{margin-top:8px;border-top:1px solid #344d5b;padding-top:8px}#coverageComparisonPanel>summary{cursor:pointer;color:#d4e4ec;font-weight:650}#coverageComparisonCandidateList{max-height:220px;overflow:auto;margin:7px 0;border:1px solid #344d5b;border-radius:6px}#coverageComparisonCandidateList label{display:flex;align-items:center;gap:7px;padding:6px 8px;border-bottom:1px solid #293e49;color:#d5e0e5;font-size:11px}#coverageComparisonCandidateList label:last-child{border-bottom:0}#coverageComparisonCandidateList input{width:auto;min-width:0;flex:none;margin:0}#coverageComparisonCandidateList small{margin-left:auto;color:#9eb3bd}#coverageComparisonStatus{color:#c4d6e1;font-size:11px;margin:6px 0}#coverageComparisonResult{border-top:1px solid #344d5b;margin-top:8px;padding-top:8px;overflow-wrap:anywhere}#coverageComparisonResult section{border:1px solid #344d5b;border-radius:6px;padding:7px;margin:7px 0}#coverageComparisonResult h4{margin:0 0 5px;font-size:12px}#coverageComparisonResult dl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;margin:5px 0}#coverageComparisonResult dt{color:#b5c8d1}#coverageComparisonResult dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
+@media(max-width:760px){ #plannerLayout{grid-template-rows:max(52vh,340px) max-content}}
+.planner-map-legend{position:absolute;left:10px;bottom:10px;z-index:500;width:max-content;max-width:min(260px,calc(100vw - 32px));max-height:45%;overflow:auto;overscroll-behavior:contain}.planner-map-legend summary{position:sticky;top:0;z-index:1;background:#12232d;cursor:pointer;font-weight:700;white-space:nowrap}.planner-map-legend span{white-space:normal}.planner-map-legend[open] summary{margin-bottom:3px}.hillshade-control{position:absolute;z-index:500;top:52px;right:10px;display:flex;align-items:center;gap:6px;padding:7px 9px;border:1px solid #607481;border-radius:7px;background:#12232ddd;color:#f3f7f9;font-size:11px;box-shadow:0 2px 8px #0005}.hillshade-control input{width:auto;min-width:0;flex:none;margin:0;padding:0}
+@media(min-width:1000px){ #plannerMapPanel{min-height:65vh}#labView{padding:10px 12px 12px}}
+@media(max-width:760px){ #labView{overflow:auto;grid-template-rows:max-content max-content max-content;align-content:stretch;padding:7px;gap:7px}#plannerToolbar{align-items:stretch}#plannerActions{display:grid;grid-template-columns:1fr 1fr;gap:6px}#plannerActions #planningSettings{grid-column:1/-1}#plannerActions #plannerStatus{grid-column:1/-1}#planningSettings{width:100%}#plannerMetrics{grid-template-columns:repeat(2,minmax(0,1fr))}#terrainBadge{grid-column:1/-1;justify-self:start}#plannerLayout{height:max-content;min-height:0;grid-template-columns:minmax(0,1fr);grid-template-rows:52vh max-content;gap:8px}#plannerMapPanel{min-height:340px;height:52vh}#plannerSidebar{min-height:min-content;overflow:visible}#plannerSettingsGrid,#scoreWeights{grid-template-columns:repeat(2,minmax(0,1fr))}#plannerBoundsGrid{grid-template-columns:repeat(2,minmax(0,1fr))}header{padding:7px}header .tabs{margin-left:0}}
+@media(max-width:380px){ #plannerActions{grid-template-columns:1fr}#plannerActions #planningSettings,#plannerActions #plannerStatus{grid-column:1}#plannerSettingsGrid,#scoreWeights{grid-template-columns:minmax(0,1fr)}#plannerMetrics .metric{padding:6px}.candidate-row{grid-template-columns:28px minmax(0,1fr) auto;padding:8px}}
+#session{min-width:0;width:min(32vw,260px);max-width:100%;flex:0 1 260px}
+@media(max-width:760px){ #session{width:100%;flex:1 1 150px}}
+
+/* UI presentation refresh: styling only; existing controls and event handlers retained. */
+:root{color-scheme:dark;--surface:#101c27;--panel:#182b38;--line:#375262;--ink:#edf5fa;--muted:#b8ccd7;--accent:#45cba1}
+html,body{background:var(--surface);color:var(--ink);font-size:14px;line-height:1.45}
+header{background:#10222e;border-bottom:1px solid var(--line);padding:12px 18px;gap:12px;box-shadow:0 3px 18px #0002;z-index:900}
+header strong{font-size:16px;letter-spacing:.01em}header .muted{font-size:11px;font-weight:500}
+header .tabs{background:#213743;padding:4px;border-radius:12px;gap:3px}
+header .tabs button{border:0;background:transparent;border-radius:9px;padding:9px 15px;font-weight:650}
+header .tabs button.active{background:#287e68;border:0;color:#fff}
+button,select,input{border-radius:9px;border-color:#4b6878;transition:background .15s,border-color .15s,box-shadow .15s}
+button:hover:not(:disabled){background:#355365;border-color:#86a9b8}
+button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid #72d7c2;outline-offset:2px}
+#labView{gap:12px;padding:14px 16px 16px;background:#101c27}
+#plannerToolbar{background:#172a37;border:1px solid var(--line);border-radius:14px;padding:12px}
+#plannerActions{gap:9px}#plannerActions>button{font-weight:650;padding:11px 15px}
+#drawArea{background:#29495b}#planButton:not(:disabled){background:#178665;border-color:#39c49a;color:white;box-shadow:0 3px 12px #0003}
+#planButton:not(:disabled):hover{background:#1d9b76}
+#planningSettings,#areaDetails,#coverageSettingsPanel{background:#1d3341;border:1px solid #3b5969;border-radius:10px;padding:9px 12px}
+#plannerStatus{font-size:13px;color:#d2e4eb;align-self:center}
+#plannerMetrics{gap:10px}#plannerMetrics .metric{border:1px solid var(--line);background:var(--panel);border-radius:12px;padding:11px 13px}
+#plannerMetrics .metric-label{font-size:11px;color:#b7ccd7;letter-spacing:.06em}
+#plannerMetrics .metric-value{font-size:19px;line-height:1.65}
+#terrainBadge{font-size:12px;padding:8px 12px}
+#plannerLayout{grid-template-columns:minmax(0,1fr) minmax(315px,370px);gap:12px}
+#plannerMapPanel{border-radius:14px;border-color:#456170;box-shadow:0 5px 22px #0003}
+#plannerSidebar{gap:12px;padding-right:4px}
+#candidatePanel,#coverageGainPanel,#plannerDiagnosticsPanel,#plannerLimitations{border:1px solid var(--line);border-radius:13px;background:var(--panel);box-shadow:0 3px 12px #0002}
+#candidatePanel h2{font-size:15px;padding:14px 15px;letter-spacing:.01em}
+#candidateEmpty{padding:20px 16px;font-size:13px;line-height:1.6}
+.candidate-row{padding:13px 12px;gap:11px;background:var(--panel);border-bottom-color:#34505f}
+.candidate-row:hover,.candidate-row:focus-visible{background:#254353}
+.candidate-row.selected{background:#254d55;box-shadow:inset 4px 0 #49d4ae}
+.candidate-number{width:30px;height:30px;background:#ff7b94;color:#182631}
+.candidate-score{font-size:15px}.candidate-status{font-size:11px;color:#b6cbd5}
+#candidateDetail{padding:15px;font-size:13px;line-height:1.6}
+.planner-map-legend{font-size:11px;padding:10px 12px;border-radius:11px;line-height:1.9;background:#10222ef2}
+#mapLegend summary{font-size:12px;font-weight:700;cursor:pointer}
+.leaflet-control-zoom a{background:#182f3d!important;color:#fff!important;border-color:#496373!important}
+.toolbar{padding:10px 15px;gap:9px;border-bottom:1px solid #2d4655}
+#notice{padding:8px 15px;background:#302b23;color:#f2d49b}
+@media(max-width:1000px){ #plannerLayout{grid-template-columns:minmax(0,1fr) minmax(270px,320px)}}
+@media(max-width:760px){header{padding:10px}#labView{padding:9px;gap:9px}#plannerToolbar{padding:9px}#plannerLayout{grid-template-columns:1fr;grid-template-rows:52vh max-content}#plannerMapPanel{min-height:320px}#plannerMetrics .metric-value{font-size:16px}#plannerActions>button{padding:10px}#plannerSidebar{overflow:visible}}
+@media(prefers-reduced-motion:reduce){button,select,input{transition:none}}
+
+/* Coverage controls belong to the top toolbar; sidebar is results-only. */
+#coverageSettingsPanel{flex:0 1 auto;min-width:190px;max-width:none}
+#coverageSettingsPanel[open]{flex:1 1 100%;width:100%;max-width:none}
+#coverageSettingsPanel .coverage-intro{color:#b8cbd5;font-size:12px;line-height:1.5}
+#coverageSettingsPanel .coverage-quick-settings{display:grid;grid-template-columns:repeat(2,minmax(170px,240px));gap:10px;padding:8px 0}
+#coverageSettingsPanel .coverage-quick-settings label{display:flex;flex-direction:column;gap:5px;font-size:12px;color:#d7e8ef}
+#coverageSettingsPanel #coverageFields{grid-template-columns:repeat(2,minmax(170px,240px));gap:10px}
+#coverageSettingsPanel #coverageAdvanced{margin-top:10px;border-top:1px solid #395767;padding-top:10px}
+#coverageGainPanel .coverage-intro{line-height:1.5}
+@media(max-width:760px){ #plannerActions #coverageSettingsPanel{grid-column:1/-1;width:100%}#coverageSettingsPanel #coverageFields,#coverageSettingsPanel .coverage-quick-settings{grid-template-columns:1fr 1fr}}
+@media(max-width:420px){ #coverageSettingsPanel #coverageFields,#coverageSettingsPanel .coverage-quick-settings{grid-template-columns:1fr}}
+
+/* Keep original action elements for existing JavaScript and tests, but show only map shortcuts. */
+#plannerActions > #drawArea, #plannerActions > #clearArea, #plannerActions > #planButton{display:none!important}
+/* Quick planner actions: remain visible while navigating the planning map. */
+#plannerQuickActions{position:absolute;z-index:750;left:50%;bottom:16px;transform:translateX(-50%);display:flex;align-items:center;gap:7px;padding:8px;background:#102633f2;border:1px solid #648192;border-radius:13px;box-shadow:0 5px 22px #0009;max-width:calc(100% - 24px);backdrop-filter:blur(8px)}
+#plannerQuickActions button{white-space:nowrap;padding:10px 12px;font-size:13px;font-weight:650;background:#294656;border:1px solid #5a7888}
+#plannerQuickActions button:hover:not(:disabled){background:#365c6e}
+#quickDrawArea.active{background:#197b61;border-color:#56dfb0}
+#quickPlanButton:not(:disabled){background:#158466;border-color:#40c99b;color:#fff}
+#quickPlanButton:hover:not(:disabled){background:#1c9b78}
+#plannerQuickActions button:focus-visible{outline:3px solid #9fe7ff;outline-offset:2px}
+@media(max-width:520px){ #plannerQuickActions{bottom:10px;gap:4px;padding:6px;width:calc(100% - 16px)}#plannerQuickActions button{flex:1;min-width:0;white-space:normal;padding:9px 5px;font-size:11px;line-height:1.2}}
 </style></head><body>
-<header><strong>MeshCore Coverage Map <span class="muted">v0.3.0</span></strong><select id="session" aria-label="Session"><option value="">All sessions</option></select><span id="status">Loading...</span></header>
+<header><strong>MeshCore Coverage Map <span class="muted">v0.4.1-dev</span></strong><select id="session" aria-label="Session"><option value="">All sessions</option></select><span id="status">Loading...</span><nav class="tabs" aria-label="Application views"><button id="mapTab" type="button" class="active">Map</button><button id="labTab" type="button">Repeater Planner</button></nav></header>
+<main id="mapView">
 <div class="toolbar"><label for="search">Heard repeaters:</label><div id="repeaterChooser"><input id="search" type="search" placeholder="Search and select up to 8..." autocomplete="off" aria-label="Search heard repeaters" aria-expanded="false"><div id="choices" hidden></div></div><span id="selectionCount">0 / 8 selected</span><button id="clear" type="button">Clear</button><span id="limitNote" role="status"></span></div>
 <div class="toolbar" id="selected" aria-label="Selected repeaters"><span class="muted">All receptions (no repeater filter)</span></div>
 <div class="toolbar"><span>Layer:</span><button data-layer="heatmap" class="active">Heatmap</button><button data-layer="dots">Dots</button><button data-layer="both">Both</button><label><input type="checkbox" id="overlap" checked> Highlight overlap</label><span id="summary" class="muted"></span><span id="overlapCount"></span></div>
 <div id="notice">Likely last-hop identifications are estimates, not confirmed RF transmitters. Heatmap only covers sampled locations.</div>
 <div id="map"></div>
+</main>
+<section id="labView" hidden aria-label="Repeater Planner">
+ <div id="plannerToolbar">
+  <div id="plannerActions">
+   <button id="drawArea" type="button">Select search area</button>
+   <button id="clearArea" type="button">Clear area</button>
+   <button id="planButton" type="button" disabled>Find best locations</button>
+   <details id="planningSettings"><summary>Advanced planning settings</summary><div id="plannerSettingsGrid">
+    <label>Candidate antenna height (m)<input id="candidateHeight" type="number" min="0" max="1000" step="1" value="5"></label>
+    <label>Existing repeater height (m)<input id="existingHeight" type="number" min="0" max="1000" step="1" value="10"></label>
+    <label>Maximum search radius (km)<input id="searchRadius" type="number" min="0.5" max="50" step="0.5" value="15"></label>
+    <label>Recommendations<select id="recommendationCount"><option>3</option><option>4</option><option selected>5</option></select></label>
+    <label>Grid points per side<select id="gridSize"><option>5</option><option>7</option><option>9</option><option>11</option><option selected>15</option><option>17</option><option>19</option><option>21</option></select></label>
+    <div id="scoreWeights">
+     <label>Weak / uncertain area (%)<input id="weightArea" type="number" min="0" max="100" step="1" value="35"></label>
+     <label>Geographic backhaul (%)<input id="weightBackhaul" type="number" min="0" max="100" step="1" value="20"></label>
+     <label>Terrain visibility (%)<input id="weightTerrain" type="number" min="0" max="100" step="1" value="20"></label>
+     <label>Observed overlap (%)<input id="weightOverlap" type="number" min="0" max="100" step="1" value="10"></label>
+     <label>Survey evidence (%)<input id="weightEvidence" type="number" min="0" max="100" step="1" value="10"></label>
+     <label>Relative elevation (%)<input id="weightElevation" type="number" min="0" max="100" step="1" value="5"></label>
+    </div>
+   </div></details>
+   <details id="coverageSettingsPanel"><summary>Coverage settings · antenna &amp; radio</summary>
+    <p class="coverage-intro">Set antenna details here. Coverage squares are calculated after selecting a candidate; unknown radio values remain unassessed.</p>
+    <div class="coverage-quick-settings">
+     <label>Candidate antenna height (m)<input id="coverageHeightShortcut" type="number" min="0" max="1000" step="1" value="5"></label>
+    </div>
+     <div id="coverageFields">
+      <label>Assessment boundary<select id="coverageBoundaryMode"><option value="planning">Use planning rectangle</option><option value="custom">Custom rectangle</option></select></label>
+      <label>Cell size (m)<input id="coverageCellSize" type="number" min="1" step="any" value="1000"></label>
+      <label>Candidate repeater antenna gain (dBi)<input id="candidateRadioGain" type="number" min="-100" max="100" step="any" value="3" placeholder="Required"></label>
+     </div>
+     <div id="coverageBounds" hidden>
+      <label>South latitude<input id="coverageSouth" type="number" min="-90" max="90" step="any"></label>
+      <label>West longitude<input id="coverageWest" type="number" min="-180" max="180" step="any"></label>
+      <label>North latitude<input id="coverageNorth" type="number" min="-90" max="90" step="any"></label>
+      <label>East longitude<input id="coverageEast" type="number" min="-180" max="180" step="any"></label>
+     </div>
+     <details id="coverageAdvanced">
+      <summary>Advanced radio and network assumptions</summary>
+      <p class="coverage-intro">UK planning preset: 869 MHz, 22 dBm repeater transmit power, 0.6 Fresnel clearance, 0 dB required margin, bidirectional. These are explicit modelling assumptions, not settings guaranteed for every UK radio. Candidate and existing repeater heights come from Planning settings.</p>
+      <p class="coverage-intro">The candidate antenna gain field above supplies the same gain to both transmit and receive directions. Survey-receiver and repeater sensitivities and system losses are not assumed.</p>
+      <button id="coverageExampleProfile" type="button">Use illustrative test radio profile</button>
+      <p class="coverage-intro">Opt-in example ONLY: 22 dBm, 2 dBi antenna gains, 1 dB system losses, -120 dBm sensitivity, 2 m survey receiver height. These are not measured MeshCore settings. Replace them with your actual radio values before relying on results.</p>
+      <div id="coverageAdvancedFields">
+       <label>Existing network scenario<select id="coverageScenario"><option value="unknown" selected>Unknown activity</option><option value="empty">Explicitly no active repeaters</option><option value="selected">Select active repeaters</option></select></label>
+       <label>Screening direction<select id="coverageDirection"><option value="bidirectional" selected>Both directions</option><option value="transmitter_to_receiver">Transmitter to receiver</option><option value="receiver_to_transmitter">Receiver to transmitter</option></select></label>
+       <label>Survey receiver antenna height (m)<input id="coverageReceiverHeight" type="number" min="0" max="1000" step="any" placeholder="Required; enter known height"></label>
+       <label>Frequency (MHz)<input id="coverageFrequency" type="number" min="0.1" max="100000" step="any" value="869"></label>
+       <label>Fresnel clearance fraction<input id="coverageFresnel" type="number" min="0" max="1" step="any" value="0.6"></label>
+       <label>Required link margin (dB)<input id="coverageMargin" type="number" min="-200" max="200" step="any" value="0"></label>
+      </div>
+      <div id="coverageRepeaterPicker" hidden>
+       <label for="coverageRepeaterSearch">Find directory repeaters</label>
+       <input id="coverageRepeaterSearch" type="search" placeholder="Search by name or public-key prefix" autocomplete="off">
+       <div id="coverageRepeaterCount" role="status">Directory repeaters not loaded.</div>
+       <div id="coverageRepeaterList" role="group" aria-label="Select active directory repeaters"></div>
+      </div>
+      <details><summary>Candidate repeater radio</summary><div class="coverage-profile-grid">
+       <label>Transmit power (dBm)<input id="candidateRadioPower" type="number" min="-100" max="100" step="any" value="22"></label>
+       <label>Transmit system loss (dB)<input id="candidateRadioTxLoss" type="number" min="0" max="200" step="any"></label>
+       <label>Receive system loss (dB)<input id="candidateRadioRxLoss" type="number" min="0" max="200" step="any"></label>
+       <label>Receiver sensitivity (dBm)<input id="candidateRadioSensitivity" type="number" min="-250" max="100" step="any"></label>
+      </div></details>
+      <details><summary>Survey receiver radio</summary><div class="coverage-profile-grid">
+       <label>Transmit power (dBm)<input id="receiverRadioPower" type="number" min="-100" max="100" step="any"></label>
+       <label>Antenna gain (dBi)<input id="receiverRadioGain" type="number" min="-100" max="100" step="any"></label>
+       <label>Transmit system loss (dB)<input id="receiverRadioTxLoss" type="number" min="0" max="200" step="any"></label>
+       <label>Receive system loss (dB)<input id="receiverRadioRxLoss" type="number" min="0" max="200" step="any"></label>
+       <label>Receiver sensitivity (dBm)<input id="receiverRadioSensitivity" type="number" min="-250" max="100" step="any"></label>
+      </div><p class="coverage-intro">Receiver power, sensitivity, gains, losses and height are not inferred. Leave unknown radio parameters blank; affected paths remain unresolved.</p></details>
+      <details><summary>Existing repeater radio (shared)</summary><div class="coverage-profile-grid">
+       <label>Transmit power (dBm)<input id="existingRadioPower" type="number" min="-100" max="100" step="any" value="22"></label>
+       <label>Antenna gain (dBi)<input id="existingRadioGain" type="number" min="-100" max="100" step="any"></label>
+       <label>Transmit system loss (dB)<input id="existingRadioTxLoss" type="number" min="0" max="200" step="any"></label>
+       <label>Receive system loss (dB)<input id="existingRadioRxLoss" type="number" min="0" max="200" step="any"></label>
+       <label>Receiver sensitivity (dBm)<input id="existingRadioSensitivity" type="number" min="-250" max="100" step="any"></label>
+      </div><p class="coverage-intro">One explicit profile is applied to each selected directory repeater. Directory presence does not establish active status.</p></details>
+      <button id="runCoverageAssessment" type="button" disabled>Re-run assessment</button>
+     </details>
+   </details>
+   <details id="areaDetails"><summary>Planning bounds / coordinates</summary><div id="plannerBoundsGrid">
+    <label>South latitude<input id="areaSouth" type="number" step="any" placeholder="e.g. 51.55"></label>
+    <label>West longitude<input id="areaWest" type="number" step="any" placeholder="e.g. -1.90"></label>
+    <label>North latitude<input id="areaNorth" type="number" step="any" placeholder="e.g. 51.75"></label>
+    <label>East longitude<input id="areaEast" type="number" step="any" placeholder="e.g. -1.50"></label>
+   </div><span id="plannerAreaStatus" role="status">Set a planning rectangle with two map clicks or enter bounds.</span></details>
+   <span id="plannerStatus" role="status">Choose an area to start.</span>
+  </div>
+ </div>
+ <div id="plannerMetrics" aria-live="polite">
+  <div class="metric"><span class="metric-label">Surveyed distance</span><span id="metricDistance" class="metric-value">— km</span></div>
+  <div class="metric"><span class="metric-label">Packet receptions</span><span id="metricPackets" class="metric-value">—</span></div>
+  <div class="metric"><span class="metric-label">Candidate sites</span><span id="metricCandidates" class="metric-value">—</span></div>
+  <div class="metric"><span class="metric-label">Terrain</span><span id="metricTerrain" class="metric-value">—</span></div>
+  <span id="terrainBadge" aria-live="polite">Terrain status unknown</span>
+ </div>
+ <div id="plannerLayout">
+  <div id="plannerMapPanel">
+   <div id="labMap" aria-label="Repeater planning map"></div>
+   <div id="plannerQuickActions" role="group" aria-label="Quick repeater planning actions">
+    <button id="quickDrawArea" type="button" aria-pressed="false">Select area</button>
+    <button id="quickClearArea" type="button">Clear area</button>
+    <button id="quickPlanButton" type="button" disabled>Find best locations</button>
+   </div>
+   <label class="hillshade-control" title="Terrain hillshade is not available until a plan is ranked with local DEM data"><input id="hillshadeToggle" type="checkbox" aria-label="Toggle terrain hillshade" disabled> Terrain hillshade</label>
+   <label class="coverage-map-toggle"><input id="coverageOverlayToggle" type="checkbox" checked> Show modelled coverage</label>
+   <details id="mapLegend" class="planner-map-legend" aria-label="Map legend">
+    <summary>Key</summary>
+    <span><i class="legend-square" style="background:#8b7bff"></i> Existing repeater</span>
+    <span><i class="legend-dot" style="background:#44b9e8"></i> Received packet</span>
+    <span><i class="legend-dot" style="background:#70d6a5"></i> Survey route</span>
+    <span><i class="legend-dot" style="background:#ff6f61"></i> Weak / uncertain area</span>
+    <span><i class="legend-dot" style="background:#ff617f"></i> Candidate site</span>
+    <span><i class="legend-line clear"></i> Terrain clear</span>
+    <span><i class="legend-line blocked"></i> Terrain blocked</span>
+    <span><i class="legend-line unassessed"></i> Unassessed · no line if DEM unavailable</span>
+    <span><i class="legend-dot" style="background:#42d17a"></i> Modelled local pass (not confirmed)</span>
+    <span><i class="legend-dot" style="background:#c78aff"></i> Modelled overlap</span>
+    <span><i class="legend-dot" style="background:#f0c45b"></i> Unknown / unresolved</span>
+    <span><i class="legend-dot" style="background:#607985"></i> Screened fail (hidden by default)</span>
+    <span><i class="legend-dot" style="background:#aab5bc"></i> Unassessed area</span>
+   </details>
+  </div>
+  <aside id="plannerSidebar" aria-label="Planning results and diagnostics">
+   <section id="candidatePanel" aria-label="Ranked candidate sites">
+    <h2>Recommended locations <span id="candidateCount" class="muted"></span><button id="showAllCandidates" type="button" hidden>Show all candidates</button></h2>
+    <div id="candidateEmpty" role="status">Draw or enter a planning area, then rank candidates. Candidate areas need site inspection.</div>
+    <div id="candidateList" role="list"></div>
+    <div id="candidateDetail" hidden aria-live="polite"></div>
+   </section>
+    <details id="coverageGainPanel" open>
+     <summary>Coverage results · modelled squares</summary>
+     <p class="coverage-intro">Select a candidate to view modelled green coverage squares and unresolved areas. Adjust inputs using Coverage settings above. Green means modelled pass, not confirmed reception.</p>
+     <p id="coverageAntennaNote" class="coverage-intro">Candidate antenna height is set in Coverage settings above; existing repeater height is under Advanced planning settings.</p>
+     <div id="coverageAssessmentStatus" role="status">Select a candidate site to enable assessment.</div>
+     <div id="coverageAssessmentResult" aria-live="polite"></div>
+     <details id="coverageComparisonPanel">
+      <summary>Compare candidate sites · unranked</summary>
+      <p class="coverage-intro">Select 2–5 planner candidates. Results are reported without ranking; unresolved area is not treated as failure.</p>
+      <div id="coverageComparisonCandidateList" role="group" aria-label="Select planner candidates to compare"></div>
+      <button id="runCoverageComparison" type="button" disabled>Compare selected candidates</button>
+      <div id="coverageComparisonStatus" role="status">Rank candidates to begin a comparison.</div>
+      <div id="coverageComparisonResult" aria-live="polite"></div>
+      <p class="coverage-intro">Comparison reports per-site totals and shows the assessment boundary only. Run an individual candidate assessment to inspect cell sample points on the map.</p>
+     </details>
+     <p id="coverageLimitations">Coverage polygons show model-screening results from one representative sample per clipped cell, not confirmed radio reception. Directory presence does not establish repeater activity; backhaul remains separate from the local footprint.</p>
+    </details>
+   <details id="plannerDiagnosticsPanel"><summary>Evidence diagnostics</summary><div id="plannerDiagnostics">No planning evidence loaded.</div></details>
+   <details id="plannerLimitations"><summary>Limitations</summary><div id="plannerLimitationsText">Scores are relative planning priorities, not probabilities or radio-coverage predictions. Surveyed cells without receptions are uncertain; no packet in a surveyed area is not proof of a dead zone. Route hashes are probabilistic; no packets are transmitted.</div></details>
+  </aside>
+ </div>
+</section>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 'use strict';
@@ -141,4 +384,1139 @@ $('overlap').onchange=render;
 document.querySelectorAll('[data-layer]').forEach(b=>b.onclick=()=>{layerMode=b.dataset.layer;document.querySelectorAll('[data-layer]').forEach(x=>x.classList.toggle('active',x===b));render()});
 map.on('zoomend',render);
 (async()=>{try{const r=await fetch('/api/sessions');if(!r.ok)throw Error('Sessions unavailable');const sessions=await r.json();for(const s of sessions)$('session').add(new Option(s.id+' ('+s.packets+' RX)',s.id));await load()}catch(e){$('status').textContent=e.message}})();
-</script></body></html>
+</script></script><script>
+(()=>{
+ 'use strict';
+ const $=id=>document.getElementById(id);
+ const mapLegend=$('mapLegend');
+ mapLegend.open=localStorage.getItem('plannerMapLegendExpanded')==='true';
+ mapLegend.addEventListener('toggle',()=>localStorage.setItem('plannerMapLegendExpanded',String(mapLegend.open)));
+ L.DomEvent.disableClickPropagation(mapLegend);L.DomEvent.disableScrollPropagation(mapLegend);
+ const labView=$('labView'),mapView=$('mapView');
+ const labMap=L.map('labMap',{preferCanvas:true}).setView([51.67,-1.65],8);
+ L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap contributors'}).addTo(labMap);
+ const layers={
+  area:L.layerGroup().addTo(labMap),routes:L.layerGroup().addTo(labMap),
+  receptions:L.layerGroup().addTo(labMap),weak:L.layerGroup().addTo(labMap),
+  uncertain:L.layerGroup().addTo(labMap),repeaters:L.layerGroup().addTo(labMap),
+  candidates:L.layerGroup().addTo(labMap),visibility:L.layerGroup().addTo(labMap),
+  coverageAssessment:L.layerGroup().addTo(labMap),assessmentBoundary:L.layerGroup().addTo(labMap),
+  focusConnections:L.layerGroup(),focusRepeater:L.layerGroup()
+ };
+ let hillshadeLayer=null,hillshadeUrl=null,drawing=false,firstCorner=null,areaBounds=null;
+ let planVersion=0,connectionRequestVersion=0,currentCandidates=[],selectedCandidateRank=null;
+ let activeResult=null,focusResult=null,focusActive=false;
+ let coverageRequestVersion=0,coverageComparisonRequestVersion=0;
+ let coverageRepeatersLoaded=false,coverageRepeatersLoading=false;
+ let coverageAutoTimer=null,coverageAbortController=null,coverageDemStatus=null;
+ const coverageResultCache=new Map();
+ let coverageRepeaters=[],coverageRepeaterUnavailableCount=0;
+ const coverageSelectedRepeaterIds=new Set();
+ const coverageComparisonSelectedRanks=new Set();
+ const coverageSettingsStorageKey='meshcoreCoverageSettingsV1';
+ const coveragePersistedFieldIds=[
+  'coverageBoundaryMode','coverageCellSize','coverageSouth','coverageWest','coverageNorth','coverageEast',
+  'coverageScenario','coverageDirection','coverageReceiverHeight','coverageFrequency','coverageFresnel','coverageMargin',
+  'candidateRadioGain','candidateRadioPower','candidateRadioTxLoss','candidateRadioRxLoss','candidateRadioSensitivity',
+  'receiverRadioPower','receiverRadioGain','receiverRadioTxLoss','receiverRadioRxLoss','receiverRadioSensitivity',
+  'existingRadioPower','existingRadioGain','existingRadioTxLoss','existingRadioRxLoss','existingRadioSensitivity',
+  'candidateHeight','existingHeight'
+ ];
+ let visibilityWasVisible=false,candidateLayerWasVisible=true,repeaterLayerWasVisible=true,selectedConnectionId=null;
+ const candidateMarkers=new Map(),connectionLines=new Map();
+ restoreCoverageSettings();
+ $('coverageHeightShortcut').value=$('candidateHeight').value;
+ $('coverageHeightShortcut').addEventListener('input',()=>{
+  $('candidateHeight').value=$('coverageHeightShortcut').value;
+  $('candidateHeight').dispatchEvent(new Event('input',{bubbles:true}));
+ });
+ $('candidateHeight').addEventListener('input',()=>{
+  $('coverageHeightShortcut').value=$('candidateHeight').value;
+ });
+ const layerControl=L.control.layers(null,{
+  'Planning boundary':layers.area,'Surveyed routes':layers.routes,'Received packets':layers.receptions,
+  'Weak reception samples':layers.weak,'Surveyed uncertain areas':layers.uncertain,
+  'Existing repeaters':layers.repeaters,'Candidate sites':layers.candidates,
+  'Survey target visibility':layers.visibility,'Selected candidate connections':layers.focusConnections,
+  'Modelled coverage areas':layers.coverageAssessment,
+  'Coverage assessment boundary':layers.assessmentBoundary
+ },{collapsed:true,position:'topright'}).addTo(labMap);
+ function invalidatePlannerMap(){
+  requestAnimationFrame(()=>labMap.invalidateSize({pan:false}));
+ }
+ function activate(planner){
+  mapView.hidden=planner;labView.hidden=!planner;
+  $('mapTab').classList.toggle('active',!planner);$('labTab').classList.toggle('active',planner);
+  setTimeout(()=>planner?invalidatePlannerMap():map.invalidateSize({pan:false}),0);
+ }
+ $('mapTab').onclick=()=>activate(false);
+ $('labTab').onclick=()=>activate(true);
+ window.addEventListener('resize',invalidatePlannerMap);
+ const resizeObserver=new ResizeObserver(invalidatePlannerMap);
+ resizeObserver.observe($('plannerLayout'));resizeObserver.observe($('plannerSidebar'));
+ $('planningSettings').addEventListener('toggle',invalidatePlannerMap);
+ $('areaDetails').addEventListener('toggle',invalidatePlannerMap);
+ $('coverageGainPanel').addEventListener('toggle',()=>{
+  if($('coverageGainPanel').open&&$('coverageScenario').value==='selected')loadCoverageRepeaters();
+  invalidatePlannerMap();
+ });
+ $('coverageAdvanced').addEventListener('toggle',()=>{
+  if($('coverageAdvanced').open&&$('coverageScenario').value==='selected')loadCoverageRepeaters();
+ });
+ $('coverageBoundaryMode').addEventListener('change',()=>{
+  $('coverageBounds').hidden=$('coverageBoundaryMode').value!=='custom';
+ });
+ $('coverageScenario').addEventListener('change',()=>{
+  const selected=$('coverageScenario').value==='selected';
+  $('coverageRepeaterPicker').hidden=!selected;
+  if(selected)loadCoverageRepeaters();
+ });
+ $('coverageRepeaterSearch').addEventListener('input',renderCoverageRepeaters);
+ $('coverageExampleProfile').addEventListener('click',()=>{
+  const example={
+   coverageReceiverHeight:'2',candidateRadioGain:'2',candidateRadioPower:'22',
+   candidateRadioTxLoss:'1',candidateRadioRxLoss:'1',candidateRadioSensitivity:'-120',
+   receiverRadioPower:'22',receiverRadioGain:'2',receiverRadioTxLoss:'1',
+   receiverRadioRxLoss:'1',receiverRadioSensitivity:'-120',
+   existingRadioPower:'22',existingRadioGain:'2',existingRadioTxLoss:'1',
+   existingRadioRxLoss:'1',existingRadioSensitivity:'-120'
+  };
+  for(const [id,value] of Object.entries(example))$(id).value=value;
+  resetCoverageAssessment({clearCache:true});
+  persistCoverageSettings();
+  $('coverageAssessmentStatus').textContent=
+   'Illustrative test profile applied; values are not verified radio specifications.';
+  const candidate=currentCandidates.find(item=>item.rank===selectedCandidateRank);
+  if(candidate)scheduleAutomaticCoverage(candidate);
+ });
+ $('runCoverageAssessment').addEventListener('click',()=>runSelectedCandidateCoverage());
+ $('runCoverageComparison').addEventListener('click',runCoverageComparison);
+ $('coverageSettingsPanel').addEventListener('input',event=>{
+  if(event.target.id==='coverageRepeaterSearch'||event.target.closest('#coverageComparisonCandidateList'))return;
+  resetCoverageAssessment({clearCache:true});
+  persistCoverageSettings();
+  const candidate=currentCandidates.find(item=>item.rank===selectedCandidateRank);
+  if(candidate)scheduleAutomaticCoverage(candidate);
+ });
+ $('coverageSettingsPanel').addEventListener('change',persistCoverageSettings);
+ for(const id of ['candidateHeight','existingHeight']){
+  $(id).addEventListener('input',()=>{
+   $('coverageAntennaNote').textContent=
+    `Candidate antenna height: ${$('candidateHeight').value||'unset'} m; existing repeater height: ${$('existingHeight').value||'unset'} m.`;
+   resetCoverageAssessment({clearCache:true});
+   persistCoverageSettings();
+   const candidate=currentCandidates.find(item=>item.rank===selectedCandidateRank);
+   if(candidate)scheduleAutomaticCoverage(candidate);
+  });
+ }
+ function restoreCoverageSettings(){
+  const savedText=localStorage.getItem(coverageSettingsStorageKey);
+  if(!savedText)return;
+  try{
+   const saved=JSON.parse(savedText);
+   if(!saved||typeof saved!=='object'||Array.isArray(saved))
+    throw Error('Saved settings must be an object.');
+   for(const id of coveragePersistedFieldIds){
+    if(typeof saved[id]!=='string')continue;
+    const field=$(id),previous=field.value;
+    field.value=saved[id];
+    if(!field.checkValidity())field.value=previous;
+   }
+   if(Array.isArray(saved.activeRepeaterIds)){
+    for(const key of saved.activeRepeaterIds){
+     if(typeof key==='string'&&/^[0-9a-f]{64}$/.test(key))
+      coverageSelectedRepeaterIds.add(key);
+    }
+   }
+   $('coverageRepeaterPicker').hidden=$('coverageScenario').value!=='selected';
+  }catch(error){
+   $('coverageAssessmentStatus').textContent=`Saved coverage settings could not be loaded: ${error.message}`;
+  }
+ }
+ function persistCoverageSettings(){
+  try{
+   const saved=Object.fromEntries(
+    coveragePersistedFieldIds.map(id=>[id,$(id).value])
+   );
+   saved.activeRepeaterIds=[...coverageSelectedRepeaterIds].sort();
+   localStorage.setItem(coverageSettingsStorageKey,JSON.stringify(saved));
+  }catch(error){
+   $('coverageAssessmentStatus').textContent=`Coverage settings could not be saved locally: ${error.message}`;
+  }
+ }
+ function setStatus(message,error=false){
+  $('plannerStatus').textContent=message;
+  $('plannerStatus').setAttribute('data-state',error?'error':'info');
+  $('plannerStatus').style.color=error?'#ff9b94':'';
+ }
+ function setArea(south,west,north,east){
+  areaBounds={south:Math.min(south,north),west:Math.min(west,east),north:Math.max(south,north),east:Math.max(west,east)};
+  if(!(Number.isFinite(areaBounds.south)&&Number.isFinite(areaBounds.west)&&Number.isFinite(areaBounds.north)&&Number.isFinite(areaBounds.east)
+      &&areaBounds.south>=-90&&areaBounds.north<=90&&areaBounds.west>=-180&&areaBounds.east<=180
+      &&areaBounds.south<areaBounds.north&&areaBounds.west<areaBounds.east))throw Error('Enter valid south/west/north/east planning bounds.');
+  $('areaSouth').value=areaBounds.south.toFixed(6);$('areaWest').value=areaBounds.west.toFixed(6);
+  $('areaNorth').value=areaBounds.north.toFixed(6);$('areaEast').value=areaBounds.east.toFixed(6);
+  layers.area.clearLayers();
+  L.rectangle([[areaBounds.south,areaBounds.west],[areaBounds.north,areaBounds.east]],
+   {color:'#e4c83d',weight:2,dashArray:'6 4',fillOpacity:.04}).addTo(layers.area);
+  $('plannerAreaStatus').textContent='Planning rectangle ready.';
+  $('planButton').disabled=false;
+  labMap.fitBounds([[areaBounds.south,areaBounds.west],[areaBounds.north,areaBounds.east]],{padding:[20,20],maxZoom:13});
+  resetCoverageAssessment({clearCache:true});
+  persistCoverageSettings();
+  const candidate=currentCandidates.find(item=>item.rank===selectedCandidateRank);
+  if(candidate)scheduleAutomaticCoverage(candidate);
+ }
+ function readArea(){
+  const fields=['areaSouth','areaWest','areaNorth','areaEast'];
+  if(fields.some(id=>!$(id).value.trim()))throw Error('Draw or enter all four planning bounds first.');
+  const values=fields.map(id=>Number($(id).value));
+  const [south,west,north,east]=values;
+  if(values.some(value=>!Number.isFinite(value))||!(south<north&&west<east))throw Error('Planning bounds are invalid.');
+  return {south,west,north,east};
+ }
+ $('drawArea').onclick=()=>{
+  drawing=true;firstCorner=null;$('drawArea').classList.add('active');
+  $('plannerAreaStatus').textContent='Click two opposite corners on the map.';
+  setStatus('Click a starting corner on the map.');
+ };
+ $('clearArea').onclick=()=>{
+  drawing=false;firstCorner=null;areaBounds=null;currentCandidates=[];selectedCandidateRank=null;
+  $('drawArea').classList.remove('active');layers.area.clearLayers();clearPlan();
+  for(const id of ['areaSouth','areaWest','areaNorth','areaEast'])$(id).value='';
+  $('plannerAreaStatus').textContent='Draw or enter a planning rectangle.';
+  $('planButton').disabled=true;setStatus('Choose an area to start.');
+ };
+ ['areaSouth','areaWest','areaNorth','areaEast'].forEach(id=>$(id).addEventListener('change',()=>{
+  try{
+   const values=['areaSouth','areaWest','areaNorth','areaEast'].map(field=>{
+    if(!$(field).value.trim())throw Error('Enter all four planning bounds.');
+    return Number($(field).value);
+   });
+   setArea(...values);
+  }catch(error){$('planButton').disabled=true;$('plannerAreaStatus').textContent=error.message}
+ }));
+ labMap.on('click',event=>{
+  if(!drawing)return;
+  if(!firstCorner){firstCorner=event.latlng;setStatus('Click the opposite corner.');return}
+  try{setArea(firstCorner.lat,firstCorner.lng,event.latlng.lat,event.latlng.lng);drawing=false;firstCorner=null;$('drawArea').classList.remove('active');setStatus('Planning rectangle ready.')}
+  catch(error){setStatus(error.message,true)}
+ });
+ function resetCoverageAssessment({clearCache=false}={}){
+  if(coverageAutoTimer!==null){clearTimeout(coverageAutoTimer);coverageAutoTimer=null}
+  if(coverageAbortController){coverageAbortController.abort();coverageAbortController=null}
+  ++coverageRequestVersion;
+  ++coverageComparisonRequestVersion;
+  if(clearCache)coverageResultCache.clear();
+  layers.coverageAssessment.clearLayers();
+  layers.assessmentBoundary.clearLayers();
+  $('coverageAssessmentResult').replaceChildren();
+  $('coverageComparisonResult').replaceChildren();
+  $('coverageAssessmentStatus').textContent=
+   selectedCandidateRank===null?'Select a candidate site to enable assessment.':'Ready to assess the selected candidate.';
+  $('coverageComparisonStatus').textContent=
+   currentCandidates.length?'Select 2–5 planner candidates to compare.':'Rank candidates to begin a comparison.';
+  $('runCoverageAssessment').disabled=!activeResult||selectedCandidateRank===null;
+  updateCoverageComparisonControls();
+ }
+ function updateCoverageComparisonControls(){
+  const count=coverageComparisonSelectedRanks.size;
+  $('runCoverageComparison').disabled=!activeResult||count<2||count>5;
+  if(!$('coverageComparisonResult').childElementCount){
+   $('coverageComparisonStatus').textContent=
+    count<2
+     ?`${count} selected · select at least two candidates to compare.`
+     :`${count} selected · ready to compare.`;
+  }
+ }
+ function renderCoverageComparisonCandidates(){
+  const container=$('coverageComparisonCandidateList');
+  container.replaceChildren();
+  const availableRanks=new Set(currentCandidates.map(candidate=>candidate.rank));
+  for(const rank of coverageComparisonSelectedRanks){
+   if(!availableRanks.has(rank))coverageComparisonSelectedRanks.delete(rank);
+  }
+  for(const candidate of currentCandidates){
+   const label=document.createElement('label');
+   const checkbox=document.createElement('input');
+   checkbox.type='checkbox';
+   checkbox.checked=coverageComparisonSelectedRanks.has(candidate.rank);
+   checkbox.addEventListener('change',()=>{
+    if(checkbox.checked&&coverageComparisonSelectedRanks.size>=5){
+     checkbox.checked=false;
+     $('coverageComparisonStatus').textContent='Comparison is limited to five candidates.';
+     return;
+    }
+    if(checkbox.checked)coverageComparisonSelectedRanks.add(candidate.rank);
+    else coverageComparisonSelectedRanks.delete(candidate.rank);
+    $('coverageComparisonResult').replaceChildren();
+    updateCoverageComparisonControls();
+   });
+   const name=document.createElement('span');
+   name.textContent=`#${candidate.rank} · ${candidate.lat.toFixed(4)}, ${candidate.lon.toFixed(4)}`;
+   const score=document.createElement('small');
+   score.textContent=`Legacy ${candidate.score.toFixed(1)}`;
+   label.append(checkbox,name,score);
+   container.append(label);
+  }
+  if(!currentCandidates.length){
+   const empty=document.createElement('p');
+   empty.className='coverage-intro';
+   empty.textContent='Rank planner candidates before comparing sites.';
+   container.append(empty);
+  }
+  updateCoverageComparisonControls();
+ }
+ async function loadCoverageRepeaters(){
+  if(coverageRepeatersLoaded){renderCoverageRepeaters();return}
+  if(coverageRepeatersLoading)return;
+  coverageRepeatersLoading=true;$('coverageRepeaterCount').textContent='Loading directory repeaters…';
+  try{
+   const response=await fetch('/api/lab/coverage-assessment/repeaters');
+   const result=await response.json();
+   if(!response.ok)throw Error(result.detail||result.error||`Directory load failed (HTTP ${response.status})`);
+   coverageRepeaters=result.repeaters||[];
+   coverageRepeatersLoaded=true;
+   coverageRepeaterUnavailableCount=result.unavailable_coordinate_count||0;
+   renderCoverageRepeaters();
+  }catch(error){
+   $('coverageRepeaterCount').textContent=`Repeater directory unavailable: ${error.message}`;
+   setStatus(error.message,true);
+  }finally{coverageRepeatersLoading=false}
+ }
+ function renderCoverageRepeaters(){
+  const list=$('coverageRepeaterList');list.replaceChildren();
+  const query=$('coverageRepeaterSearch').value.trim().toLocaleLowerCase();
+  const matches=coverageRepeaters.filter(repeater=>
+   repeater.name.toLocaleLowerCase().includes(query)||
+   repeater.public_key.startsWith(query)
+  );
+  const visible=matches.slice(0,250);
+  for(const repeater of visible){
+   const label=document.createElement('label');label.className='coverage-repeater-option';
+   const checkbox=document.createElement('input');checkbox.type='checkbox';
+   checkbox.checked=coverageSelectedRepeaterIds.has(repeater.public_key);
+   checkbox.addEventListener('change',()=>{
+    if(checkbox.checked&&coverageSelectedRepeaterIds.size>=4000){
+     checkbox.checked=false;
+     $('coverageRepeaterCount').textContent='Selection limited to 4,000 repeaters.';
+     return;
+    }
+    if(checkbox.checked)coverageSelectedRepeaterIds.add(repeater.public_key);
+    else coverageSelectedRepeaterIds.delete(repeater.public_key);
+    persistCoverageSettings();
+    renderCoverageRepeaters();
+    const candidate=currentCandidates.find(item=>item.rank===selectedCandidateRank);
+    if(candidate)scheduleAutomaticCoverage(candidate);
+   });
+   const name=document.createElement('span');name.textContent=repeater.name;
+   const key=document.createElement('small');key.textContent=repeater.public_key.slice(0,8);
+   label.append(checkbox,name,key);list.append(label);
+  }
+  if(!visible.length){
+   const empty=document.createElement('p');empty.className='coverage-intro';
+   empty.textContent=query?'No matching directory repeaters.':'No repeaters with valid coordinates are available.';
+   list.append(empty);
+  }
+  const unavailable=coverageRepeaterUnavailableCount
+   ?` · ${coverageRepeaterUnavailableCount} without valid coordinates omitted`
+   :'';
+  $('coverageRepeaterCount').textContent=
+   `${coverageSelectedRepeaterIds.size} selected · showing ${visible.length} of ${matches.length} matches (${coverageRepeaters.length} available${unavailable})`;
+ }
+ function coverageBoundaryFromUI(){
+  if($('coverageBoundaryMode').value==='planning')return readArea();
+  const values=['coverageSouth','coverageWest','coverageNorth','coverageEast'].map(id=>{
+   const raw=$(id).value.trim();
+   if(!raw)throw Error('Enter all four custom assessment boundary coordinates.');
+   const value=Number(raw);
+   if(!Number.isFinite(value))throw Error('Assessment boundary coordinates must be finite.');
+   return value;
+  });
+  const [south,west,north,east]=values;
+  if(!(south>=-90&&north<=90&&west>=-180&&east<=180&&south<north&&west<east))
+   throw Error('Custom assessment boundary must be valid south/west/north/east bounds without antimeridian crossing.');
+  return {south,west,north,east};
+ }
+ function coverageNumber(id,label,required=true){
+  const raw=$(id).value.trim();
+  if(!raw){
+   if(required)throw Error(`${label} is required for coverage assessment.`);
+   return null;
+  }
+  const value=Number(raw);
+  if(!Number.isFinite(value))throw Error(`${label} must be a finite number.`);
+  const field=$(id);
+  if(field.min!==''&&value<Number(field.min))throw Error(`${label} must be at least ${field.min}.`);
+  if(field.max!==''&&value>Number(field.max))throw Error(`${label} must be at most ${field.max}.`);
+  return value;
+ }
+ function coverageRadioProfile(prefix){
+  const fields={
+   transmit_power_dbm:`${prefix}Power`,
+   transmit_system_loss_db:`${prefix}TxLoss`,
+   receive_system_loss_db:`${prefix}RxLoss`,
+   receiver_sensitivity_dbm:`${prefix}Sensitivity`
+  };
+  const profile={};
+  for(const [field,id] of Object.entries(fields)){
+   const value=coverageNumber(id,field,false);
+   if(value!==null)profile[field]=value;
+  }
+  const gain=coverageNumber(`${prefix}Gain`,`${prefix} antenna gain`,false);
+  if(gain!==null){
+   profile.transmit_antenna_gain_dbi=gain;
+   profile.receive_antenna_gain_dbi=gain;
+  }
+  return Object.keys(profile).length?profile:null;
+ }
+ function coverageStateColor(cell){
+  const existing=cell.existing_state,proposed=cell.proposed_local_state;
+  if(proposed==='pass'&&existing==='pass')return ['Modelled overlap','#b37cdb',true];
+  if(proposed==='pass'&&existing==='fail')return ['Additional modelled pass','#42d17a',true];
+  if(proposed==='pass')return ['Candidate local pass; existing unresolved','#42d17a',true];
+  if(proposed==='unassessed')return ['Unassessed','#aab5bc',true];
+  if(proposed==='unknown')return ['Unknown','#f0c45b',true];
+  return ['Screened fail','#607985',false];
+ }
+ function displayCoverageAssessment(result,candidate,boundary){
+  layers.coverageAssessment.clearLayers();layers.assessmentBoundary.clearLayers();
+  if(boundary){
+   L.rectangle([[boundary.south,boundary.west],[boundary.north,boundary.east]],{
+    color:'#36d8c1',weight:2,dashArray:'5 4',fill:false
+   }).addTo(layers.assessmentBoundary);
+  }
+  for(const cell of result.cells||[]){
+   const [label,color,visible]=coverageStateColor(cell);
+   if(!visible)continue; // Screened failures stay transparent; no false green coverage.
+   const geometry=cell.geometry;
+   if(!geometry||geometry.type!=='MultiPolygon'||!Array.isArray(geometry.coordinates))continue;
+   const popup=`${label}<br>Existing: ${cell.existing_state}<br>Proposed local: ${cell.proposed_local_state}<br>Cell area weight: ${Math.round(cell.area_m2).toLocaleString()} m²`;
+   for(const polygon of geometry.coordinates){
+    if(!Array.isArray(polygon)||!Array.isArray(polygon[0]))continue;
+    const positions=polygon[0].filter(point=>Array.isArray(point)&&point.length===2&&point.every(Number.isFinite))
+     .map(([lon,lat])=>[lat,lon]);
+    if(positions.length<4)continue;
+    L.polygon(positions,{
+     color,weight:0,fillColor:color,fillOpacity:.37,interactive:true
+    }).bindPopup(popup).addTo(layers.coverageAssessment);
+   }
+  }
+  const area=(value)=>value===null||value===undefined?'Unresolved':`${Math.round(value).toLocaleString()} m²`;
+  const values=[
+   ['Candidate site',`#${candidate.rank} · ${candidate.lat.toFixed(5)}, ${candidate.lon.toFixed(5)}`],
+   ['Assessment area',area(result.total_assessment_area_m2)],
+   ['Existing modelled pass',area(result.existing_scenario_pass_area_m2)],
+   ['Proposed local pass',area(result.proposed_local_pass_area_m2)],
+   ['Overlap',area(result.existing_proposed_overlap_area_m2)],
+   ['Definite additional local area',area(result.definite_modelled_additional_local_area_m2)],
+   ['Candidate pass over unknown / unassessed',area(result.unresolved_candidate_pass_area_m2)],
+   ['Network-connected additional area',area(result.conditional_network_connected_additional_area_m2)],
+   ['Backhaul screening',result.candidate_backhaul?.state||'unknown'],
+   ['Existing unknown / unassessed',`${area(result.existing_unknown_area_m2)} / ${area(result.existing_unassessed_area_m2)}`],
+   ['Proposed local unknown / unassessed',`${area(result.proposed_local_unknown_area_m2)} / ${area(result.proposed_local_unassessed_area_m2)}`],
+   ['Cells / screened samples',`${result.cell_count} / ${result.screened_sample_count}`],
+   ['Terrain work used / remaining',`${result.terrain_work_units_consumed ?? 'Unknown'} / ${result.terrain_work_units_remaining ?? 'Unknown'}`],
+   ['Computation limit',result.computation_limits?.status||'not reported']
+  ];
+  const container=$('coverageAssessmentResult');container.replaceChildren();
+  const title=document.createElement('strong');title.textContent='Conditional modelled screening estimate';
+  const score=document.createElement('p');score.className='coverage-intro';
+  score.textContent=`Legacy planner priority remains ${candidate.score.toFixed(1)} / 100 and is not changed by this assessment.`;
+  const summary=document.createElement('dl');
+  for(const [labelText,valueText] of values){
+   const label=document.createElement('dt');label.textContent=labelText;
+   const value=document.createElement('dd');value.textContent=String(valueText);
+   summary.append(label,value);
+  }
+  const reasons=document.createElement('details');
+  const reasonsTitle=document.createElement('summary');reasonsTitle.textContent='Per-reason diagnostics and assumptions';
+  const diagnostics=document.createElement('pre');diagnostics.textContent=JSON.stringify({
+   reasons:result.per_reason_diagnostic_counts,
+   assumptions:result.assumptions,
+   terrain_data:result.terrain_data,
+   area_conservation_error_m2:result.grid_area_conservation_error_m2
+  },null,2);
+  reasons.append(reasonsTitle,diagnostics);
+  const compact=document.createElement('div');compact.className='coverage-quick-summary';
+  const km2=value=>value===null||value===undefined?'Unresolved':`${(value/1e6).toFixed(2)} km²`;
+  compact.textContent=`Local modelled pass: ${km2(result.proposed_local_pass_area_m2)} · Screened: ${result.screened_sample_count}/${result.cell_count} · Backhaul: ${result.candidate_backhaul?.state||'unknown'}`;
+  const details=document.createElement('details');
+  const detailsTitle=document.createElement('summary');detailsTitle.textContent='Detailed coverage figures';
+  details.append(detailsTitle,score,summary,reasons);
+  container.append(title,compact,details);
+  $('coverageAssessmentStatus').textContent=
+   `${result.screened_sample_count}/${result.cell_count} cells screened; coloured areas show conditional model results.`;
+  if(result.grid?.boundary){
+   const boundary=result.grid.boundary;
+   labMap.fitBounds([[boundary.south,boundary.west],[boundary.north,boundary.east]],{padding:[22,22],maxZoom:13});
+  }
+  invalidatePlannerMap();
+ }
+ function ensureCoverageCellSize(){
+  const field=$('coverageCellSize');
+  const number=Number(field.value);
+  if(!field.value.trim()||!Number.isFinite(number)||number<=0){
+   field.value='1000';
+   persistCoverageSettings();
+  }
+ }
+ function coverageAssessmentSettings(boundary){
+  ensureCoverageCellSize();
+  const scenario=$('coverageScenario').value;
+  let activeIds=scenario==='unknown'?null:scenario==='empty'?[]:[...coverageSelectedRepeaterIds].sort();
+  if(scenario==='selected'&&!activeIds.length)activeIds=null;
+  const receiverHeight=coverageNumber('coverageReceiverHeight','Survey receiver antenna height',false);
+  if(receiverHeight===null)
+   throw Error('Enter a known survey receiver antenna height in Advanced radio and network assumptions.');
+  const settings={
+   boundary,
+   cell_size_m:coverageNumber('coverageCellSize','Cell size'),
+   active_repeater_ids:activeIds,
+   receiver_antenna_height_m:receiverHeight,
+   receiver_radio_profile:coverageRadioProfile('receiverRadio'),
+   radio_frequency_mhz:coverageNumber('coverageFrequency','Frequency',false),
+   fresnel_clearance_fraction:coverageNumber('coverageFresnel','Fresnel clearance fraction',false),
+   required_link_margin_db:coverageNumber('coverageMargin','Required link margin',false),
+   direction:$('coverageDirection').value
+  };
+  if(activeIds&&activeIds.length){
+   settings.existing_antenna_height_m=coverageNumber('existingHeight','Existing repeater antenna height');
+   const existingProfile=coverageRadioProfile('existingRadio');
+   if(existingProfile)settings.existing_radio_profiles=Object.fromEntries(
+    activeIds.map(id=>[id,existingProfile])
+   );
+  }
+  return settings;
+ }
+ function scheduleAutomaticCoverage(candidate){
+  if(coverageAutoTimer!==null)clearTimeout(coverageAutoTimer);
+  $('coverageAssessmentStatus').textContent='Automatic coverage assessment scheduled…';
+  coverageAutoTimer=setTimeout(()=>{
+   coverageAutoTimer=null;
+   if(selectedCandidateRank===candidate.rank)
+    runSelectedCandidateCoverage({automatic:true});
+  },350);
+ }
+ async function runSelectedCandidateCoverage({automatic=false}={}){
+  const candidate=currentCandidates.find(item=>item.rank===selectedCandidateRank);
+  if(!candidate||!activeResult)return;
+  if(coverageAutoTimer!==null){clearTimeout(coverageAutoTimer);coverageAutoTimer=null}
+  ++coverageComparisonRequestVersion;
+  $('coverageComparisonResult').replaceChildren();
+  updateCoverageComparisonControls();
+  const version=++coverageRequestVersion,button=$('runCoverageAssessment');
+  button.disabled=true;$('coverageAssessmentStatus').textContent='Screening geographical cells…';
+  let controller=null;
+  try{
+   const candidateProfile=coverageRadioProfile('candidateRadio');
+   const boundary=automatic?readArea():coverageBoundaryFromUI();
+   const body={
+    ...coverageAssessmentSettings(boundary),
+    proposed_repeater:{
+     coordinates:[candidate.lat,candidate.lon],
+     antenna_height_m:coverageNumber('candidateHeight','Candidate antenna height'),
+     radio_profile:candidateProfile
+    }
+   };
+   const cacheKey=JSON.stringify([activeResult.terrain_status,body]);
+   const cached=coverageResultCache.get(cacheKey);
+   if(cached&&Date.now()-cached.storedAt<30_000){
+    coverageResultCache.delete(cacheKey);coverageResultCache.set(cacheKey,cached);
+    displayCoverageAssessment(cached.result,candidate,boundary);
+    $('coverageAssessmentStatus').textContent='Cached conditional assessment reused for unchanged settings.';
+    return;
+   }
+   coverageResultCache.delete(cacheKey);
+   controller=new AbortController();
+   coverageAbortController=controller;
+   const response=await fetch('/api/lab/coverage-assessment',{
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),
+    signal:controller.signal
+   });
+   const result=await response.json();
+   if(version!==coverageRequestVersion)return;
+   if(!response.ok)throw Error(result.detail||result.error||`Coverage assessment failed (HTTP ${response.status})`);
+   const demStatus=result.terrain_data?.status??null;
+   if(coverageDemStatus!==undefined&&coverageDemStatus!==demStatus)
+    coverageResultCache.clear();
+   coverageDemStatus=demStatus;
+   if(result.computation_limits?.status==='not_reached'){
+    coverageResultCache.set(cacheKey,{result,storedAt:Date.now()});
+    while(coverageResultCache.size>8)
+     coverageResultCache.delete(coverageResultCache.keys().next().value);
+   }
+   displayCoverageAssessment(result,candidate,boundary);
+  }catch(error){
+   if(error.name==='AbortError')return;
+   if(version===coverageRequestVersion){
+    $('coverageAssessmentStatus').textContent=error.message;
+    if(error.message.includes('survey receiver antenna height')){
+     $('coverageSettingsPanel').open=true;
+     $('coverageAdvanced').open=true;
+    }
+    setStatus(error.message,true);
+   }
+  }finally{
+   if(controller&&coverageAbortController===controller)coverageAbortController=null;
+   if(version===coverageRequestVersion)
+    button.disabled=!activeResult||selectedCandidateRank===null;
+  }
+ }
+ function displayCoverageComparison(result,candidateById){
+  const container=$('coverageComparisonResult');container.replaceChildren();
+  const area=value=>value===null||value===undefined?'Unresolved':`${Math.round(value).toLocaleString()} m²`;
+  const title=document.createElement('strong');
+  title.textContent='Conditional modelled coverage comparison · not ranked';
+  const summary=document.createElement('p');summary.className='coverage-intro';
+  summary.textContent=
+   `${result.candidate_count} candidates · ${area(result.total_assessment_area_m2)} assessment area · `+
+   `${result.total_path_evaluations}/${result.computation_limits.max_total_path_evaluations} path evaluations · `+
+   `computation ${result.comparison_complete?'complete':'incomplete'}. Legacy planner scores are unchanged.`;
+  container.append(title,summary);
+  for(const item of result.candidates){
+   const plannerCandidate=candidateById.get(item.candidate_id);
+   const card=document.createElement('section');
+   const heading=document.createElement('h4');
+   heading.textContent=plannerCandidate
+    ?`#${plannerCandidate.rank} · ${plannerCandidate.lat.toFixed(5)}, ${plannerCandidate.lon.toFixed(5)} · legacy score ${plannerCandidate.score.toFixed(1)}`
+    :item.candidate_id;
+   const details=document.createElement('dl');
+   const values=[
+    ['Local footprint',area(item.local_footprint_area_m2)],
+    ['Existing overlap',area(item.existing_overlap_area_m2)],
+    ['Definite additional local area',area(item.definite_additional_local_area_m2)],
+    ['Candidate pass over unknown / unassessed',area(item.unresolved_candidate_pass_area_m2)],
+    ['Conditional network-connected additional area',area(item.conditional_network_connected_additional_area_m2)],
+    ['Backhaul screening',item.candidate_backhaul?.state||'unknown'],
+    ['Existing unknown / unassessed',`${area(item.existing_unknown_area_m2)} / ${area(item.existing_unassessed_area_m2)}`],
+    ['Proposed unknown / unassessed',`${area(item.proposed_local_unknown_area_m2)} / ${area(item.proposed_local_unassessed_area_m2)}`],
+    ['Cells / path evaluations',`${item.assessment.cell_count} / ${item.assessment.path_evaluations}`],
+    ['Computation completeness',item.assessment.computation_limits?.status||'not reported']
+   ];
+   for(const [labelText,valueText] of values){
+    const label=document.createElement('dt');label.textContent=labelText;
+    const value=document.createElement('dd');value.textContent=String(valueText);
+    details.append(label,value);
+   }
+   const diagnosticDetails=document.createElement('details');
+   const diagnosticTitle=document.createElement('summary');
+   diagnosticTitle.textContent='Assumptions and per-reason diagnostics';
+   const diagnosticText=document.createElement('pre');
+   diagnosticText.textContent=JSON.stringify({
+    reasons:item.assessment.per_reason_diagnostic_counts,
+    assumptions:item.assessment.assumptions,
+    terrain_data:item.assessment.terrain_data,
+    area_conservation_error_m2:item.assessment.grid_area_conservation_error_m2,
+    backhaul:item.candidate_backhaul
+   },null,2);
+   diagnosticDetails.append(diagnosticTitle,diagnosticText);
+   card.append(heading,details,diagnosticDetails);
+   container.append(card);
+  }
+ }
+ async function runCoverageComparison(){
+  const candidates=currentCandidates
+   .filter(candidate=>coverageComparisonSelectedRanks.has(candidate.rank))
+   .sort((left,right)=>left.rank-right.rank);
+  if(!activeResult||candidates.length<2||candidates.length>5)return;
+  const version=++coverageComparisonRequestVersion,button=$('runCoverageComparison');
+  button.disabled=true;
+  ++coverageRequestVersion;
+  $('coverageAssessmentResult').replaceChildren();
+  $('coverageAssessmentStatus').textContent=
+   'Comparison selected; individual cell sample points are not displayed.';
+  $('runCoverageAssessment').disabled=!activeResult||selectedCandidateRank===null;
+  $('coverageComparisonStatus').textContent='Comparing selected candidate sites…';
+  layers.coverageAssessment.clearLayers();
+  layers.assessmentBoundary.clearLayers();
+  invalidatePlannerMap();
+  try{
+   const boundary=coverageBoundaryFromUI();
+   L.rectangle([[boundary.south,boundary.west],[boundary.north,boundary.east]],{
+    color:'#36d8c1',weight:2,dashArray:'5 4',fill:false
+   }).addTo(layers.assessmentBoundary);
+   labMap.fitBounds(
+    [[boundary.south,boundary.west],[boundary.north,boundary.east]],
+    {padding:[22,22],maxZoom:13}
+   );
+   invalidatePlannerMap();
+   const candidateById=new Map();
+   const candidateRequests=candidates.map(candidate=>{
+    const candidateId=`planner-rank-${String(candidate.rank).padStart(6,'0')}`;
+    candidateById.set(candidateId,candidate);
+    return {
+     candidate_id:candidateId,
+     coordinates:[candidate.lat,candidate.lon],
+     antenna_height_m:coverageNumber('candidateHeight','Candidate antenna height'),
+     radio_profile:coverageRadioProfile('candidateRadio')
+    };
+   });
+   const body={
+    assessment:coverageAssessmentSettings(boundary),
+    candidates:candidateRequests
+   };
+   const response=await fetch('/api/lab/coverage-assessment/compare',{
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)
+   });
+   const result=await response.json();
+   if(version!==coverageComparisonRequestVersion)return;
+   if(!response.ok)throw Error(result.detail||result.error||`Coverage comparison failed (HTTP ${response.status})`);
+   displayCoverageComparison(result,candidateById);
+   $('coverageComparisonStatus').textContent=
+    `${result.candidate_count} candidate assessments returned; no coverage ranking was performed.`;
+  }catch(error){
+   if(version===coverageComparisonRequestVersion){
+    $('coverageComparisonStatus').textContent=error.message;
+    setStatus(error.message,true);
+   }
+  }finally{
+   if(version===coverageComparisonRequestVersion){
+    const count=coverageComparisonSelectedRanks.size;
+    $('runCoverageComparison').disabled=!activeResult||count<2||count>5;
+   }
+  }
+ }
+ function clearPlan(){
+  ++connectionRequestVersion;
+  resetCandidateFocus();
+  Object.entries(layers).forEach(([name,layer])=>{if(name!=='area')layer.clearLayers()});
+  candidateMarkers.clear();currentCandidates=[];selectedCandidateRank=null;
+  coverageComparisonSelectedRanks.clear();
+  activeResult=null;
+  resetCoverageAssessment({clearCache:true});
+  renderCoverageComparisonCandidates();
+  $('candidateList').replaceChildren();$('candidateDetail').hidden=true;
+  $('showAllCandidates').hidden=true;
+  $('candidateCount').textContent='';$('candidateEmpty').hidden=false;
+  $('candidateEmpty').textContent='Draw or enter a planning area, then rank candidates.';
+  $('metricDistance').textContent='— km';$('metricPackets').textContent='—';
+  $('metricCandidates').textContent='—';$('metricTerrain').textContent='—';
+  $('terrainBadge').textContent='Terrain status unknown';$('terrainBadge').classList.remove('geographic-only');
+  $('plannerDiagnostics').textContent='No planning evidence loaded.';
+  if(hillshadeLayer){labMap.removeLayer(hillshadeLayer);hillshadeLayer=null}
+  if(hillshadeUrl){URL.revokeObjectURL(hillshadeUrl);hillshadeUrl=null}
+  $('hillshadeToggle').checked=false;
+ }
+ function addPoint(layer,point,color,radius,popup){
+  L.circleMarker([point.lat,point.lon],{radius,color,fillColor:color,fillOpacity:.78,weight:1}).bindPopup(popup).addTo(layer);
+ }
+ function candidateIcon(candidate,active){
+  return L.divIcon({
+   className:'',
+   html:`<span class="candidate-pin${active?' is-selected':''}" aria-label="Candidate ${candidate.rank}">${candidate.rank}</span>`,
+   iconSize:[29,29],iconAnchor:[14,14]
+  });
+ }
+ function terrainLabel(candidate,result){
+  if(result.terrain_status==='Terrain unavailable')return 'Geographic-only';
+  if(!candidate.terrain_assessed)return 'DEM unavailable';
+  if(candidate.terrain_unassessed_target_count>0)return 'DEM partial';
+  if(candidate.score_breakdown?.terrain_visibility===null)return 'Terrain LOS not assessed';
+  return 'Terrain assessed';
+ }
+ function setLayerOpacity(layer,opacity){
+  layer.eachLayer(item=>{
+   if(item.setStyle)item.setStyle({opacity,fillOpacity:Math.min(.8,opacity)});
+   else if(item.setOpacity)item.setOpacity(opacity);
+  });
+ }
+ function resetCandidateFocus(){
+  focusResult=null;selectedConnectionId=null;connectionLines.clear();
+  for(const name of ['focusConnections','focusRepeater']){
+   labMap.removeLayer(layers[name]);layers[name].clearLayers();
+  }
+  if(focusActive){
+   if(visibilityWasVisible)layers.visibility.addTo(labMap);
+   else labMap.removeLayer(layers.visibility);
+   if(candidateLayerWasVisible)layers.candidates.addTo(labMap);
+   else labMap.removeLayer(layers.candidates);
+   if(repeaterLayerWasVisible)layers.repeaters.addTo(labMap);
+   else labMap.removeLayer(layers.repeaters);
+  }
+  focusActive=false;
+  for(const name of ['area','routes','receptions','weak','uncertain','visibility'])setLayerOpacity(layers[name],1);
+  if(hillshadeLayer)hillshadeLayer.setOpacity(.52);
+ }
+ function showAllCandidates(){
+  ++connectionRequestVersion;
+  resetCandidateFocus();
+  selectedCandidateRank=null;
+  resetCoverageAssessment();
+  $('candidateDetail').hidden=true;$('showAllCandidates').hidden=true;
+  for(const candidate of currentCandidates){
+   const marker=candidateMarkers.get(candidate.rank);
+   if(marker){marker.setIcon(candidateIcon(candidate,false));marker.setOpacity(1);marker.setZIndexOffset(0)}
+  }
+  for(const button of $('candidateList').querySelectorAll('.candidate-row')){
+   button.classList.remove('selected');button.setAttribute('aria-pressed','false');
+  }
+  if(activeResult?.planning_area){
+   const area=activeResult.planning_area;
+   labMap.fitBounds([[area.south,area.west],[area.north,area.east]],{padding:[22,22],maxZoom:13});
+  }
+  setStatus('Showing all ranked candidate areas.');
+  invalidatePlannerMap();
+ }
+ $('showAllCandidates').addEventListener('click',showAllCandidates);
+ function connectionStatusLabel(status){
+  return ({
+   terrain_clear:'Terrain clear',
+   terrain_blocked:'Terrain blocked',
+   unassessed:'Unassessed',
+   terrain_unavailable:'Terrain unavailable'
+  })[status]||'Unassessed';
+ }
+ function selectConnection(connection){
+  selectedConnectionId=connection.connection_id;
+  labMap.closePopup();
+  for(const [id,line] of connectionLines){
+   const selected=id===selectedConnectionId;
+   line.setStyle({
+    weight:selected?4:1.5,
+    opacity:selected?0.98:0.32
+   });
+   if(selected)line.bringToFront();
+  }
+  layers.focusRepeater.addTo(labMap);
+  layers.focusRepeater.clearLayers();
+  L.circleMarker([connection.lat,connection.lon],{
+   radius:13,color:'#fff',weight:3,opacity:.95,fillOpacity:0
+  }).bindPopup(`${connection.name}<br>${connectionStatusLabel(connection.status)} · ${connection.distance_km.toFixed(1)} km<br>Terrain visibility only; not confirmed radio connectivity.`)
+    .addTo(layers.focusRepeater).openPopup();
+  for(const button of $('focusConnectionList').querySelectorAll('.focus-connection-row')){
+   button.classList.toggle('selected',Number(button.dataset.connectionId)===selectedConnectionId);
+  }
+ }
+ function renderConnectionRows(sortMode='distance-near'){
+  const list=$('focusConnectionList');list.replaceChildren();
+  if(!focusResult)return;
+  const statusRank={terrain_clear:0,terrain_blocked:1,unassessed:2,terrain_unavailable:3};
+  const blockedFirst={terrain_blocked:0,terrain_clear:1,unassessed:2,terrain_unavailable:3};
+  const rows=[...focusResult.connections];
+  rows.sort((a,b)=>{
+   if(sortMode==='distance-far')return b.distance_km-a.distance_km;
+   if(sortMode==='visibility-clear')return statusRank[a.status]-statusRank[b.status]||a.distance_km-b.distance_km;
+   if(sortMode==='visibility-blocked')return blockedFirst[a.status]-blockedFirst[b.status]||a.distance_km-b.distance_km;
+   return a.distance_km-b.distance_km;
+  });
+  if(!rows.length){
+   const empty=document.createElement('p');empty.className='focus-note';
+   empty.textContent='No directory repeater is within the selected maximum search radius.';
+   list.append(empty);return;
+  }
+  for(const connection of rows){
+   const button=document.createElement('button');button.type='button';
+   button.className='focus-connection-row';button.dataset.connectionId=String(connection.connection_id);
+   button.classList.toggle('selected',connection.connection_id===selectedConnectionId);
+   const name=document.createElement('strong');name.textContent=connection.name;
+   const status=document.createElement('span');status.className=`connection-status ${connection.status}`;
+   status.textContent=connectionStatusLabel(connection.status);
+   const distance=document.createElement('span');distance.textContent=`${connection.distance_km.toFixed(1)} km`;
+   const detail=document.createElement('small');detail.textContent=connection.detail;
+   button.append(name,status,distance,detail);
+   button.addEventListener('click',()=>selectConnection(connection));
+   list.append(button);
+  }
+ }
+ function displayCandidateConnections(result){
+  focusResult=result;
+  for(const connection of result.connections){
+   if(connection.status==='terrain_unavailable')continue;
+   const color=connection.status==='terrain_clear'?'#47d18c':
+    connection.status==='terrain_blocked'?'#ff625f':'#b9c4cb';
+   const line=L.polyline(
+    [[result.candidate.lat,result.candidate.lon],[connection.lat,connection.lon]],
+    {color,weight:1.5,opacity:.72,dashArray:connection.status==='unassessed'?'6 6':null}
+   ).bindPopup(`${connection.name} · ${connectionStatusLabel(connection.status)} (${connection.distance_km.toFixed(1)} km)<br>Terrain visibility only; not confirmed radio connectivity.`)
+    .addTo(layers.focusConnections);
+   connectionLines.set(connection.connection_id,line);
+  }
+  $('focusTerrainStatus').textContent=`${result.terrain_status} · ${result.connection_count} nearby repeater(s), assessed up to ${result.assessment_limit}.`;
+  $('focusClearCount').textContent=String(result.counts.terrain_clear);
+  $('focusBlockedCount').textContent=String(result.counts.terrain_blocked);
+  $('focusUnassessedCount').textContent=String(result.counts.unassessed);
+  $('focusUnavailableCount').textContent=String(result.counts.terrain_unavailable);
+  $('focusInterpretation').textContent=result.interpretation;
+  renderConnectionRows($('focusSort').value);
+ }
+ async function loadCandidateConnections(candidate,version){
+  const body={
+   candidate:{lat:candidate.lat,lon:candidate.lon},
+   area:activeResult.planning_area,
+   candidate_height_m:activeResult.settings.candidate_height_m,
+   existing_height_m:activeResult.settings.existing_repeater_height_m,
+   max_radius_km:activeResult.settings.max_radius_km
+  };
+  try{
+   const response=await fetch('/api/lab/connections',{
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)
+   });
+   const result=await response.json();
+   if(version!==connectionRequestVersion||selectedCandidateRank!==candidate.rank)return;
+   if(!response.ok)throw Error(result.detail||result.error||`Connection assessment failed (HTTP ${response.status})`);
+   displayCandidateConnections(result);
+  }catch(error){
+   if(version!==connectionRequestVersion||selectedCandidateRank!==candidate.rank)return;
+   $('focusTerrainStatus').textContent=`Connection assessment unavailable: ${error.message}`;
+   $('focusConnectionList').textContent='No terrain connection results are available.';
+   setStatus(error.message,true);
+  }
+ }
+ function selectCandidate(rank){
+  const candidate=currentCandidates.find(item=>item.rank===rank);
+  if(!candidate)return;
+  const restoreVisibility=focusActive?visibilityWasVisible:labMap.hasLayer(layers.visibility);
+  const restoreCandidates=focusActive?candidateLayerWasVisible:labMap.hasLayer(layers.candidates);
+  const restoreRepeaters=focusActive?repeaterLayerWasVisible:labMap.hasLayer(layers.repeaters);
+  const requestVersion=++connectionRequestVersion;
+  resetCandidateFocus();
+  visibilityWasVisible=restoreVisibility;
+  candidateLayerWasVisible=restoreCandidates;
+  repeaterLayerWasVisible=restoreRepeaters;
+  focusActive=true;
+  if(visibilityWasVisible)labMap.removeLayer(layers.visibility);
+  layers.candidates.addTo(labMap);layers.repeaters.addTo(labMap);
+  for(const name of ['area','routes','receptions','weak','uncertain'])setLayerOpacity(layers[name],.22);
+  if(hillshadeLayer)hillshadeLayer.setOpacity(.16);
+  layers.focusConnections.clearLayers();layers.focusRepeater.clearLayers();
+  layers.focusConnections.addTo(labMap);
+  $('showAllCandidates').hidden=false;
+  selectedCandidateRank=rank;
+  resetCoverageAssessment();
+  for(const item of currentCandidates){
+   const marker=candidateMarkers.get(item.rank);
+   if(marker){
+    marker.setIcon(candidateIcon(item,item.rank===rank));
+    marker.setOpacity(item.rank===rank?1:.24);
+    marker.setZIndexOffset(item.rank===rank?1000:0);
+   }
+  }
+  for(const button of $('candidateList').querySelectorAll('.candidate-row')){
+   const selected=Number(button.dataset.rank)===rank;
+   button.classList.toggle('selected',selected);button.setAttribute('aria-pressed',String(selected));
+  }
+  const detail=$('candidateDetail');detail.hidden=false;detail.replaceChildren();
+  const heading=document.createElement('h3');heading.textContent=`Candidate #${candidate.rank}`;
+  const priority=document.createElement('div');priority.className='score-total';
+  priority.textContent=`Relative priority ${candidate.score.toFixed(1)} / 100 · ${terrainLabel(candidate,activeResult)}`;
+  const position=document.createElement('div');position.textContent=`${candidate.lat.toFixed(5)}, ${candidate.lon.toFixed(5)} · ground elevation ${candidate.elevation_m===null||candidate.elevation_m===undefined?'unavailable':`${candidate.elevation_m.toFixed(1)} m`}`;
+  const focus=document.createElement('section');focus.id='candidateFocus';
+  const focusHeading=document.createElement('h4');focusHeading.textContent='Candidate Focus · terrain visibility only';
+  const focusSummary=document.createElement('dl');
+  const focusValues=[
+   ['Candidate',`#${candidate.rank}`],
+   ['Coordinates',`${candidate.lat.toFixed(5)}, ${candidate.lon.toFixed(5)}`],
+   ['Ground elevation',candidate.elevation_m===null||candidate.elevation_m===undefined?'Unavailable':`${candidate.elevation_m.toFixed(1)} m`],
+   ['Proposed antenna height',`${activeResult.settings.candidate_height_m} m`],
+   ['Relative priority',`${candidate.score.toFixed(1)} / 100`],
+   ['Terrain clear','0'],['Terrain blocked','0'],['Unassessed','0'],['Terrain unavailable','0']
+  ];
+  for(const [labelText,valueText] of focusValues){
+   const label=document.createElement('dt');label.textContent=labelText;
+   const value=document.createElement('dd');value.textContent=valueText;
+   if(labelText==='Terrain clear')value.id='focusClearCount';
+   if(labelText==='Terrain blocked')value.id='focusBlockedCount';
+   if(labelText==='Unassessed')value.id='focusUnassessedCount';
+   if(labelText==='Terrain unavailable')value.id='focusUnavailableCount';
+   focusSummary.append(label,value);
+  }
+  const terrainStatus=document.createElement('p');terrainStatus.id='focusTerrainStatus';
+  terrainStatus.className='focus-note';terrainStatus.textContent='Assessing local DEM coverage…';
+  const interpretation=document.createElement('p');interpretation.id='focusInterpretation';
+  interpretation.className='focus-note';interpretation.textContent='A terrain-clear path is not proof of MeshCore communication.';
+  const tools=document.createElement('div');tools.className='focus-connection-tools';
+  const sortLabel=document.createElement('label');sortLabel.htmlFor='focusSort';sortLabel.textContent='Sort repeaters';
+  const sort=document.createElement('select');sort.id='focusSort';
+  for(const [value,labelText] of [
+   ['distance-near','Nearest first'],['distance-far','Farthest first'],
+   ['visibility-clear','Terrain clear first'],['visibility-blocked','Terrain blocked first']
+  ]){
+   const option=document.createElement('option');option.value=value;option.textContent=labelText;sort.append(option);
+  }
+  sort.addEventListener('change',()=>renderConnectionRows(sort.value));
+  tools.append(sortLabel,sort);
+  const connectionList=document.createElement('div');connectionList.id='focusConnectionList';
+  connectionList.className='focus-connection-list';connectionList.setAttribute('aria-live','polite');
+  connectionList.textContent='Loading nearby repeater assessments…';
+  focus.append(focusHeading,focusSummary,terrainStatus,tools,connectionList,interpretation);
+  const list=document.createElement('dl');
+  const labels={
+   surveyed_weak_or_uncertain_area_access:'Weak / uncertain area access',
+   geographic_backhaul_potential:'Geographic backhaul potential',
+   terrain_visibility:'Terrain visibility',
+   observed_strong_reception_overlap_proxy:'Observed overlap proxy',
+   survey_evidence_quality:'Survey evidence quality',
+   relative_candidate_elevation:'Relative elevation'
+  };
+  for(const [key,value] of Object.entries(candidate.score_breakdown||{})){
+   const label=document.createElement('dt');label.textContent=labels[key]||key;
+   const score=document.createElement('dd');
+   const weight=candidate.effective_score_weights?.[key];
+   score.textContent=value===null?'Not assessed':`${value.toFixed(0)}/100${weight===undefined?'':` · ${(weight*100).toFixed(0)}% weight`}`;
+   list.append(label,score);
+  }
+  const explanation=document.createElement('p');explanation.textContent=candidate.site_inspection_required?'Candidate area only; on-site permission, access, power and physical suitability are unknown.':'';
+  detail.append(heading,priority,position,focus,list,explanation);
+  const marker=candidateMarkers.get(rank);
+  if(marker){labMap.flyTo(marker.getLatLng(),Math.min(Math.max(labMap.getZoom(),10),12),{duration:.35});marker.openPopup()}
+  invalidatePlannerMap();
+  loadCandidateConnections(candidate,requestVersion);
+  scheduleAutomaticCoverage(candidate);
+ }
+ function renderCandidateList(result){
+  currentCandidates=result.candidates||[];
+  coverageComparisonSelectedRanks.clear();
+  $('candidateList').replaceChildren();
+  $('candidateCount').textContent=`${currentCandidates.length}`;
+  $('candidateEmpty').hidden=currentCandidates.length>0;
+  $('candidateEmpty').textContent=currentCandidates.length?'':'No candidates were returned for this area and evidence. Try a larger planning rectangle or review the evidence diagnostics.';
+  for(const candidate of currentCandidates){
+   const button=document.createElement('button');button.type='button';button.className='candidate-row';
+   button.setAttribute('role','listitem');button.setAttribute('aria-pressed','false');
+   button.dataset.rank=String(candidate.rank);
+   const number=document.createElement('span');number.className='candidate-number';number.textContent=String(candidate.rank);
+   const position=document.createElement('span');position.className='candidate-position';
+   const coordinates=document.createElement('strong');coordinates.textContent=`${candidate.lat.toFixed(4)}, ${candidate.lon.toFixed(4)}`;
+   const status=document.createElement('small');status.textContent=`${terrainLabel(candidate,result)} · ${candidate.elevation_m===null||candidate.elevation_m===undefined?'elevation —':`${candidate.elevation_m.toFixed(0)} m`}`;
+   position.append(coordinates,status);
+   const score=document.createElement('span');score.className='candidate-score';score.textContent=`${candidate.score.toFixed(1)}`;
+   button.append(number,position,score);button.addEventListener('click',()=>selectCandidate(candidate.rank));
+   $('candidateList').append(button);
+  }
+  renderCoverageComparisonCandidates();
+ }
+ async function loadHillshade(bounds){
+  if(hillshadeLayer){labMap.removeLayer(hillshadeLayer);hillshadeLayer=null}
+  if(hillshadeUrl){URL.revokeObjectURL(hillshadeUrl);hillshadeUrl=null}
+  $('hillshadeToggle').checked=false;$('hillshadeToggle').disabled=true;
+  const hillshadeLabel=$('hillshadeToggle').closest('label');
+  if(activeResult?.terrain_status==='Terrain unavailable'){
+   hillshadeLabel.title='Terrain hillshade unavailable: no local DEM coverage.';
+   return;
+  }
+  const query=new URLSearchParams(Object.fromEntries(Object.entries(bounds).map(([key,value])=>[key,String(value)])));
+  try{
+   const response=await fetch(`/api/lab/terrain/hillshade.png?${query}`,{cache:'no-store'});
+   if(!response.ok){
+    hillshadeLabel.title=response.status===422?'Terrain hillshade unavailable: this planning area has no DEM coverage.':'Terrain hillshade could not be loaded.';
+    return;
+   }
+   hillshadeUrl=URL.createObjectURL(await response.blob());
+   hillshadeLayer=L.imageOverlay(hillshadeUrl,[[bounds.south,bounds.west],[bounds.north,bounds.east]],{opacity:.52,interactive:false});
+   $('hillshadeToggle').disabled=false;
+   hillshadeLabel.title=`Toggle local OS Terrain 50 hillshade (${response.headers.get('X-DEM-Coverage-Percent')||'unknown'}% raster coverage).`;
+   if($('hillshadeToggle').checked)hillshadeLayer.addTo(labMap);
+  }catch(error){
+   console.warn('Terrain hillshade unavailable',error);
+   hillshadeLabel.title='Terrain hillshade could not be loaded.';
+  }
+ }
+ $('hillshadeToggle').addEventListener('change',()=>{
+  if(!hillshadeLayer)return;
+  if($('hillshadeToggle').checked)hillshadeLayer.addTo(labMap);else labMap.removeLayer(hillshadeLayer);
+ });
+ function displayPlan(result){
+  clearPlan();activeResult=result;
+  for(const point of result.receptions||[]){
+   addPoint(layers.receptions,point,point.weak?'#ff6f61':'#44b9e8',4,
+    `Received packet · RSSI ${point.rssi} dBm · ${point.snr===null?'SNR unavailable':`SNR ${point.snr} dB`}<br>Route hash is probabilistic evidence`);
+  }
+  for(const point of result.weak_reception_targets||[])addPoint(layers.weak,point,'#ff6f61',8,'Weak reception observations; not a failed delivery');
+  for(const point of result.uncertain_survey_targets||[])addPoint(layers.uncertain,point,'#e4c83d',7,'Surveyed cell with few/no receptions; not a confirmed dead zone');
+  const sessions=new Map();
+  for(const point of result.tracks||[]){
+   if(!sessions.has(point.session))sessions.set(point.session,[]);
+   sessions.get(point.session).push([point.lat,point.lon]);
+  }
+  for(const points of sessions.values())if(points.length>1)L.polyline(points,{color:'#70d6a5',weight:2,opacity:.72}).addTo(layers.routes);
+  const repeaterIcon=L.divIcon({className:'',html:'<span class="existing-repeater-pin"></span>',iconSize:[22,22],iconAnchor:[11,11]});
+  for(const repeater of result.existing_repeaters||[]){
+   L.marker([repeater.lat,repeater.lon],{icon:repeaterIcon})
+    .bindPopup(`${repeater.name}<br>Directory coordinate; no transmitter attribution implied`).addTo(layers.repeaters);
+  }
+  renderCandidateList(result);
+  for(const candidate of currentCandidates){
+   const marker=L.marker([candidate.lat,candidate.lon],{icon:candidateIcon(candidate,false),keyboard:true,title:`Candidate ${candidate.rank}`})
+    .bindPopup(`Candidate #${candidate.rank} · relative priority ${candidate.score.toFixed(1)}/100`);
+   marker.on('click',()=>selectCandidate(candidate.rank));marker.addTo(layers.candidates);
+   candidateMarkers.set(candidate.rank,marker);
+   for(const target of candidate.terrain_visibility_targets||[]){
+    L.polyline([[candidate.lat,candidate.lon],[target.lat,target.lon]],{color:'#8fe3ff',weight:1,dashArray:'4 5',opacity:.7})
+     .bindPopup('Approximate DEM line of sight only; not a radio-link prediction').addTo(layers.visibility);
+   }
+  }
+  $('metricDistance').textContent=`${result.survey.route_distance_km.toFixed(1)} km`;
+  $('metricPackets').textContent=String(result.survey.packet_reception_count);
+  $('metricCandidates').textContent=String(currentCandidates.length);
+  $('metricTerrain').textContent=result.terrain_status==='Terrain unavailable'?'Unavailable':result.terrain_status.toLowerCase().includes('partial')?'Partial':'Available';
+  $('terrainBadge').textContent=result.terrain_status==='Terrain unavailable'?'Geographic-only':result.terrain_status;
+  $('terrainBadge').classList.toggle('geographic-only',result.terrain_status==='Terrain unavailable');
+  const terrainCoverage=result.terrain_coverage||{};
+  $('plannerDiagnostics').textContent=
+  `${result.evidence_note} Weak reception threshold: RSSI <= ${result.evidence_thresholds.weak_rssi_dbm_or_lower} dBm or SNR <= ${result.evidence_thresholds.weak_snr_db_or_lower} dB. `+
+  `Uncertain survey cell: sampled GPS without a recorded packet in a ${result.evidence_thresholds.survey_cell_size_m} m cell. `+
+  `Invalid GPS ${result.evidence_diagnostics.invalid_gps}; invalid RSSI ${result.evidence_diagnostics.invalid_rssi}; `+
+  `ambiguous route hashes ${result.evidence_diagnostics.ambiguous_route_hash}; unmatched ${result.evidence_diagnostics.unmatched_route}; `+
+  `deduplicated ${result.evidence_diagnostics.duplicates}; unique last-hop hashes are probabilistic only. `+
+  `DEM elevation available at ${terrainCoverage.candidate_sites_assessed??0}/${result.settings.candidate_count_evaluated} candidate grid points; `+
+  `LOS checked at ${terrainCoverage.candidate_paths_checked??0}/${result.settings.candidate_count_evaluated} points `+
+  `(limit ${terrainCoverage.candidate_path_limit??0}); target paths unavailable ${terrainCoverage.target_paths_unavailable??0}. `+
+  `${result.coverage_footprint_status} ${result.terrain_warning||''} ${(result.evidence_warnings||[]).join(' ')}`;
+  $('candidateEmpty').textContent=currentCandidates.length?'':'No candidates were returned for this area and evidence. Try a larger planning rectangle or review the evidence diagnostics.';
+  setStatus(currentCandidates.length?`${currentCandidates.length} ranked candidate areas · ${result.settings.candidate_count_evaluated} grid points scored.`:'Plan complete; no candidate areas met the available evidence.');
+  const area=result.planning_area;
+  const bounds=[[area.south,area.west],[area.north,area.east]];
+  labMap.fitBounds(bounds,{padding:[22,22],maxZoom:13});
+  loadHillshade(area);
+  invalidatePlannerMap();
+ }
+ $('planButton').onclick=async()=>{
+  const version=++planVersion,button=$('planButton');button.disabled=true;
+  try{
+   const body={
+    area:readArea(),candidate_height_m:Number($('candidateHeight').value),
+    existing_height_m:Number($('existingHeight').value),max_radius_km:Number($('searchRadius').value),
+    recommendation_count:Number($('recommendationCount').value),grid_size:Number($('gridSize').value),
+    score_weights:{
+     surveyed_weak_or_uncertain_area_access:Number($('weightArea').value)/100,
+     geographic_backhaul_potential:Number($('weightBackhaul').value)/100,
+     terrain_visibility:Number($('weightTerrain').value)/100,
+     observed_strong_reception_overlap_proxy:Number($('weightOverlap').value)/100,
+     survey_evidence_quality:Number($('weightEvidence').value)/100,
+     relative_candidate_elevation:Number($('weightElevation').value)/100
+    }
+   };
+   clearPlan();$('candidateEmpty').textContent='Ranking candidates…';setStatus('Scoring candidate locations…');
+   const response=await fetch('/api/lab/plan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+   const result=await response.json();if(version!==planVersion)return;
+   if(!response.ok)throw Error(result.detail||result.error||`Planning failed (HTTP ${response.status})`);
+   displayPlan(result);
+  }catch(error){
+   if(version===planVersion){
+    $('candidateEmpty').hidden=false;$('candidateEmpty').textContent=error.message;
+    $('metricCandidates').textContent='—';setStatus(error.message,true);
+   }
+  }finally{button.disabled=!areaBounds}
+ };
+})();
+</script>
+<script>
+// Map shortcuts delegate to the existing planning buttons; no duplicate planner logic.
+(function(){
+ const pairs=[['drawArea','quickDrawArea'],['clearArea','quickClearArea'],['planButton','quickPlanButton']];
+ for(const [sourceId,shortcutId] of pairs){
+  const source=document.getElementById(sourceId),shortcut=document.getElementById(shortcutId);
+  if(!source||!shortcut)continue;
+  const sync=()=>{
+   shortcut.disabled=source.disabled;
+   shortcut.classList.toggle('active',source.classList.contains('active'));
+   if(shortcutId==='quickDrawArea')shortcut.setAttribute('aria-pressed',String(source.classList.contains('active')));
+  };
+  shortcut.addEventListener('click',()=>{if(!source.disabled)source.click();sync();});
+  new MutationObserver(sync).observe(source,{attributes:true,attributeFilter:['disabled','class']});
+  sync();
+ }
+})();
+</script>
+</body></html>
