@@ -133,6 +133,10 @@ The supported version-0 packet layout is header, optional four-byte transport co
 
 Malformed/truncated packets and unsupported header versions are now rejected by route decoding. This is a verified correction to the parser, not a change to the SQLite data or to valid recordings. Analysis is bounded to 100,000 route-hop summaries per request; larger expansions return an explicit limit error.
 
+### Connectivity evidence extraction
+
+`connectivity_evidence.py` is a standalone helper for supported flood routes (types 0 and 1). It emits a directed inferred adjacency only for consecutive route hashes that each uniquely match a repeater in the supplied directory; ambiguous and unknown hops are retained and break adjacency. These are probabilistic route-hash relationships, not verified radio links. The helper does not connect the final route hash to the WarDriver receiver, and independent transmission counts remain unavailable without packet-level identifiers. Processing is bounded by observation, route-hop, repeater and candidate-reference limits.
+
 ### Temporary historical decoder diagnostic
 
 `GET /api/coverage/v2/decoder-diagnostics` is a temporary, authenticated, read-only diagnostic. It scans at most 100 packet observations (optionally filtered by `session`) and returns aggregate strict-versus-legacy decoder counts, failure reasons, ASCII-whitespace counts, text-length parity, and normalized byte-length buckets. It does not return packet bytes or contents, observation IDs, timestamps, session identifiers, GPS coordinates, RSSI/SNR values, or repeater identities. The legacy count reproduces the previous parser's acceptance rules for comparison only; acceptance does not prove that the bytes form a complete or protocol-valid packet.
