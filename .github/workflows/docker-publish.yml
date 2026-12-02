@@ -5,6 +5,11 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      image_tag:
+        description: Docker image tag to publish
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -43,4 +48,4 @@ jobs:
           context: .
           push: true
           platforms: linux/amd64,linux/arm64
-          tags: ghcr.io/ea4920-dot/meshcore-map-server:${{ github.ref_name }}
+          tags: ghcr.io/ea4920-dot/meshcore-map-server:${{ inputs.image_tag || github.ref_name }}
