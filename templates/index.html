@@ -93,16 +93,11 @@ header .tabs{display:flex;gap:6px;margin-left:auto}header .tabs button{padding:7
    </section>
     <details id="coverageGainPanel">
      <summary>Coverage Gain · conditional screening</summary>
-     <p class="coverage-intro">Assess a selected candidate with explicit radio settings and an explicit active-network scenario. This is a modelled screening estimate, not confirmed coverage or an ACK probability.</p>
+     <p class="coverage-intro">Coverage is assessed automatically when you select a candidate. Results are conditional model screening, not confirmed radio coverage or an ACK probability.</p>
      <div id="coverageFields">
       <label>Assessment boundary<select id="coverageBoundaryMode"><option value="planning">Use planning rectangle</option><option value="custom">Custom rectangle</option></select></label>
       <label>Cell size (m)<input id="coverageCellSize" type="number" min="1" step="any" value="1000"></label>
-      <label>Existing network scenario<select id="coverageScenario"><option value="unknown" selected>Unknown activity</option><option value="empty">Explicitly no active repeaters</option><option value="selected">Select active repeaters</option></select></label>
-      <label>Screening direction<select id="coverageDirection"><option value="bidirectional" selected>Both directions</option><option value="transmitter_to_receiver">Transmitter to receiver</option><option value="receiver_to_transmitter">Receiver to transmitter</option></select></label>
-      <label>Receiver antenna height (m)<input id="coverageReceiverHeight" type="number" min="0" max="1000" step="any" placeholder="Required"></label>
-      <label>Frequency (MHz)<input id="coverageFrequency" type="number" min="0.1" max="100000" step="any" placeholder="Required"></label>
-      <label>Fresnel clearance fraction<input id="coverageFresnel" type="number" min="0" max="1" step="any" placeholder="Required"></label>
-      <label>Required link margin (dB)<input id="coverageMargin" type="number" min="-200" max="200" step="any" placeholder="Required"></label>
+      <label>Candidate repeater antenna gain (dBi)<input id="candidateRadioGain" type="number" min="-100" max="100" step="any" placeholder="Required"></label>
      </div>
      <div id="coverageBounds" hidden>
       <label>South latitude<input id="coverageSouth" type="number" min="-90" max="90" step="any"></label>
@@ -110,38 +105,47 @@ header .tabs{display:flex;gap:6px;margin-left:auto}header .tabs button{padding:7
       <label>North latitude<input id="coverageNorth" type="number" min="-90" max="90" step="any"></label>
       <label>East longitude<input id="coverageEast" type="number" min="-180" max="180" step="any"></label>
      </div>
-     <div id="coverageRepeaterPicker" hidden>
-      <label for="coverageRepeaterSearch">Find directory repeaters</label>
-      <input id="coverageRepeaterSearch" type="search" placeholder="Search by name or public-key prefix" autocomplete="off">
-      <div id="coverageRepeaterCount" role="status">Directory repeaters not loaded.</div>
-      <div id="coverageRepeaterList" role="group" aria-label="Select active directory repeaters"></div>
-     </div>
-     <details><summary>Candidate radio profile</summary><div class="coverage-profile-grid">
-      <label>Transmit power (dBm)<input id="candidateRadioPower" type="number" step="any"></label>
-      <label>Transmit antenna gain (dBi)<input id="candidateRadioTxGain" type="number" step="any"></label>
-      <label>Receive antenna gain (dBi)<input id="candidateRadioRxGain" type="number" step="any"></label>
-      <label>Transmit system loss (dB)<input id="candidateRadioTxLoss" type="number" min="0" step="any"></label>
-      <label>Receive system loss (dB)<input id="candidateRadioRxLoss" type="number" min="0" step="any"></label>
-      <label>Receiver sensitivity (dBm)<input id="candidateRadioSensitivity" type="number" step="any"></label>
-     </div></details>
-     <details><summary>Survey receiver radio profile</summary><div class="coverage-profile-grid">
-      <label>Transmit power (dBm)<input id="receiverRadioPower" type="number" step="any"></label>
-      <label>Transmit antenna gain (dBi)<input id="receiverRadioTxGain" type="number" step="any"></label>
-      <label>Receive antenna gain (dBi)<input id="receiverRadioRxGain" type="number" step="any"></label>
-      <label>Transmit system loss (dB)<input id="receiverRadioTxLoss" type="number" min="0" step="any"></label>
-      <label>Receive system loss (dB)<input id="receiverRadioRxLoss" type="number" min="0" step="any"></label>
-      <label>Receiver sensitivity (dBm)<input id="receiverRadioSensitivity" type="number" step="any"></label>
-     </div></details>
-     <details><summary>Existing repeater radio profile (shared)</summary><div class="coverage-profile-grid">
-      <label>Transmit power (dBm)<input id="existingRadioPower" type="number" step="any"></label>
-      <label>Transmit antenna gain (dBi)<input id="existingRadioTxGain" type="number" step="any"></label>
-      <label>Receive antenna gain (dBi)<input id="existingRadioRxGain" type="number" step="any"></label>
-      <label>Transmit system loss (dB)<input id="existingRadioTxLoss" type="number" min="0" step="any"></label>
-      <label>Receive system loss (dB)<input id="existingRadioRxLoss" type="number" min="0" step="any"></label>
-      <label>Receiver sensitivity (dBm)<input id="existingRadioSensitivity" type="number" step="any"></label>
-     </div><p class="coverage-intro">One explicit profile is applied to each selected repeater. Leave fields blank only when the corresponding parameter is unknown; missing settings keep paths unresolved.</p></details>
+     <details id="coverageAdvanced">
+      <summary>Advanced radio and network assumptions</summary>
+      <p class="coverage-intro">UK planning preset: 869 MHz, 22 dBm repeater transmit power, 0.6 Fresnel clearance, 0 dB required margin, bidirectional. These are explicit modelling assumptions, not settings guaranteed for every UK radio. Candidate and existing repeater heights come from Planning settings.</p>
+      <p class="coverage-intro">The candidate antenna gain field above supplies the same gain to both transmit and receive directions. Survey-receiver and repeater sensitivities and system losses are not assumed.</p>
+      <div id="coverageAdvancedFields">
+       <label>Existing network scenario<select id="coverageScenario"><option value="unknown" selected>Unknown activity</option><option value="empty">Explicitly no active repeaters</option><option value="selected">Select active repeaters</option></select></label>
+       <label>Screening direction<select id="coverageDirection"><option value="bidirectional" selected>Both directions</option><option value="transmitter_to_receiver">Transmitter to receiver</option><option value="receiver_to_transmitter">Receiver to transmitter</option></select></label>
+       <label>Survey receiver antenna height (m)<input id="coverageReceiverHeight" type="number" min="0" max="1000" step="any" placeholder="Required; enter known height"></label>
+       <label>Frequency (MHz)<input id="coverageFrequency" type="number" min="0.1" max="100000" step="any" value="869"></label>
+       <label>Fresnel clearance fraction<input id="coverageFresnel" type="number" min="0" max="1" step="any" value="0.6"></label>
+       <label>Required link margin (dB)<input id="coverageMargin" type="number" min="-200" max="200" step="any" value="0"></label>
+      </div>
+      <div id="coverageRepeaterPicker" hidden>
+       <label for="coverageRepeaterSearch">Find directory repeaters</label>
+       <input id="coverageRepeaterSearch" type="search" placeholder="Search by name or public-key prefix" autocomplete="off">
+       <div id="coverageRepeaterCount" role="status">Directory repeaters not loaded.</div>
+       <div id="coverageRepeaterList" role="group" aria-label="Select active directory repeaters"></div>
+      </div>
+      <details><summary>Candidate repeater radio</summary><div class="coverage-profile-grid">
+       <label>Transmit power (dBm)<input id="candidateRadioPower" type="number" min="-100" max="100" step="any" value="22"></label>
+       <label>Transmit system loss (dB)<input id="candidateRadioTxLoss" type="number" min="0" max="200" step="any"></label>
+       <label>Receive system loss (dB)<input id="candidateRadioRxLoss" type="number" min="0" max="200" step="any"></label>
+       <label>Receiver sensitivity (dBm)<input id="candidateRadioSensitivity" type="number" min="-250" max="100" step="any"></label>
+      </div></details>
+      <details><summary>Survey receiver radio</summary><div class="coverage-profile-grid">
+       <label>Transmit power (dBm)<input id="receiverRadioPower" type="number" min="-100" max="100" step="any"></label>
+       <label>Antenna gain (dBi)<input id="receiverRadioGain" type="number" min="-100" max="100" step="any"></label>
+       <label>Transmit system loss (dB)<input id="receiverRadioTxLoss" type="number" min="0" max="200" step="any"></label>
+       <label>Receive system loss (dB)<input id="receiverRadioRxLoss" type="number" min="0" max="200" step="any"></label>
+       <label>Receiver sensitivity (dBm)<input id="receiverRadioSensitivity" type="number" min="-250" max="100" step="any"></label>
+      </div><p class="coverage-intro">Receiver power, sensitivity, gains, losses and height are not inferred. Leave unknown radio parameters blank; affected paths remain unresolved.</p></details>
+      <details><summary>Existing repeater radio (shared)</summary><div class="coverage-profile-grid">
+       <label>Transmit power (dBm)<input id="existingRadioPower" type="number" min="-100" max="100" step="any" value="22"></label>
+       <label>Antenna gain (dBi)<input id="existingRadioGain" type="number" min="-100" max="100" step="any"></label>
+       <label>Transmit system loss (dB)<input id="existingRadioTxLoss" type="number" min="0" max="200" step="any"></label>
+       <label>Receive system loss (dB)<input id="existingRadioRxLoss" type="number" min="0" max="200" step="any"></label>
+       <label>Receiver sensitivity (dBm)<input id="existingRadioSensitivity" type="number" min="-250" max="100" step="any"></label>
+      </div><p class="coverage-intro">One explicit profile is applied to each selected directory repeater. Directory presence does not establish active status.</p></details>
+      <button id="runCoverageAssessment" type="button" disabled>Re-run assessment</button>
+     </details>
      <p id="coverageAntennaNote" class="coverage-intro">Candidate and existing antenna heights use the values in Planning settings.</p>
-     <button id="runCoverageAssessment" type="button" disabled>Run assessment for selected candidate</button>
      <div id="coverageAssessmentStatus" role="status">Select a candidate site to enable assessment.</div>
      <div id="coverageAssessmentResult" aria-live="polite"></div>
      <details id="coverageComparisonPanel">
@@ -315,11 +319,23 @@ map.on('zoomend',render);
  let activeResult=null,focusResult=null,focusActive=false;
  let coverageRequestVersion=0,coverageComparisonRequestVersion=0;
  let coverageRepeatersLoaded=false,coverageRepeatersLoading=false;
+ let coverageAutoTimer=null,coverageAbortController=null,coverageDemStatus=null;
+ const coverageResultCache=new Map();
  let coverageRepeaters=[],coverageRepeaterUnavailableCount=0;
  const coverageSelectedRepeaterIds=new Set();
  const coverageComparisonSelectedRanks=new Set();
+ const coverageSettingsStorageKey='meshcoreCoverageSettingsV1';
+ const coveragePersistedFieldIds=[
+  'coverageBoundaryMode','coverageCellSize','coverageSouth','coverageWest','coverageNorth','coverageEast',
+  'coverageScenario','coverageDirection','coverageReceiverHeight','coverageFrequency','coverageFresnel','coverageMargin',
+  'candidateRadioGain','candidateRadioPower','candidateRadioTxLoss','candidateRadioRxLoss','candidateRadioSensitivity',
+  'receiverRadioPower','receiverRadioGain','receiverRadioTxLoss','receiverRadioRxLoss','receiverRadioSensitivity',
+  'existingRadioPower','existingRadioGain','existingRadioTxLoss','existingRadioRxLoss','existingRadioSensitivity',
+  'candidateHeight','existingHeight'
+ ];
  let visibilityWasVisible=false,candidateLayerWasVisible=true,repeaterLayerWasVisible=true,selectedConnectionId=null;
  const candidateMarkers=new Map(),connectionLines=new Map();
+ restoreCoverageSettings();
  const layerControl=L.control.layers(null,{
   'Planning boundary':layers.area,'Surveyed routes':layers.routes,'Received packets':layers.receptions,
   'Weak reception samples':layers.weak,'Surveyed uncertain areas':layers.uncertain,
@@ -347,6 +363,9 @@ map.on('zoomend',render);
   if($('coverageGainPanel').open&&$('coverageScenario').value==='selected')loadCoverageRepeaters();
   invalidatePlannerMap();
  });
+ $('coverageAdvanced').addEventListener('toggle',()=>{
+  if($('coverageAdvanced').open&&$('coverageScenario').value==='selected')loadCoverageRepeaters();
+ });
  $('coverageBoundaryMode').addEventListener('change',()=>{
   $('coverageBounds').hidden=$('coverageBoundaryMode').value!=='custom';
  });
@@ -356,16 +375,60 @@ map.on('zoomend',render);
   if(selected)loadCoverageRepeaters();
  });
  $('coverageRepeaterSearch').addEventListener('input',renderCoverageRepeaters);
- $('runCoverageAssessment').addEventListener('click',runSelectedCandidateCoverage);
+ $('runCoverageAssessment').addEventListener('click',()=>runSelectedCandidateCoverage());
  $('runCoverageComparison').addEventListener('click',runCoverageComparison);
  $('coverageGainPanel').addEventListener('input',event=>{
-  if(event.target.id!=='coverageRepeaterSearch')resetCoverageAssessment();
+  if(event.target.id==='coverageRepeaterSearch'||event.target.closest('#coverageComparisonCandidateList'))return;
+  resetCoverageAssessment({clearCache:true});
+  persistCoverageSettings();
+  const candidate=currentCandidates.find(item=>item.rank===selectedCandidateRank);
+  if(candidate)scheduleAutomaticCoverage(candidate);
  });
+ $('coverageGainPanel').addEventListener('change',persistCoverageSettings);
  for(const id of ['candidateHeight','existingHeight']){
   $(id).addEventListener('input',()=>{
    $('coverageAntennaNote').textContent=
     `Candidate antenna height: ${$('candidateHeight').value||'unset'} m; existing repeater height: ${$('existingHeight').value||'unset'} m.`;
+   resetCoverageAssessment({clearCache:true});
+   persistCoverageSettings();
+   const candidate=currentCandidates.find(item=>item.rank===selectedCandidateRank);
+   if(candidate)scheduleAutomaticCoverage(candidate);
   });
+ }
+ function restoreCoverageSettings(){
+  const savedText=localStorage.getItem(coverageSettingsStorageKey);
+  if(!savedText)return;
+  try{
+   const saved=JSON.parse(savedText);
+   if(!saved||typeof saved!=='object'||Array.isArray(saved))
+    throw Error('Saved settings must be an object.');
+   for(const id of coveragePersistedFieldIds){
+    if(typeof saved[id]!=='string')continue;
+    const field=$(id),previous=field.value;
+    field.value=saved[id];
+    if(!field.checkValidity())field.value=previous;
+   }
+   if(Array.isArray(saved.activeRepeaterIds)){
+    for(const key of saved.activeRepeaterIds){
+     if(typeof key==='string'&&/^[0-9a-f]{64}$/.test(key))
+      coverageSelectedRepeaterIds.add(key);
+    }
+   }
+   $('coverageRepeaterPicker').hidden=$('coverageScenario').value!=='selected';
+  }catch(error){
+   $('coverageAssessmentStatus').textContent=`Saved coverage settings could not be loaded: ${error.message}`;
+  }
+ }
+ function persistCoverageSettings(){
+  try{
+   const saved=Object.fromEntries(
+    coveragePersistedFieldIds.map(id=>[id,$(id).value])
+   );
+   saved.activeRepeaterIds=[...coverageSelectedRepeaterIds].sort();
+   localStorage.setItem(coverageSettingsStorageKey,JSON.stringify(saved));
+  }catch(error){
+   $('coverageAssessmentStatus').textContent=`Coverage settings could not be saved locally: ${error.message}`;
+  }
  }
  function setStatus(message,error=false){
   $('plannerStatus').textContent=message;
@@ -385,6 +448,10 @@ map.on('zoomend',render);
   $('plannerAreaStatus').textContent='Planning rectangle ready.';
   $('planButton').disabled=false;
   labMap.fitBounds([[areaBounds.south,areaBounds.west],[areaBounds.north,areaBounds.east]],{padding:[20,20],maxZoom:13});
+  resetCoverageAssessment({clearCache:true});
+  persistCoverageSettings();
+  const candidate=currentCandidates.find(item=>item.rank===selectedCandidateRank);
+  if(candidate)scheduleAutomaticCoverage(candidate);
  }
  function readArea(){
   const fields=['areaSouth','areaWest','areaNorth','areaEast'];
@@ -421,9 +488,12 @@ map.on('zoomend',render);
   try{setArea(firstCorner.lat,firstCorner.lng,event.latlng.lat,event.latlng.lng);drawing=false;firstCorner=null;$('drawArea').classList.remove('active');setStatus('Planning rectangle ready.')}
   catch(error){setStatus(error.message,true)}
  });
- function resetCoverageAssessment(){
+ function resetCoverageAssessment({clearCache=false}={}){
+  if(coverageAutoTimer!==null){clearTimeout(coverageAutoTimer);coverageAutoTimer=null}
+  if(coverageAbortController){coverageAbortController.abort();coverageAbortController=null}
   ++coverageRequestVersion;
   ++coverageComparisonRequestVersion;
+  if(clearCache)coverageResultCache.clear();
   layers.coverageAssessment.clearLayers();
   layers.assessmentBoundary.clearLayers();
   $('coverageAssessmentResult').replaceChildren();
@@ -520,7 +590,10 @@ map.on('zoomend',render);
     }
     if(checkbox.checked)coverageSelectedRepeaterIds.add(repeater.public_key);
     else coverageSelectedRepeaterIds.delete(repeater.public_key);
+    persistCoverageSettings();
     renderCoverageRepeaters();
+    const candidate=currentCandidates.find(item=>item.rank===selectedCandidateRank);
+    if(candidate)scheduleAutomaticCoverage(candidate);
    });
    const name=document.createElement('span');name.textContent=repeater.name;
    const key=document.createElement('small');key.textContent=repeater.public_key.slice(0,8);
@@ -559,13 +632,14 @@ map.on('zoomend',render);
   }
   const value=Number(raw);
   if(!Number.isFinite(value))throw Error(`${label} must be a finite number.`);
+  const field=$(id);
+  if(field.min!==''&&value<Number(field.min))throw Error(`${label} must be at least ${field.min}.`);
+  if(field.max!==''&&value>Number(field.max))throw Error(`${label} must be at most ${field.max}.`);
   return value;
  }
  function coverageRadioProfile(prefix){
   const fields={
    transmit_power_dbm:`${prefix}Power`,
-   transmit_antenna_gain_dbi:`${prefix}TxGain`,
-   receive_antenna_gain_dbi:`${prefix}RxGain`,
    transmit_system_loss_db:`${prefix}TxLoss`,
    receive_system_loss_db:`${prefix}RxLoss`,
    receiver_sensitivity_dbm:`${prefix}Sensitivity`
@@ -574,6 +648,11 @@ map.on('zoomend',render);
   for(const [field,id] of Object.entries(fields)){
    const value=coverageNumber(id,field,false);
    if(value!==null)profile[field]=value;
+  }
+  const gain=coverageNumber(`${prefix}Gain`,`${prefix} antenna gain`,false);
+  if(gain!==null){
+   profile.transmit_antenna_gain_dbi=gain;
+   profile.receive_antenna_gain_dbi=gain;
   }
   return Object.keys(profile).length?profile:null;
  }
@@ -652,14 +731,16 @@ map.on('zoomend',render);
  }
  function coverageAssessmentSettings(boundary){
   const scenario=$('coverageScenario').value;
-  const activeIds=scenario==='unknown'?null:scenario==='empty'?[]:[...coverageSelectedRepeaterIds].sort();
-  if(scenario==='selected'&&!activeIds.length)
-   throw Error('Select at least one active directory repeater or choose the explicit empty scenario.');
+  let activeIds=scenario==='unknown'?null:scenario==='empty'?[]:[...coverageSelectedRepeaterIds].sort();
+  if(scenario==='selected'&&!activeIds.length)activeIds=null;
+  const receiverHeight=coverageNumber('coverageReceiverHeight','Survey receiver antenna height',false);
+  if(receiverHeight===null)
+   throw Error('Enter a known survey receiver antenna height in Advanced radio and network assumptions.');
   const settings={
    boundary,
    cell_size_m:coverageNumber('coverageCellSize','Cell size'),
    active_repeater_ids:activeIds,
-   receiver_antenna_height_m:coverageNumber('coverageReceiverHeight','Receiver antenna height'),
+   receiver_antenna_height_m:receiverHeight,
    receiver_radio_profile:coverageRadioProfile('receiverRadio'),
    radio_frequency_mhz:coverageNumber('coverageFrequency','Frequency',false),
    fresnel_clearance_fraction:coverageNumber('coverageFresnel','Fresnel clearance fraction',false),
@@ -675,17 +756,29 @@ map.on('zoomend',render);
   }
   return settings;
  }
- async function runSelectedCandidateCoverage(){
+ function scheduleAutomaticCoverage(candidate){
+  if(coverageAutoTimer!==null)clearTimeout(coverageAutoTimer);
+  $('coverageGainPanel').open=true;
+  $('coverageAssessmentStatus').textContent='Automatic coverage assessment scheduled…';
+  coverageAutoTimer=setTimeout(()=>{
+   coverageAutoTimer=null;
+   if(selectedCandidateRank===candidate.rank)
+    runSelectedCandidateCoverage({automatic:true});
+  },350);
+ }
+ async function runSelectedCandidateCoverage({automatic=false}={}){
   const candidate=currentCandidates.find(item=>item.rank===selectedCandidateRank);
   if(!candidate||!activeResult)return;
+  if(coverageAutoTimer!==null){clearTimeout(coverageAutoTimer);coverageAutoTimer=null}
   ++coverageComparisonRequestVersion;
   $('coverageComparisonResult').replaceChildren();
   updateCoverageComparisonControls();
   const version=++coverageRequestVersion,button=$('runCoverageAssessment');
   button.disabled=true;$('coverageAssessmentStatus').textContent='Screening geographical cells…';
+  let controller=null;
   try{
    const candidateProfile=coverageRadioProfile('candidateRadio');
-   const boundary=coverageBoundaryFromUI();
+   const boundary=automatic?readArea():coverageBoundaryFromUI();
    const body={
     ...coverageAssessmentSettings(boundary),
     proposed_repeater:{
@@ -694,19 +787,44 @@ map.on('zoomend',render);
      radio_profile:candidateProfile
     }
    };
+   const cacheKey=JSON.stringify([activeResult.terrain_status,body]);
+   const cached=coverageResultCache.get(cacheKey);
+   if(cached&&Date.now()-cached.storedAt<30_000){
+    coverageResultCache.delete(cacheKey);coverageResultCache.set(cacheKey,cached);
+    displayCoverageAssessment(cached.result,candidate,boundary);
+    $('coverageAssessmentStatus').textContent='Cached conditional assessment reused for unchanged settings.';
+    return;
+   }
+   coverageResultCache.delete(cacheKey);
+   controller=new AbortController();
+   coverageAbortController=controller;
    const response=await fetch('/api/lab/coverage-assessment',{
-    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),
+    signal:controller.signal
    });
    const result=await response.json();
    if(version!==coverageRequestVersion)return;
    if(!response.ok)throw Error(result.detail||result.error||`Coverage assessment failed (HTTP ${response.status})`);
+   const demStatus=result.terrain_data?.status??null;
+   if(coverageDemStatus!==undefined&&coverageDemStatus!==demStatus)
+    coverageResultCache.clear();
+   coverageDemStatus=demStatus;
+   if(result.computation_limits?.status==='not_reached'){
+    coverageResultCache.set(cacheKey,{result,storedAt:Date.now()});
+    while(coverageResultCache.size>8)
+     coverageResultCache.delete(coverageResultCache.keys().next().value);
+   }
    displayCoverageAssessment(result,candidate,boundary);
   }catch(error){
+   if(error.name==='AbortError')return;
    if(version===coverageRequestVersion){
     $('coverageAssessmentStatus').textContent=error.message;
+    if(error.message.includes('survey receiver antenna height'))
+     $('coverageAdvanced').open=true;
     setStatus(error.message,true);
    }
   }finally{
+   if(controller&&coverageAbortController===controller)coverageAbortController=null;
    if(version===coverageRequestVersion)
     button.disabled=!activeResult||selectedCandidateRank===null;
   }
@@ -832,7 +950,7 @@ map.on('zoomend',render);
   candidateMarkers.clear();currentCandidates=[];selectedCandidateRank=null;
   coverageComparisonSelectedRanks.clear();
   activeResult=null;
-  resetCoverageAssessment();
+  resetCoverageAssessment({clearCache:true});
   renderCoverageComparisonCandidates();
   $('candidateList').replaceChildren();$('candidateDetail').hidden=true;
   $('showAllCandidates').hidden=true;
@@ -1110,6 +1228,7 @@ map.on('zoomend',render);
   if(marker){labMap.flyTo(marker.getLatLng(),Math.min(Math.max(labMap.getZoom(),10),12),{duration:.35});marker.openPopup()}
   invalidatePlannerMap();
   loadCandidateConnections(candidate,requestVersion);
+  scheduleAutomaticCoverage(candidate);
  }
  function renderCandidateList(result){
   currentCandidates=result.candidates||[];

@@ -1655,7 +1655,23 @@ class RepeaterPlannerTests(unittest.TestCase):
             'id="coverageScenario"',
             'id="coverageRepeaterList"',
             'id="runCoverageAssessment"',
+            'id="coverageAdvanced"',
+            'id="candidateRadioGain"',
+            'id="receiverRadioGain"',
+            'id="existingRadioGain"',
+            'value="869"',
+            'value="0.6"',
+            'value="22"',
+            "scheduleAutomaticCoverage(candidate);",
+            "runSelectedCandidateCoverage({automatic:true})",
+            "localStorage.setItem(coverageSettingsStorageKey",
+            "signal:controller.signal",
+            "coverageAbortController.abort()",
+            "if(version!==coverageRequestVersion)return;",
+            "coverageResultCache",
             "fetch('/api/lab/coverage-assessment'",
+            "profile.transmit_antenna_gain_dbi=gain;",
+            "profile.receive_antenna_gain_dbi=gain;",
             'id="coverageComparisonPanel"',
             'id="coverageComparisonCandidateList"',
             'id="runCoverageComparison"',
@@ -1669,6 +1685,12 @@ class RepeaterPlannerTests(unittest.TestCase):
         ):
             with self.subTest(marker=marker):
                 self.assertIn(marker, template)
+        self.assertNotIn('id="candidateRadioTxGain"', template)
+        self.assertNotIn('id="candidateRadioRxGain"', template)
+        selected_candidate = template.split(
+            "function selectCandidate(rank){", 1
+        )[1].split("function renderCandidateList(result){", 1)[0]
+        self.assertIn("scheduleAutomaticCoverage(candidate);", selected_candidate)
 
 
 if __name__ == "__main__":
