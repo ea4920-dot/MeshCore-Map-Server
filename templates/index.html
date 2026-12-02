@@ -25,6 +25,73 @@ header .tabs{display:flex;gap:6px;margin-left:auto}header .tabs button{padding:7
 @media(max-width:380px){ #plannerActions{grid-template-columns:1fr}#plannerActions #planningSettings,#plannerActions #plannerStatus{grid-column:1}#plannerSettingsGrid,#scoreWeights{grid-template-columns:minmax(0,1fr)}#plannerMetrics .metric{padding:6px}.candidate-row{grid-template-columns:28px minmax(0,1fr) auto;padding:8px}}
 #session{min-width:0;width:min(32vw,260px);max-width:100%;flex:0 1 260px}
 @media(max-width:760px){ #session{width:100%;flex:1 1 150px}}
+
+/* UI presentation refresh: styling only; existing controls and event handlers retained. */
+:root{color-scheme:dark;--surface:#101c27;--panel:#182b38;--line:#375262;--ink:#edf5fa;--muted:#b8ccd7;--accent:#45cba1}
+html,body{background:var(--surface);color:var(--ink);font-size:14px;line-height:1.45}
+header{background:#10222e;border-bottom:1px solid var(--line);padding:12px 18px;gap:12px;box-shadow:0 3px 18px #0002;z-index:900}
+header strong{font-size:16px;letter-spacing:.01em}header .muted{font-size:11px;font-weight:500}
+header .tabs{background:#213743;padding:4px;border-radius:12px;gap:3px}
+header .tabs button{border:0;background:transparent;border-radius:9px;padding:9px 15px;font-weight:650}
+header .tabs button.active{background:#287e68;border:0;color:#fff}
+button,select,input{border-radius:9px;border-color:#4b6878;transition:background .15s,border-color .15s,box-shadow .15s}
+button:hover:not(:disabled){background:#355365;border-color:#86a9b8}
+button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid #72d7c2;outline-offset:2px}
+#labView{gap:12px;padding:14px 16px 16px;background:#101c27}
+#plannerToolbar{background:#172a37;border:1px solid var(--line);border-radius:14px;padding:12px}
+#plannerActions{gap:9px}#plannerActions>button{font-weight:650;padding:11px 15px}
+#drawArea{background:#29495b}#planButton:not(:disabled){background:#178665;border-color:#39c49a;color:white;box-shadow:0 3px 12px #0003}
+#planButton:not(:disabled):hover{background:#1d9b76}
+#planningSettings,#areaDetails,#coverageSettingsPanel{background:#1d3341;border:1px solid #3b5969;border-radius:10px;padding:9px 12px}
+#plannerStatus{font-size:13px;color:#d2e4eb;align-self:center}
+#plannerMetrics{gap:10px}#plannerMetrics .metric{border:1px solid var(--line);background:var(--panel);border-radius:12px;padding:11px 13px}
+#plannerMetrics .metric-label{font-size:11px;color:#b7ccd7;letter-spacing:.06em}
+#plannerMetrics .metric-value{font-size:19px;line-height:1.65}
+#terrainBadge{font-size:12px;padding:8px 12px}
+#plannerLayout{grid-template-columns:minmax(0,1fr) minmax(315px,370px);gap:12px}
+#plannerMapPanel{border-radius:14px;border-color:#456170;box-shadow:0 5px 22px #0003}
+#plannerSidebar{gap:12px;padding-right:4px}
+#candidatePanel,#coverageGainPanel,#plannerDiagnosticsPanel,#plannerLimitations{border:1px solid var(--line);border-radius:13px;background:var(--panel);box-shadow:0 3px 12px #0002}
+#candidatePanel h2{font-size:15px;padding:14px 15px;letter-spacing:.01em}
+#candidateEmpty{padding:20px 16px;font-size:13px;line-height:1.6}
+.candidate-row{padding:13px 12px;gap:11px;background:var(--panel);border-bottom-color:#34505f}
+.candidate-row:hover,.candidate-row:focus-visible{background:#254353}
+.candidate-row.selected{background:#254d55;box-shadow:inset 4px 0 #49d4ae}
+.candidate-number{width:30px;height:30px;background:#ff7b94;color:#182631}
+.candidate-score{font-size:15px}.candidate-status{font-size:11px;color:#b6cbd5}
+#candidateDetail{padding:15px;font-size:13px;line-height:1.6}
+.planner-map-legend{font-size:11px;padding:10px 12px;border-radius:11px;line-height:1.9;background:#10222ef2}
+#mapLegend summary{font-size:12px;font-weight:700;cursor:pointer}
+.leaflet-control-zoom a{background:#182f3d!important;color:#fff!important;border-color:#496373!important}
+.toolbar{padding:10px 15px;gap:9px;border-bottom:1px solid #2d4655}
+#notice{padding:8px 15px;background:#302b23;color:#f2d49b}
+@media(max-width:1000px){ #plannerLayout{grid-template-columns:minmax(0,1fr) minmax(270px,320px)}}
+@media(max-width:760px){header{padding:10px}#labView{padding:9px;gap:9px}#plannerToolbar{padding:9px}#plannerLayout{grid-template-columns:1fr;grid-template-rows:52vh max-content}#plannerMapPanel{min-height:320px}#plannerMetrics .metric-value{font-size:16px}#plannerActions>button{padding:10px}#plannerSidebar{overflow:visible}}
+@media(prefers-reduced-motion:reduce){button,select,input{transition:none}}
+
+/* Coverage controls belong to the top toolbar; sidebar is results-only. */
+#coverageSettingsPanel{flex:0 1 auto;min-width:190px;max-width:none}
+#coverageSettingsPanel[open]{flex:1 1 100%;width:100%;max-width:none}
+#coverageSettingsPanel .coverage-intro{color:#b8cbd5;font-size:12px;line-height:1.5}
+#coverageSettingsPanel .coverage-quick-settings{display:grid;grid-template-columns:repeat(2,minmax(170px,240px));gap:10px;padding:8px 0}
+#coverageSettingsPanel .coverage-quick-settings label{display:flex;flex-direction:column;gap:5px;font-size:12px;color:#d7e8ef}
+#coverageSettingsPanel #coverageFields{grid-template-columns:repeat(2,minmax(170px,240px));gap:10px}
+#coverageSettingsPanel #coverageAdvanced{margin-top:10px;border-top:1px solid #395767;padding-top:10px}
+#coverageGainPanel .coverage-intro{line-height:1.5}
+@media(max-width:760px){ #plannerActions #coverageSettingsPanel{grid-column:1/-1;width:100%}#coverageSettingsPanel #coverageFields,#coverageSettingsPanel .coverage-quick-settings{grid-template-columns:1fr 1fr}}
+@media(max-width:420px){ #coverageSettingsPanel #coverageFields,#coverageSettingsPanel .coverage-quick-settings{grid-template-columns:1fr}}
+
+/* Keep original action elements for existing JavaScript and tests, but show only map shortcuts. */
+#plannerActions > #drawArea, #plannerActions > #clearArea, #plannerActions > #planButton{display:none!important}
+/* Quick planner actions: remain visible while navigating the planning map. */
+#plannerQuickActions{position:absolute;z-index:750;left:50%;bottom:16px;transform:translateX(-50%);display:flex;align-items:center;gap:7px;padding:8px;background:#102633f2;border:1px solid #648192;border-radius:13px;box-shadow:0 5px 22px #0009;max-width:calc(100% - 24px);backdrop-filter:blur(8px)}
+#plannerQuickActions button{white-space:nowrap;padding:10px 12px;font-size:13px;font-weight:650;background:#294656;border:1px solid #5a7888}
+#plannerQuickActions button:hover:not(:disabled){background:#365c6e}
+#quickDrawArea.active{background:#197b61;border-color:#56dfb0}
+#quickPlanButton:not(:disabled){background:#158466;border-color:#40c99b;color:#fff}
+#quickPlanButton:hover:not(:disabled){background:#1c9b78}
+#plannerQuickActions button:focus-visible{outline:3px solid #9fe7ff;outline-offset:2px}
+@media(max-width:520px){ #plannerQuickActions{bottom:10px;gap:4px;padding:6px;width:calc(100% - 16px)}#plannerQuickActions button{flex:1;min-width:0;white-space:normal;padding:9px 5px;font-size:11px;line-height:1.2}}
 </style></head><body>
 <header><strong>MeshCore Coverage Map <span class="muted">v0.4.1-dev</span></strong><select id="session" aria-label="Session"><option value="">All sessions</option></select><span id="status">Loading...</span><nav class="tabs" aria-label="Application views"><button id="mapTab" type="button" class="active">Map</button><button id="labTab" type="button">Repeater Planner</button></nav></header>
 <main id="mapView">
@@ -37,11 +104,11 @@ header .tabs{display:flex;gap:6px;margin-left:auto}header .tabs button{padding:7
 <section id="labView" hidden aria-label="Repeater Planner">
  <div id="plannerToolbar">
   <div id="plannerActions">
-   <button id="drawArea" type="button">Draw planning area</button>
+   <button id="drawArea" type="button">Select search area</button>
    <button id="clearArea" type="button">Clear area</button>
-   <button id="planButton" type="button" disabled>Rank candidates</button>
-   <details id="planningSettings"><summary>Planning settings</summary><div id="plannerSettingsGrid">
-    <label>Candidate antenna height (m)<input id="candidateHeight" type="number" min="0" max="1000" step="1" value="10"></label>
+   <button id="planButton" type="button" disabled>Find best locations</button>
+   <details id="planningSettings"><summary>Advanced planning settings</summary><div id="plannerSettingsGrid">
+    <label>Candidate antenna height (m)<input id="candidateHeight" type="number" min="0" max="1000" step="1" value="5"></label>
     <label>Existing repeater height (m)<input id="existingHeight" type="number" min="0" max="1000" step="1" value="10"></label>
     <label>Maximum search radius (km)<input id="searchRadius" type="number" min="0.5" max="50" step="0.5" value="15"></label>
     <label>Recommendations<select id="recommendationCount"><option>3</option><option>4</option><option selected>5</option></select></label>
@@ -55,59 +122,15 @@ header .tabs{display:flex;gap:6px;margin-left:auto}header .tabs button{padding:7
      <label>Relative elevation (%)<input id="weightElevation" type="number" min="0" max="100" step="1" value="5"></label>
     </div>
    </div></details>
-   <details id="coverageSettingsPanel"><summary>Coverage settings</summary></details>
-   <details id="areaDetails"><summary>Planning bounds / coordinates</summary><div id="plannerBoundsGrid">
-    <label>South latitude<input id="areaSouth" type="number" step="any" placeholder="e.g. 51.55"></label>
-    <label>West longitude<input id="areaWest" type="number" step="any" placeholder="e.g. -1.90"></label>
-    <label>North latitude<input id="areaNorth" type="number" step="any" placeholder="e.g. 51.75"></label>
-    <label>East longitude<input id="areaEast" type="number" step="any" placeholder="e.g. -1.50"></label>
-   </div><span id="plannerAreaStatus" role="status">Set a planning rectangle with two map clicks or enter bounds.</span></details>
-   <span id="plannerStatus" role="status">Choose an area to start.</span>
-  </div>
- </div>
- <div id="plannerMetrics" aria-live="polite">
-  <div class="metric"><span class="metric-label">Surveyed distance</span><span id="metricDistance" class="metric-value">— km</span></div>
-  <div class="metric"><span class="metric-label">Packet receptions</span><span id="metricPackets" class="metric-value">—</span></div>
-  <div class="metric"><span class="metric-label">Candidate sites</span><span id="metricCandidates" class="metric-value">—</span></div>
-  <div class="metric"><span class="metric-label">Terrain</span><span id="metricTerrain" class="metric-value">—</span></div>
-  <span id="terrainBadge" aria-live="polite">Terrain status unknown</span>
- </div>
- <div id="plannerLayout">
-  <div id="plannerMapPanel">
-   <div id="labMap" aria-label="Repeater planning map"></div>
-   <label class="hillshade-control" title="Terrain hillshade is not available until a plan is ranked with local DEM data"><input id="hillshadeToggle" type="checkbox" aria-label="Toggle terrain hillshade" disabled> Terrain hillshade</label>
-   <label class="coverage-map-toggle"><input id="coverageOverlayToggle" type="checkbox" checked> Show modelled coverage</label>
-   <details id="mapLegend" class="planner-map-legend" aria-label="Map legend">
-    <summary>Key</summary>
-    <span><i class="legend-square" style="background:#8b7bff"></i> Existing repeater</span>
-    <span><i class="legend-dot" style="background:#44b9e8"></i> Received packet</span>
-    <span><i class="legend-dot" style="background:#70d6a5"></i> Survey route</span>
-    <span><i class="legend-dot" style="background:#ff6f61"></i> Weak / uncertain area</span>
-    <span><i class="legend-dot" style="background:#ff617f"></i> Candidate site</span>
-    <span><i class="legend-line clear"></i> Terrain clear</span>
-    <span><i class="legend-line blocked"></i> Terrain blocked</span>
-    <span><i class="legend-line unassessed"></i> Unassessed · no line if DEM unavailable</span>
-    <span><i class="legend-dot" style="background:#42d17a"></i> Modelled local pass (not confirmed)</span>
-    <span><i class="legend-dot" style="background:#c78aff"></i> Modelled overlap</span>
-    <span><i class="legend-dot" style="background:#f0c45b"></i> Unknown / unresolved</span>
-    <span><i class="legend-dot" style="background:#607985"></i> Screened fail (hidden by default)</span>
-    <span><i class="legend-dot" style="background:#aab5bc"></i> Unassessed area</span>
-   </details>
-  </div>
-  <aside id="plannerSidebar" aria-label="Planning results and diagnostics">
-   <section id="candidatePanel" aria-label="Ranked candidate sites">
-    <h2>Candidate areas <span id="candidateCount" class="muted"></span><button id="showAllCandidates" type="button" hidden>Show all candidates</button></h2>
-    <div id="candidateEmpty" role="status">Draw or enter a planning area, then rank candidates. Candidate areas need site inspection.</div>
-    <div id="candidateList" role="list"></div>
-    <div id="candidateDetail" hidden aria-live="polite"></div>
-   </section>
-    <details id="coverageGainPanel" open>
-     <summary>Coverage estimate · conditional model</summary>
-     <p class="coverage-intro">Coverage is assessed automatically when you select a candidate. Results are conditional model screening, not confirmed radio coverage or an ACK probability.</p>
+   <details id="coverageSettingsPanel"><summary>Coverage settings · antenna &amp; radio</summary>
+    <p class="coverage-intro">Set antenna details here. Coverage squares are calculated after selecting a candidate; unknown radio values remain unassessed.</p>
+    <div class="coverage-quick-settings">
+     <label>Candidate antenna height (m)<input id="coverageHeightShortcut" type="number" min="0" max="1000" step="1" value="5"></label>
+    </div>
      <div id="coverageFields">
       <label>Assessment boundary<select id="coverageBoundaryMode"><option value="planning">Use planning rectangle</option><option value="custom">Custom rectangle</option></select></label>
       <label>Cell size (m)<input id="coverageCellSize" type="number" min="1" step="any" value="1000"></label>
-      <label>Candidate repeater antenna gain (dBi)<input id="candidateRadioGain" type="number" min="-100" max="100" step="any" placeholder="Required"></label>
+      <label>Candidate repeater antenna gain (dBi)<input id="candidateRadioGain" type="number" min="-100" max="100" step="any" value="3" placeholder="Required"></label>
      </div>
      <div id="coverageBounds" hidden>
       <label>South latitude<input id="coverageSouth" type="number" min="-90" max="90" step="any"></label>
@@ -157,7 +180,61 @@ header .tabs{display:flex;gap:6px;margin-left:auto}header .tabs button{padding:7
       </div><p class="coverage-intro">One explicit profile is applied to each selected directory repeater. Directory presence does not establish active status.</p></details>
       <button id="runCoverageAssessment" type="button" disabled>Re-run assessment</button>
      </details>
-     <p id="coverageAntennaNote" class="coverage-intro">Candidate and existing antenna heights use the values in Planning settings.</p>
+   </details>
+   <details id="areaDetails"><summary>Planning bounds / coordinates</summary><div id="plannerBoundsGrid">
+    <label>South latitude<input id="areaSouth" type="number" step="any" placeholder="e.g. 51.55"></label>
+    <label>West longitude<input id="areaWest" type="number" step="any" placeholder="e.g. -1.90"></label>
+    <label>North latitude<input id="areaNorth" type="number" step="any" placeholder="e.g. 51.75"></label>
+    <label>East longitude<input id="areaEast" type="number" step="any" placeholder="e.g. -1.50"></label>
+   </div><span id="plannerAreaStatus" role="status">Set a planning rectangle with two map clicks or enter bounds.</span></details>
+   <span id="plannerStatus" role="status">Choose an area to start.</span>
+  </div>
+ </div>
+ <div id="plannerMetrics" aria-live="polite">
+  <div class="metric"><span class="metric-label">Surveyed distance</span><span id="metricDistance" class="metric-value">— km</span></div>
+  <div class="metric"><span class="metric-label">Packet receptions</span><span id="metricPackets" class="metric-value">—</span></div>
+  <div class="metric"><span class="metric-label">Candidate sites</span><span id="metricCandidates" class="metric-value">—</span></div>
+  <div class="metric"><span class="metric-label">Terrain</span><span id="metricTerrain" class="metric-value">—</span></div>
+  <span id="terrainBadge" aria-live="polite">Terrain status unknown</span>
+ </div>
+ <div id="plannerLayout">
+  <div id="plannerMapPanel">
+   <div id="labMap" aria-label="Repeater planning map"></div>
+   <div id="plannerQuickActions" role="group" aria-label="Quick repeater planning actions">
+    <button id="quickDrawArea" type="button" aria-pressed="false">Select area</button>
+    <button id="quickClearArea" type="button">Clear area</button>
+    <button id="quickPlanButton" type="button" disabled>Find best locations</button>
+   </div>
+   <label class="hillshade-control" title="Terrain hillshade is not available until a plan is ranked with local DEM data"><input id="hillshadeToggle" type="checkbox" aria-label="Toggle terrain hillshade" disabled> Terrain hillshade</label>
+   <label class="coverage-map-toggle"><input id="coverageOverlayToggle" type="checkbox" checked> Show modelled coverage</label>
+   <details id="mapLegend" class="planner-map-legend" aria-label="Map legend">
+    <summary>Key</summary>
+    <span><i class="legend-square" style="background:#8b7bff"></i> Existing repeater</span>
+    <span><i class="legend-dot" style="background:#44b9e8"></i> Received packet</span>
+    <span><i class="legend-dot" style="background:#70d6a5"></i> Survey route</span>
+    <span><i class="legend-dot" style="background:#ff6f61"></i> Weak / uncertain area</span>
+    <span><i class="legend-dot" style="background:#ff617f"></i> Candidate site</span>
+    <span><i class="legend-line clear"></i> Terrain clear</span>
+    <span><i class="legend-line blocked"></i> Terrain blocked</span>
+    <span><i class="legend-line unassessed"></i> Unassessed · no line if DEM unavailable</span>
+    <span><i class="legend-dot" style="background:#42d17a"></i> Modelled local pass (not confirmed)</span>
+    <span><i class="legend-dot" style="background:#c78aff"></i> Modelled overlap</span>
+    <span><i class="legend-dot" style="background:#f0c45b"></i> Unknown / unresolved</span>
+    <span><i class="legend-dot" style="background:#607985"></i> Screened fail (hidden by default)</span>
+    <span><i class="legend-dot" style="background:#aab5bc"></i> Unassessed area</span>
+   </details>
+  </div>
+  <aside id="plannerSidebar" aria-label="Planning results and diagnostics">
+   <section id="candidatePanel" aria-label="Ranked candidate sites">
+    <h2>Recommended locations <span id="candidateCount" class="muted"></span><button id="showAllCandidates" type="button" hidden>Show all candidates</button></h2>
+    <div id="candidateEmpty" role="status">Draw or enter a planning area, then rank candidates. Candidate areas need site inspection.</div>
+    <div id="candidateList" role="list"></div>
+    <div id="candidateDetail" hidden aria-live="polite"></div>
+   </section>
+    <details id="coverageGainPanel" open>
+     <summary>Coverage results · modelled squares</summary>
+     <p class="coverage-intro">Select a candidate to view modelled green coverage squares and unresolved areas. Adjust inputs using Coverage settings above. Green means modelled pass, not confirmed reception.</p>
+     <p id="coverageAntennaNote" class="coverage-intro">Candidate antenna height is set in Coverage settings above; existing repeater height is under Advanced planning settings.</p>
      <div id="coverageAssessmentStatus" role="status">Select a candidate site to enable assessment.</div>
      <div id="coverageAssessmentResult" aria-live="polite"></div>
      <details id="coverageComparisonPanel">
@@ -348,6 +425,14 @@ map.on('zoomend',render);
  let visibilityWasVisible=false,candidateLayerWasVisible=true,repeaterLayerWasVisible=true,selectedConnectionId=null;
  const candidateMarkers=new Map(),connectionLines=new Map();
  restoreCoverageSettings();
+ $('coverageHeightShortcut').value=$('candidateHeight').value;
+ $('coverageHeightShortcut').addEventListener('input',()=>{
+  $('candidateHeight').value=$('coverageHeightShortcut').value;
+  $('candidateHeight').dispatchEvent(new Event('input',{bubbles:true}));
+ });
+ $('candidateHeight').addEventListener('input',()=>{
+  $('coverageHeightShortcut').value=$('candidateHeight').value;
+ });
  const layerControl=L.control.layers(null,{
   'Planning boundary':layers.area,'Surveyed routes':layers.routes,'Received packets':layers.receptions,
   'Weak reception samples':layers.weak,'Surveyed uncertain areas':layers.uncertain,
@@ -1414,6 +1499,24 @@ map.on('zoomend',render);
    }
   }finally{button.disabled=!areaBounds}
  };
+})();
+</script>
+<script>
+// Map shortcuts delegate to the existing planning buttons; no duplicate planner logic.
+(function(){
+ const pairs=[['drawArea','quickDrawArea'],['clearArea','quickClearArea'],['planButton','quickPlanButton']];
+ for(const [sourceId,shortcutId] of pairs){
+  const source=document.getElementById(sourceId),shortcut=document.getElementById(shortcutId);
+  if(!source||!shortcut)continue;
+  const sync=()=>{
+   shortcut.disabled=source.disabled;
+   shortcut.classList.toggle('active',source.classList.contains('active'));
+   if(shortcutId==='quickDrawArea')shortcut.setAttribute('aria-pressed',String(source.classList.contains('active')));
+  };
+  shortcut.addEventListener('click',()=>{if(!source.disabled)source.click();sync();});
+  new MutationObserver(sync).observe(source,{attributes:true,attributeFilter:['disabled','class']});
+  sync();
+ }
 })();
 </script>
 </body></html>
