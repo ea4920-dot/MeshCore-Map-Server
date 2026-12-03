@@ -2135,6 +2135,18 @@ register_stage_b_pair_endpoint(
     total_paths=MAX_COVERAGE_COMPARISON_PATH_EVALUATIONS,
 )
 
+# Stage B4.5a: opt-in single-site RF resolution diagnostic.
+from stage_b_resolution_endpoint import register_stage_b_resolution_endpoint
+register_stage_b_resolution_endpoint(
+    app, validate=validate_coverage_assessment_request,
+    assess=run_coverage_assessment, open_dem=_open_dem,
+    dem_directory=dem_directory, connect_readonly=connect_readonly,
+    budget_factory=create_terrain_work_budget,
+    terrain_units=COVERAGE_TERRAIN_WORK_UNITS,
+    deadline_seconds=COVERAGE_ASSESSMENT_TIME_LIMIT_SECONDS,
+    total_paths=MAX_COVERAGE_COMPARISON_PATH_EVALUATIONS,
+)
+
 @app.get('/')
 def home(): return render_template('index.html')
 

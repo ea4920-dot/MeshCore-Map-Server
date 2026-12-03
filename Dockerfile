@@ -31,6 +31,7 @@ COPY stage_b_evidence_weights.py .
 COPY stage_b_search.py .
 COPY stage_b_search_assessment.py .
 COPY stage_b_search_endpoint.py .
+COPY stage_b_resolution_endpoint.py .
 COPY stage_b_pair_comparison.py .
 COPY stage_b_pair_endpoint.py .
 COPY stage_b_site_selection.py .

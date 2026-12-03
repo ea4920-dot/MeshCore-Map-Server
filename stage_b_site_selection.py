@@ -99,6 +99,36 @@ def select_evidence_aware_sites(candidates, cells, count=5):
         priority[r['backhaul_state']],
         str(r['id']),
     ))
+    # Stage B4.7: describe diversity relative to higher-ranked alternatives.
+    # This is not combined-network coverage or multi-site optimisation.
+    covered_by_higher = set()
+    states_by_id = {site['id']: site.get('cell_states', {}) for site in candidates}
+
+    for result in results:
+        passing = {
+            cell_id for cell_id, state
+            in states_by_id[result['id']].items()
+            if state == 'pass'
+        }
+
+        shared = passing & covered_by_higher
+        distinct = passing - covered_by_higher
+
+        shared_area = sum(cell_map[key][0] for key in shared)
+        distinct_area = sum(cell_map[key][0] for key in distinct)
+        weighted_distinct = sum(
+            cell_map[key][0] * cell_map[key][2]
+            for key in distinct
+        )
+
+        result['shared_with_higher_ranked_area_m2'] = shared_area
+        result['distinct_from_higher_ranked_area_m2'] = distinct_area
+        result['weighted_distinct_area_m2'] = weighted_distinct
+        result['diversity_reference'] = 'higher_ranked_individual_sites'
+        result['diversity_is_network_gain'] = False
+
+        covered_by_higher.update(passing)
+
     return {
         'status': 'stage_b_experimental_individual_site_evidence',
         'note': 'Predicted local coverage only. Screened-clear backhaul is not verified activity or connectivity. Unknown existing coverage is not failure. Sites are ranked individually; combination optimisation is Stage C.',
