@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MeshCore Coverage Map v0.6.0-test11</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MeshCore Coverage Map v0.6.0-test12</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
 *{box-sizing:border-box}html,body{height:100%;margin:0;background:#101820;color:#e9f1f6;font:14px system-ui,-apple-system,sans-serif}body{display:flex;flex-direction:column}header{display:flex;gap:8px;align-items:center;padding:10px;flex-wrap:wrap;background:#172631}strong{margin-right:8px}select,input,button{padding:9px;background:#263d4d;color:white;border:1px solid #587080;border-radius:7px;font:inherit}input{font-size:16px;min-width:100px;flex:1}button{cursor:pointer}button.active{background:#197c55;border-color:#43b78a}button:disabled{opacity:.45;cursor:default}.toolbar{display:flex;align-items:center;gap:7px;flex-wrap:wrap;padding:7px 10px;background:#1c2b36}.toolbar label{display:flex;align-items:center;gap:4px}#map{flex:1;min-height:230px}.leaflet-container{background:#253b4a}#status{font-size:12px;color:#c4d6e1}#notice{padding:5px 10px;color:#f1c078;font-size:12px}.legend{background:#142631;color:#fff;padding:8px;border-radius:6px;font-size:12px;line-height:1.7;max-width:260px}.legend-row{display:flex;align-items:center;gap:6px}.swatch{display:inline-block;width:12px;height:12px;border-radius:50%;flex:none}.muted{color:#9aafbd}#repeaterChooser{position:relative;flex:1 1 300px;max-width:510px}#search{width:100%}#choices{position:absolute;z-index:1200;top:100%;left:0;right:0;max-height:230px;overflow-y:auto;background:#1a303d;border:1px solid #587080;border-radius:7px;box-shadow:0 6px 20px #0008}#choices[hidden]{display:none}.choice{display:flex;align-items:center;gap:9px;width:100%;text-align:left;border:0;border-radius:0;background:transparent;padding:10px}.choice:hover,.choice:focus-visible{background:#304e5e}.choice .swatch{width:13px;height:13px}.choice small{margin-left:auto;color:#bbccd5}#selected{display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-height:25px} .chip{display:flex;align-items:center;gap:6px;background:#304451;border:1px solid #4a6677;border-radius:20px;padding:4px 7px;font-size:12px}.chip button{padding:0 3px;border:0;background:none;font-size:16px;line-height:1}#overlapCount{font-size:12px;color:#f0d787}#limitNote{font-size:12px;color:#f0d787}
@@ -124,36 +124,6 @@ details[id=planningSettings],#areaDetails{flex:0 1 auto}
 @media(max-width:900px){ #coverageSettingsPanel .coverage-quick-settings{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:420px){ #coverageSettingsPanel .coverage-quick-settings{grid-template-columns:1fr}}
 
-/* Stage A: coverage controls, full-width map, evidence, results, then expert options. */
-#labView{display:flex;flex-direction:column;gap:12px;overflow:auto;align-content:initial}
-#labView[hidden]{display:none!important}
-#plannerToolbar{order:0}
-#plannerActions{display:flex;flex-direction:column;align-items:stretch}
-#plannerActions #coverageSettingsPanel{width:100%;max-width:none;flex:none}
-#plannerActions #plannerStatus{flex:none}
-#plannerLayout{display:contents}
-#plannerMapPanel{order:2;width:100%;height:min(70vh,750px);min-height:430px;max-height:none;flex:none}
-#plannerMetrics{order:4;grid-template-columns:repeat(4,minmax(0,1fr)) auto}
-#plannerSidebar{order:6;overflow:visible;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:12px;padding:0}
-#plannerSidebar #candidatePanel{grid-column:1/-1}
-#plannerSidebar #coverageGainPanel{grid-column:1/-1}
-#expertSettings{order:7;background:#172a37;border:1px solid #3b5969;border-radius:12px;padding:12px 15px}
-#expertSettings>summary{cursor:pointer;font-weight:700}
-#expertSettings>details{margin-top:10px;padding:10px;border:1px solid #3b5969;border-radius:9px}
-#expertSettings #coverageAdvancedFields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-#expertSettings #coverageAdvancedFields label{display:flex;flex-direction:column;gap:4px}
-#expertSettings #coverageFields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-#expertSettings input,#expertSettings select{max-width:100%}
-#expertSettings #coverageAdvanced .coverage-intro{line-height:1.5;color:#b8cbd5}
-.stage-a-section-title{font-size:15px;margin:0 2px;color:#e5f3f7}
-#plannerToolbar+.stage-a-section-title{order:1}
-#plannerMapPanel+.stage-a-section-title{order:3}
-#plannerMetrics+.stage-a-section-title{order:5}
-#plannerSidebar{min-width:0}
-@media(max-width:760px){ #labView{display:flex;flex-direction:column}#plannerMapPanel{height:56vh;min-height:340px}#plannerMetrics{grid-template-columns:repeat(2,minmax(0,1fr))}#plannerSidebar{display:flex;flex-direction:column}#plannerSidebar>*{width:100%}#expertSettings #coverageAdvancedFields,#expertSettings #coverageFields{grid-template-columns:1fr}}
-
-#stageAMapHeading{order:1}#stageAMetricsHeading{order:3}
-
 /* Stage B2: optional experimental comparison panel */
 .stage-b-panel{border:1px solid #3b5969;border-radius:10px;background:#172b38;padding:12px;margin:8px 0}
 .stage-b-panel>summary{cursor:pointer;font-weight:700}
@@ -168,60 +138,56 @@ details[id=planningSettings],#areaDetails{flex:0 1 auto}
 .stage-b-difference-legend i{display:inline-block;width:13px;height:13px;border-radius:2px;border:1px solid #ffffff66}
 .stage-b-difference-legend small{flex-basis:100%;color:#b8cbd5}
 
-/* Stage B3.9: unified typography, controls and responsive result columns. */
-#labView{--planner-font:14px;--planner-small:12px;--planner-control:42px;font-size:var(--planner-font);line-height:1.5;gap:12px}
-#labView button,#labView select,#labView input:not([type=checkbox]),#labView textarea{font-family:inherit;font-size:14px;line-height:1.3;min-height:var(--planner-control);padding:9px 12px;max-width:100%;box-sizing:border-box}
-#labView input[type=checkbox]{flex:none;width:16px;height:16px;min-width:16px;min-height:16px;margin:0 7px 0 0;accent-color:#52cbaa}
-#labView label{font-size:13px;line-height:1.45;min-width:0}
-#labView .coverage-intro,#labView small,#labView .candidate-status,#labView .focus-note{font-size:12px;line-height:1.5}
-#labView summary{font-size:14px;line-height:1.45}
-#labView .stage-a-section-title{font-size:18px;line-height:1.4;margin:4px 2px}
-#labView #candidatePanel h2{font-size:16px;line-height:1.4;margin:0}
-#labView #plannerMapPanel{height:clamp(400px,65vh,740px);min-height:400px;max-height:none}
-#labView #plannerSidebar{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-auto-flow:row;grid-auto-rows:max-content;align-items:start;gap:12px;min-width:0;overflow:visible;padding:0}
-#labView #plannerSidebar>*{min-width:0;width:100%;max-width:100%;grid-column:auto;grid-row:auto;align-self:start;position:relative}
-#labView #plannerSidebar #candidatePanel{grid-column:1;grid-row:1}
-#labView #plannerSidebar #coverageGainPanel{grid-column:2;grid-row:1}
-#labView #plannerSidebar #wholeAreaPanel{grid-column:1;grid-row:2}
-#labView #plannerSidebar #observedRepeatersPanel{grid-column:1;grid-row:3}
-#labView #plannerSidebar #stageBRecommendations{grid-column:2;grid-row:2 / span 3}
-#labView #plannerSidebar #plannerDiagnosticsPanel{grid-column:1;grid-row:4}
-#labView #plannerSidebar #plannerLimitations{grid-column:1 / -1;grid-row:5}
-#labView #plannerSidebar .stage-b-panel{margin:0}
-#labView #stageBPairPanel label{display:inline-flex;flex-direction:column;vertical-align:top;gap:5px;margin:5px 8px 8px 0;max-width:100%}
-#labView #stageBPairPanel select{width:min(100%,320px)}
-#labView #stageBPairPanel [role=group]{display:flex;flex-wrap:wrap;gap:7px;margin:10px 0}
-#labView #stageBPairPanel [role=group] button{flex:0 1 auto}
+/* Stage B3.9 structural layout: document order is authoritative. */
+#labView{display:flex;flex-direction:column;gap:12px;overflow-x:hidden;overflow-y:auto;min-width:0;padding:12px 16px 18px}
+#labView[hidden]{display:none!important}
+#labView > *{flex:none;min-width:0;max-width:100%;order:initial}
+#labView #plannerToolbar{display:block;min-width:0}
+#labView #plannerActions{display:flex;flex-direction:column;align-items:stretch;min-width:0}
+#labView #plannerActions #coverageSettingsPanel{flex:none;width:100%;max-width:none;min-width:0}
+#labView #plannerActions #plannerStatus{flex:none}
+#labView #plannerLayout{display:flex;flex-direction:column;gap:12px;min-width:0;min-height:0}
+#labView #plannerMapPanel{position:relative;flex:none;width:100%;height:clamp(340px,65vh,740px);min-height:340px;max-height:none}
+#labView #stageAMetricsHeading{margin:4px 2px 0;font-size:17px}
+#labView #plannerMetrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;min-width:0}
+#labView #plannerMetrics .metric{min-width:0}
+#labView #terrainBadge{grid-column:1/-1;justify-self:start;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+#labView #plannerSidebar{display:flex;flex-direction:column;gap:12px;overflow:visible;padding:0;width:100%;min-width:0}
+#labView #plannerSidebar > *{display:block;position:static;flex:none;min-width:0;width:100%;max-width:100%;margin:0;align-self:stretch}
+#labView #candidatePanel h2{font-size:16px}
+#labView #coverageGainPanel > summary,#labView #stageBRecommendations > summary,#labView #observedRepeatersPanel > summary,#labView #wholeAreaPanel > summary{font-size:15px}
+#labView #expertSettings{background:#172a37;border:1px solid #3b5969;border-radius:12px;padding:12px 15px;min-width:0}
+#labView #expertSettings > summary{cursor:pointer;font-weight:700;font-size:15px}
+#labView #expertSettings > details{margin-top:10px;padding:10px;border:1px solid #3b5969;border-radius:9px}
+#labView #expertSettings #coverageAdvancedFields,#labView #expertSettings #coverageFields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#labView #expertSettings #coverageAdvancedFields label{display:flex;flex-direction:column;gap:4px}
+#labView .stage-a-section-title{font-size:17px;margin:4px 2px 0;color:#e5f3f7}
+#labView #coverageSettingsPanel .coverage-quick-settings{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+#labView #coverageSettingsPanel .coverage-quick-settings label{min-width:0}
+#labView input:not([type=checkbox]),#labView select,#labView textarea{max-width:100%;min-width:0;box-sizing:border-box}
+#labView #coverageSettingsPanel input,#labView #coverageSettingsPanel select,#labView #expertSettings input,#labView #expertSettings select{width:100%}
+#labView #stageBPairPanel label{display:inline-flex;flex-direction:column;gap:5px;min-width:0;max-width:100%;margin:6px 10px 8px 0}
+#labView #stageBPairPanel select{width:min(100%,340px);min-width:0}
+#labView #stageBPairPanel [role=group]{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
 #labView #stageBPairResults,#labView #stageBExploreResults,#labView #stageBResults{overflow-wrap:anywhere}
-#labView #stageBPairResults pre,#labView #coverageAssessmentResult pre{max-width:100%;overflow:auto}
-#labView #plannerQuickActions{max-width:calc(100% - 24px);flex-wrap:wrap;justify-content:center}
-#labView #plannerQuickActions button{min-height:40px;font-size:13px;padding:9px 12px}
-#labView .candidate-row{min-height:62px;padding:10px 12px;font-size:14px}
-#labView #plannerMetrics .metric-value{font-size:18px;line-height:1.35}
-#labView #plannerMetrics .metric-label{font-size:11px}
-#labView #coverageSettingsPanel .coverage-quick-settings{grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
-#labView #coverageSettingsPanel .coverage-quick-settings label{font-size:13px}
-#labView #expertSettings{min-width:0}
-#labView #expertSettings input,#labView #expertSettings select{width:100%;min-width:0}
-@media(max-width:1050px){
- #labView #plannerSidebar{grid-template-columns:minmax(0,1fr)}
- #labView #plannerSidebar>* ,#labView #plannerSidebar #candidatePanel,#labView #plannerSidebar #coverageGainPanel,#labView #plannerSidebar #wholeAreaPanel,#labView #plannerSidebar #observedRepeatersPanel,#labView #plannerSidebar #stageBRecommendations,#labView #plannerSidebar #plannerDiagnosticsPanel,#labView #plannerSidebar #plannerLimitations{grid-column:1;grid-row:auto}
- #labView #coverageSettingsPanel .coverage-quick-settings{grid-template-columns:repeat(2,minmax(0,1fr))}
-}
-@media(max-width:600px){
+#labView pre{max-width:100%;overflow:auto}
+#labView #plannerQuickActions{max-width:calc(100% - 20px);flex-wrap:wrap;justify-content:center}
+#labView #plannerSidebar .stage-b-panel{margin:0}
+@media(max-width:950px){ #labView #coverageSettingsPanel .coverage-quick-settings{grid-template-columns:repeat(2,minmax(0,1fr))} }
+@media(max-width:650px){
  #labView{padding:8px;gap:10px}
  #labView #plannerMapPanel{height:55vh;min-height:340px}
- #labView #plannerQuickActions{bottom:8px;width:calc(100% - 16px);gap:5px;padding:6px}
- #labView #plannerQuickActions button{flex:1 1 42%;min-width:0;font-size:12px;white-space:normal;padding:8px 5px}
- #labView #quickExploreHint{display:none!important}
- #labView #coverageSettingsPanel .coverage-quick-settings{grid-template-columns:minmax(0,1fr)}
  #labView #plannerMetrics{grid-template-columns:repeat(2,minmax(0,1fr))}
- #labView #terrainBadge{grid-column:1/-1;justify-self:start}
- #labView #plannerSidebar{gap:10px}
+ #labView #coverageSettingsPanel .coverage-quick-settings{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #labView #expertSettings #coverageAdvancedFields,#labView #expertSettings #coverageFields{grid-template-columns:minmax(0,1fr)}
+ #labView #plannerQuickActions{bottom:8px;width:calc(100% - 16px);gap:5px;padding:6px}
+ #labView #plannerQuickActions button{flex:1 1 42%;min-width:0;white-space:normal;padding:8px 5px;font-size:12px}
+ #labView #quickExploreHint{display:none!important}
  #labView #stageBPairPanel label,#labView #stageBPairPanel select{width:100%;margin-right:0}
 }
+@media(max-width:420px){ #labView #coverageSettingsPanel .coverage-quick-settings{grid-template-columns:minmax(0,1fr)} }
 </style></head><body>
-<header><strong>MeshCore Coverage Map <span class="muted">v0.6.0-test11</span></strong><select id="session" aria-label="Session"><option value="">All sessions</option></select><span id="status">Loading...</span><nav class="tabs" aria-label="Application views"><button id="mapTab" type="button" class="active">Map</button><button id="labTab" type="button">Repeater Planner</button></nav></header>
+<header><strong>MeshCore Coverage Map <span class="muted">v0.6.0-test12</span></strong><select id="session" aria-label="Session"><option value="">All sessions</option></select><span id="status">Loading...</span><nav class="tabs" aria-label="Application views"><button id="mapTab" type="button" class="active">Map</button><button id="labTab" type="button">Repeater Planner</button></nav></header>
 <main id="mapView">
 <div class="toolbar"><label for="search">Heard repeaters:</label><div id="repeaterChooser"><input id="search" type="search" placeholder="Search and select up to 8..." autocomplete="off" aria-label="Search heard repeaters" aria-expanded="false"><div id="choices" hidden></div></div><span id="selectionCount">0 / 8 selected</span><button id="clear" type="button">Clear</button><span id="limitNote" role="status"></span></div>
 <div class="toolbar" id="selected" aria-label="Selected repeaters"><span class="muted">All receptions (no repeater filter)</span></div>
@@ -268,13 +234,15 @@ details[id=planningSettings],#areaDetails{flex:0 1 auto}
     <small style="display:block;color:#b7c8d2;margin-top:5px">Predictions are not confirmed radio reception. Hidden layers may not be visible.</small>
    </details>
   </div>
+ <h2 id="stageAMetricsHeading" class="stage-a-section-title">Survey and terrain results</h2>
+ <div id="plannerMetrics" aria-live="polite">
+  <div class="metric"><span class="metric-label">Surveyed distance</span><span id="metricDistance" class="metric-value">— km</span></div>
+  <div class="metric"><span class="metric-label">Packet receptions</span><span id="metricPackets" class="metric-value">—</span></div>
+  <div class="metric"><span class="metric-label">Candidate sites</span><span id="metricCandidates" class="metric-value">—</span></div>
+  <div class="metric"><span class="metric-label">Terrain</span><span id="metricTerrain" class="metric-value">—</span></div>
+  <span id="terrainBadge" aria-live="polite">Terrain status unknown</span>
+ </div>
   <aside id="plannerSidebar" aria-label="Planning results and diagnostics">
-   <details id="wholeAreaPanel" style="border:1px solid #3b5969;border-radius:10px;padding:10px;background:#1d3341">
-    <summary style="cursor:pointer;font-weight:650">Compare whole-area locations · experimental</summary>
-    <p class="coverage-intro">An alternative set of sites selected for additional access to weak or uncertain surveyed cells. This is a distance-based comparison, NOT radio coverage, green squares, or confirmed backhaul.</p>
-    <label style="display:flex;align-items:center;gap:8px;font-size:12px"><input type="checkbox" id="wholeAreaShowMarkers"> Show alternative locations on map</label>
-    <div id="wholeAreaResults" role="status" style="font-size:12px;line-height:1.6;margin-top:8px">Run Find Best Locations to compare.</div>
-   </details>
    <section id="candidatePanel" aria-label="Ranked candidate sites">
     <h2>Recommended locations <span id="candidateCount" class="muted"></span><button id="showAllCandidates" type="button" hidden>Show all candidates</button></h2>
     <div id="candidateEmpty" role="status">Draw or enter a planning area, then rank candidates. Candidate areas need site inspection.</div>
@@ -303,6 +271,12 @@ details[id=planningSettings],#areaDetails{flex:0 1 auto}
     <p class="coverage-intro">Probabilistic last-hop route-hash matches from wardriving packets. These do not verify transmitter identity, activity or backhaul.</p>
     <div id="observedRepeatersStatus" role="status">Run Find Best Locations to review reception evidence.</div>
     <div id="observedRepeatersList"></div>
+   </details>
+   <details id="wholeAreaPanel" style="border:1px solid #3b5969;border-radius:10px;padding:10px;background:#1d3341">
+    <summary style="cursor:pointer;font-weight:650">Compare whole-area locations · experimental</summary>
+    <p class="coverage-intro">An alternative set of sites selected for additional access to weak or uncertain surveyed cells. This is a distance-based comparison, NOT radio coverage, green squares, or confirmed backhaul.</p>
+    <label style="display:flex;align-items:center;gap:8px;font-size:12px"><input type="checkbox" id="wholeAreaShowMarkers"> Show alternative locations on map</label>
+    <div id="wholeAreaResults" role="status" style="font-size:12px;line-height:1.6;margin-top:8px">Run Find Best Locations to compare.</div>
    </details>
    <details id="stageBRecommendations" class="stage-b-panel">
     <summary>Coverage-aware recommendations · experimental</summary>
@@ -344,14 +318,6 @@ details[id=planningSettings],#areaDetails{flex:0 1 auto}
    <details id="plannerDiagnosticsPanel"><summary>Evidence diagnostics</summary><div id="plannerDiagnostics">No planning evidence loaded.</div></details>
    <details id="plannerLimitations"><summary>Limitations</summary><div id="plannerLimitationsText">Scores are relative planning priorities, not probabilities or radio-coverage predictions. Surveyed cells without receptions are uncertain; no packet in a surveyed area is not proof of a dead zone. Route hashes are probabilistic; no packets are transmitted.</div></details>
   </aside>
- </div>
- <h2 id="stageAMetricsHeading" class="stage-a-section-title">Survey and terrain results</h2>
- <div id="plannerMetrics" aria-live="polite">
-  <div class="metric"><span class="metric-label">Surveyed distance</span><span id="metricDistance" class="metric-value">— km</span></div>
-  <div class="metric"><span class="metric-label">Packet receptions</span><span id="metricPackets" class="metric-value">—</span></div>
-  <div class="metric"><span class="metric-label">Candidate sites</span><span id="metricCandidates" class="metric-value">—</span></div>
-  <div class="metric"><span class="metric-label">Terrain</span><span id="metricTerrain" class="metric-value">—</span></div>
-  <span id="terrainBadge" aria-live="polite">Terrain status unknown</span>
  </div>
  <details id="expertSettings" aria-label="Advanced and expert settings">
   <summary>Advanced / Expert Settings</summary>
