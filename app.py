@@ -1560,6 +1560,9 @@ def lab_plan():
         return jsonify(error='Planning limit exceeded', detail=str(error)), 413
     except (OSError, ValueError) as error:
         return jsonify(error='Planning failed', detail=str(error)), 400
+    result['observed_repeaters']['scan_capped'] = scan_capped
+    if scan_capped:
+        result['observed_repeaters']['status'] = 'partial'
     result['observation_scan_capped'] = scan_capped
     if scan_capped:
         result['evidence_warnings'] = [
@@ -1628,6 +1631,91 @@ def lab_plan():
             ),
         }
     return jsonify(result)
+
+
+@app.post('/api/lab/stage-b/assess-shortlist')
+def lab_stage_b_shortlist():
+    """Opt-in coverage-aware assessment of sites returned by the legacy planner.
+
+    Client supplies the legacy planner candidate list and explicit assessment
+    configuration. This endpoint does not alter /api/lab/plan or claim that
+    directory repeaters are active. Results are experimental, not verified links.
+    """
+    from stage_b_assessment_runner import assess_and_rank_shortlist
+
+    document = request.get_json(silent=True)
+    if not isinstance(document, dict) or set(document) != {'candidates', 'assessment'}:
+        return jsonify(error='Expected candidates and assessment objects'), 400
+    supplied = document['candidates']
+    if not isinstance(supplied, list) or not 1 <= len(supplied) <= 5:
+        return jsonify(error='Select 1 to 5 planner candidates'), 400
+    if not isinstance(document['assessment'], dict):
+        return jsonify(error='Assessment settings must be an object'), 400
+    # The existing request validator is authoritative for all RF/grid limits.
+    # A placeholder proposed site is supplied only to validate shared settings.
+    try:
+        proposed = document['assessment'].get('proposed_repeater')
+        if not isinstance(proposed, dict):
+            raise ValueError('Assessment must contain proposed_repeater settings')
+        shortlist = []
+        for index, item in enumerate(supplied):
+            if not isinstance(item, dict) or set(item) - {'rank', 'lat', 'lon', 'score'}:
+                raise ValueError('Candidates must be planner rank, lat, lon and score')
+            rank = item.get('rank')
+            if isinstance(rank, bool) or not isinstance(rank, int) or not 1 <= rank <= 441:
+                raise ValueError('Invalid planner candidate rank')
+            score = item.get('score')
+            if isinstance(score, bool) or not isinstance(score, (int, float)) or not math.isfinite(score) or not 0 <= score <= 100:
+                raise ValueError('Invalid legacy candidate score')
+            lat, lon = item.get('lat'), item.get('lon')
+            if any(isinstance(x, bool) or not isinstance(x, (int, float)) or not math.isfinite(x) for x in (lat, lon)):
+                raise ValueError('Invalid candidate coordinates')
+            if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+                raise ValueError('Candidate coordinates outside valid range')
+            shortlist.append({'candidate_id': f'planner-rank-{rank}',
+                              'coordinates': [lat, lon],
+                              'antenna_height_m': proposed.get('antenna_height_m'),
+                              'radio_profile': proposed.get('radio_profile'),
+                              'legacy_score': score})
+        if len({site['candidate_id'] for site in shortlist}) != len(shortlist):
+            raise ValueError('Duplicate planner ranks')
+        settings = validate_coverage_assessment_request(document['assessment'])
+        # A selected active scenario must be explicit, never inferred from the directory.
+        directory_rows = None
+        if settings['active_repeater_ids']:
+            with closing(connect_readonly()) as connection:
+                directory_rows = connection.execute(
+                    'SELECT public_key,name,lat,lon FROM repeaters ORDER BY public_key LIMIT ?',
+                    (MAX_ASSESSMENT_DIRECTORY_SCAN + 1,),
+                ).fetchall()
+            if len(directory_rows) > MAX_ASSESSMENT_DIRECTORY_SCAN:
+                raise PlanningLimitError('Repeater directory scan limit exceeded')
+        datasets, terrain_status, terrain_warning = _open_dem(dem_directory())
+        try:
+            shared = dict(directory_rows=directory_rows, datasets=datasets,
+                          terrain_status=terrain_status, terrain_warning=terrain_warning,
+                          budget=create_terrain_work_budget(maximum=COVERAGE_TERRAIN_WORK_UNITS),
+                          deadline=time.monotonic() + COVERAGE_ASSESSMENT_TIME_LIMIT_SECONDS,
+                          existing_state_cache={})
+            output = assess_and_rank_shortlist(settings, shortlist, run_coverage_assessment,
+                                               shared_kwargs=shared, count=len(shortlist),
+                                               per_candidate_path_limit=min(settings['max_path_evaluations'],
+                                                   max(1, MAX_COVERAGE_COMPARISON_PATH_EVALUATIONS // len(shortlist))))
+        finally:
+            for dataset in datasets:
+                dataset.close()
+        # Avoid exposing per-cell geometries in this experimental summary.
+        output.pop('comparison', None)
+        return jsonify(output)
+    except PlanningLimitError as error:
+        return jsonify(error='Stage B assessment limit exceeded', detail=str(error)), 413
+    except CoverageAssessmentDirectoryError as error:
+        return jsonify(error='Active repeater scenario unavailable', detail=str(error)), 422
+    except (ValueError, TypeError, KeyError) as error:
+        return jsonify(error='Invalid Stage B assessment request', detail=str(error)), 400
+    except OSError:
+        app.logger.exception('Stage B terrain unavailable')
+        return jsonify(error='Stage B terrain unavailable'), 503
 
 
 @app.post('/api/lab/connections')
@@ -2015,6 +2103,19 @@ def lab_terrain_hillshade():
     finally:
         for dataset in datasets:
             dataset.close()
+
+# Stage B3 opt-in search: independent of the legacy planning endpoint.
+from stage_b_search_endpoint import register_stage_b_search
+register_stage_b_search(
+    app, connect_readonly=connect_readonly,
+    validate_coverage_assessment_request=validate_coverage_assessment_request,
+    run_coverage_assessment=run_coverage_assessment,
+    open_dem=_open_dem, dem_directory=dem_directory,
+    create_terrain_work_budget=create_terrain_work_budget,
+    terrain_work_units=COVERAGE_TERRAIN_WORK_UNITS,
+    time_limit_seconds=COVERAGE_ASSESSMENT_TIME_LIMIT_SECONDS,
+    max_total_paths=MAX_COVERAGE_COMPARISON_PATH_EVALUATIONS,
+)
 
 @app.get('/')
 def home(): return render_template('index.html')

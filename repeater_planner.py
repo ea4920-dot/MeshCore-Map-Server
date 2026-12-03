@@ -399,6 +399,68 @@ def _survey_summary(track_by_session):
     }
 
 
+def summarize_observed_repeaters(rows, directory, area, *, scan_capped=False):
+    """Summarise unique last-hop route matches inside the planning rectangle.
+
+    Uses the same hash classifier and observation signature as planning evidence.
+    Matches are probabilistic; no transmitter identity or activity is verified.
+    """
+    index = build_index(directory)
+    by_key = {row.get("public_key"): row for row in directory}
+    seen = set()
+    counts = {}
+    ambiguous = unmatched = invalid = duplicate = 0
+    scanned = 0
+    for row in rows:
+        if row.get("kind") != "packet":
+            continue
+        scanned += 1
+        position = _row_position(row)
+        if position is None or not _inside_area(*position, area):
+            continue
+        rssi = _finite_number(row.get("rssi"))
+        if rssi is None or not -200 <= rssi <= 20:
+            invalid += 1
+            continue
+        lat, lon = position
+        signature = (row.get("session_id"), row.get("ts"), round(lat, 6),
+                     round(lon, 6), round(rssi, 2),
+                     (row.get("payload_hex") or "").lower(), row.get("node_id"))
+        if signature in seen:
+            duplicate += 1
+            continue
+        seen.add(signature)
+        identity = classify(row.get("payload_hex"), index)
+        key = identity.get("repeater_key")
+        if identity.get("evidence") == "ambiguous":
+            ambiguous += 1
+        elif key and key in by_key:
+            item = counts.setdefault(key, {"observations": 0, "sessions": set()})
+            item["observations"] += 1
+            if row.get("session_id") is not None:
+                item["sessions"].add(str(row["session_id"]))
+        else:
+            unmatched += 1
+    observed = [
+        {"public_key": key, "name": str(by_key[key].get("name") or "Unnamed repeater"),
+         "unique_last_hop_observations": item["observations"],
+         "survey_sessions": len(item["sessions"]),
+         "evidence_status": "probabilistic_unique_last_hop_hash"}
+        for key, item in counts.items()
+    ]
+    observed.sort(key=lambda item: (-item["unique_last_hop_observations"],
+                                    -item["survey_sessions"], item["public_key"]))
+    return {
+        "status": "partial" if scan_capped else "available_for_scanned_batch",
+        "scan_capped": bool(scan_capped), "packet_rows_scanned": scanned,
+        "unique_matched_repeater_count": len(observed),
+        "ambiguous_observations": ambiguous, "unmatched_observations": unmatched,
+        "invalid_receptions": invalid, "duplicate_observations": duplicate,
+        "repeaters": observed[:50], "omitted_repeater_count": max(0, len(observed)-50),
+        "note": "Unique last-hop route-hash matches are probabilistic, not verified RF transmitters or proof of current repeater activity. Missing evidence is not proof of inactivity."
+    }
+
+
 def collect_planning_evidence(rows, directory, area):
     """Build bounded map/evidence layers without treating route hashes as identity."""
     origin_lat = (area["south"] + area["north"]) / 2
@@ -2269,6 +2331,19 @@ def plan_repeater_sites(
                 for candidate in _candidate_grid(request)
             ]
     ranked = sorted(candidate_scores, key=lambda item: (-item["score"], item["lat"], item["lon"]))
+    # Experimental comparison only: does not change production selection or scores.
+    # Uses geographical target proximity, not terrain/RF coverage predictions.
+    from whole_area_experiment import compare_site_diversity
+    grid_distance_for_comparison = max(
+        request["area_width_km"] / (request["grid_size"] - 1),
+        request["area_height_km"] / (request["grid_size"] - 1),
+    )
+    whole_area_comparison = compare_site_diversity(
+        ranked, targets, count=request["recommendation_count"],
+        radius_km=request["max_radius_km"],
+        min_separation_km=max(0.5, grid_distance_for_comparison * 0.7),
+    )
+
     if not terrain_used:
         for candidate in ranked:
             if terrain_computation_limited:
@@ -2462,6 +2537,7 @@ def plan_repeater_sites(
             "No coverage footprint or terrain visibility is available. Results are preliminary geographic analysis only."
         ),
         "evidence_note": evidence["evidence_note"],
+        "observed_repeaters": summarize_observed_repeaters(rows, directory, area),
         "survey": evidence["survey"],
         "evidence_diagnostics": evidence["diagnostics"],
         "receptions": evidence["receptions"],
@@ -2479,6 +2555,7 @@ def plan_repeater_sites(
             for repeater in repeaters
         ][:MAX_MAP_POINTS],
         "candidates": selected,
+        "whole_area_comparison": whole_area_comparison,
         **(
             {"connectivity_diagnostics": connectivity_diagnostics}
             if connectivity_diagnostics is not None
