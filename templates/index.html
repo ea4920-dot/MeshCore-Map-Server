@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MeshCore Coverage Map v0.6.0-test9</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MeshCore Coverage Map v0.6.0-test11</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
 *{box-sizing:border-box}html,body{height:100%;margin:0;background:#101820;color:#e9f1f6;font:14px system-ui,-apple-system,sans-serif}body{display:flex;flex-direction:column}header{display:flex;gap:8px;align-items:center;padding:10px;flex-wrap:wrap;background:#172631}strong{margin-right:8px}select,input,button{padding:9px;background:#263d4d;color:white;border:1px solid #587080;border-radius:7px;font:inherit}input{font-size:16px;min-width:100px;flex:1}button{cursor:pointer}button.active{background:#197c55;border-color:#43b78a}button:disabled{opacity:.45;cursor:default}.toolbar{display:flex;align-items:center;gap:7px;flex-wrap:wrap;padding:7px 10px;background:#1c2b36}.toolbar label{display:flex;align-items:center;gap:4px}#map{flex:1;min-height:230px}.leaflet-container{background:#253b4a}#status{font-size:12px;color:#c4d6e1}#notice{padding:5px 10px;color:#f1c078;font-size:12px}.legend{background:#142631;color:#fff;padding:8px;border-radius:6px;font-size:12px;line-height:1.7;max-width:260px}.legend-row{display:flex;align-items:center;gap:6px}.swatch{display:inline-block;width:12px;height:12px;border-radius:50%;flex:none}.muted{color:#9aafbd}#repeaterChooser{position:relative;flex:1 1 300px;max-width:510px}#search{width:100%}#choices{position:absolute;z-index:1200;top:100%;left:0;right:0;max-height:230px;overflow-y:auto;background:#1a303d;border:1px solid #587080;border-radius:7px;box-shadow:0 6px 20px #0008}#choices[hidden]{display:none}.choice{display:flex;align-items:center;gap:9px;width:100%;text-align:left;border:0;border-radius:0;background:transparent;padding:10px}.choice:hover,.choice:focus-visible{background:#304e5e}.choice .swatch{width:13px;height:13px}.choice small{margin-left:auto;color:#bbccd5}#selected{display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-height:25px} .chip{display:flex;align-items:center;gap:6px;background:#304451;border:1px solid #4a6677;border-radius:20px;padding:4px 7px;font-size:12px}.chip button{padding:0 3px;border:0;background:none;font-size:16px;line-height:1}#overlapCount{font-size:12px;color:#f0d787}#limitNote{font-size:12px;color:#f0d787}
@@ -162,8 +162,66 @@ details[id=planningSettings],#areaDetails{flex:0 1 auto}
 .stage-b-row:hover,.stage-b-row:focus-visible{border-color:#00c9dd;background:#244757}
 .stage-b-row>span{flex:1;min-width:0;line-height:1.55}
 .stage-b-row small{display:block;color:#c0d6e0}
+.stage-b-difference-legend{display:flex;flex-wrap:wrap;align-items:center;gap:9px 15px;margin:10px 0;padding:9px 11px;border:1px solid #4b6878;border-radius:9px;background:#122632;color:#d8eaf1;font-size:12px}
+.stage-b-difference-legend[hidden]{display:none!important}
+.stage-b-difference-legend span{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.stage-b-difference-legend i{display:inline-block;width:13px;height:13px;border-radius:2px;border:1px solid #ffffff66}
+.stage-b-difference-legend small{flex-basis:100%;color:#b8cbd5}
+
+/* Stage B3.9: unified typography, controls and responsive result columns. */
+#labView{--planner-font:14px;--planner-small:12px;--planner-control:42px;font-size:var(--planner-font);line-height:1.5;gap:12px}
+#labView button,#labView select,#labView input:not([type=checkbox]),#labView textarea{font-family:inherit;font-size:14px;line-height:1.3;min-height:var(--planner-control);padding:9px 12px;max-width:100%;box-sizing:border-box}
+#labView input[type=checkbox]{flex:none;width:16px;height:16px;min-width:16px;min-height:16px;margin:0 7px 0 0;accent-color:#52cbaa}
+#labView label{font-size:13px;line-height:1.45;min-width:0}
+#labView .coverage-intro,#labView small,#labView .candidate-status,#labView .focus-note{font-size:12px;line-height:1.5}
+#labView summary{font-size:14px;line-height:1.45}
+#labView .stage-a-section-title{font-size:18px;line-height:1.4;margin:4px 2px}
+#labView #candidatePanel h2{font-size:16px;line-height:1.4;margin:0}
+#labView #plannerMapPanel{height:clamp(400px,65vh,740px);min-height:400px;max-height:none}
+#labView #plannerSidebar{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-auto-flow:row;grid-auto-rows:max-content;align-items:start;gap:12px;min-width:0;overflow:visible;padding:0}
+#labView #plannerSidebar>*{min-width:0;width:100%;max-width:100%;grid-column:auto;grid-row:auto;align-self:start;position:relative}
+#labView #plannerSidebar #candidatePanel{grid-column:1;grid-row:1}
+#labView #plannerSidebar #coverageGainPanel{grid-column:2;grid-row:1}
+#labView #plannerSidebar #wholeAreaPanel{grid-column:1;grid-row:2}
+#labView #plannerSidebar #observedRepeatersPanel{grid-column:1;grid-row:3}
+#labView #plannerSidebar #stageBRecommendations{grid-column:2;grid-row:2 / span 3}
+#labView #plannerSidebar #plannerDiagnosticsPanel{grid-column:1;grid-row:4}
+#labView #plannerSidebar #plannerLimitations{grid-column:1 / -1;grid-row:5}
+#labView #plannerSidebar .stage-b-panel{margin:0}
+#labView #stageBPairPanel label{display:inline-flex;flex-direction:column;vertical-align:top;gap:5px;margin:5px 8px 8px 0;max-width:100%}
+#labView #stageBPairPanel select{width:min(100%,320px)}
+#labView #stageBPairPanel [role=group]{display:flex;flex-wrap:wrap;gap:7px;margin:10px 0}
+#labView #stageBPairPanel [role=group] button{flex:0 1 auto}
+#labView #stageBPairResults,#labView #stageBExploreResults,#labView #stageBResults{overflow-wrap:anywhere}
+#labView #stageBPairResults pre,#labView #coverageAssessmentResult pre{max-width:100%;overflow:auto}
+#labView #plannerQuickActions{max-width:calc(100% - 24px);flex-wrap:wrap;justify-content:center}
+#labView #plannerQuickActions button{min-height:40px;font-size:13px;padding:9px 12px}
+#labView .candidate-row{min-height:62px;padding:10px 12px;font-size:14px}
+#labView #plannerMetrics .metric-value{font-size:18px;line-height:1.35}
+#labView #plannerMetrics .metric-label{font-size:11px}
+#labView #coverageSettingsPanel .coverage-quick-settings{grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+#labView #coverageSettingsPanel .coverage-quick-settings label{font-size:13px}
+#labView #expertSettings{min-width:0}
+#labView #expertSettings input,#labView #expertSettings select{width:100%;min-width:0}
+@media(max-width:1050px){
+ #labView #plannerSidebar{grid-template-columns:minmax(0,1fr)}
+ #labView #plannerSidebar>* ,#labView #plannerSidebar #candidatePanel,#labView #plannerSidebar #coverageGainPanel,#labView #plannerSidebar #wholeAreaPanel,#labView #plannerSidebar #observedRepeatersPanel,#labView #plannerSidebar #stageBRecommendations,#labView #plannerSidebar #plannerDiagnosticsPanel,#labView #plannerSidebar #plannerLimitations{grid-column:1;grid-row:auto}
+ #labView #coverageSettingsPanel .coverage-quick-settings{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:600px){
+ #labView{padding:8px;gap:10px}
+ #labView #plannerMapPanel{height:55vh;min-height:340px}
+ #labView #plannerQuickActions{bottom:8px;width:calc(100% - 16px);gap:5px;padding:6px}
+ #labView #plannerQuickActions button{flex:1 1 42%;min-width:0;font-size:12px;white-space:normal;padding:8px 5px}
+ #labView #quickExploreHint{display:none!important}
+ #labView #coverageSettingsPanel .coverage-quick-settings{grid-template-columns:minmax(0,1fr)}
+ #labView #plannerMetrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #labView #terrainBadge{grid-column:1/-1;justify-self:start}
+ #labView #plannerSidebar{gap:10px}
+ #labView #stageBPairPanel label,#labView #stageBPairPanel select{width:100%;margin-right:0}
+}
 </style></head><body>
-<header><strong>MeshCore Coverage Map <span class="muted">v0.6.0-test9</span></strong><select id="session" aria-label="Session"><option value="">All sessions</option></select><span id="status">Loading...</span><nav class="tabs" aria-label="Application views"><button id="mapTab" type="button" class="active">Map</button><button id="labTab" type="button">Repeater Planner</button></nav></header>
+<header><strong>MeshCore Coverage Map <span class="muted">v0.6.0-test11</span></strong><select id="session" aria-label="Session"><option value="">All sessions</option></select><span id="status">Loading...</span><nav class="tabs" aria-label="Application views"><button id="mapTab" type="button" class="active">Map</button><button id="labTab" type="button">Repeater Planner</button></nav></header>
 <main id="mapView">
 <div class="toolbar"><label for="search">Heard repeaters:</label><div id="repeaterChooser"><input id="search" type="search" placeholder="Search and select up to 8..." autocomplete="off" aria-label="Search heard repeaters" aria-expanded="false"><div id="choices" hidden></div></div><span id="selectionCount">0 / 8 selected</span><button id="clear" type="button">Clear</button><span id="limitNote" role="status"></span></div>
 <div class="toolbar" id="selected" aria-label="Selected repeaters"><span class="muted">All receptions (no repeater filter)</span></div>
@@ -256,6 +314,28 @@ details[id=planningSettings],#areaDetails{flex:0 1 auto}
     <label class="coverage-intro"><input id="stageBExploreMarkers" type="checkbox" checked> Show explored sites on map</label>
     <div id="stageBExploreStatus" role="status" aria-live="polite">Run Find Best Locations first.</div>
     <div id="stageBExploreResults" aria-live="polite"></div>
+    <details id="stageBPairPanel" class="stage-b-panel">
+     <summary>Compare original and explored sites</summary>
+     <p class="coverage-intro">Both sites use the same assessment grid and radio settings. The result compares local RF screening, not verified network connectivity.</p>
+     <label>Original candidate <select id="stageBPairOriginal"></select></label>
+     <label>Explored candidate <select id="stageBPairExplored"></select></label>
+     <button id="stageBPairRun" type="button" disabled>Compare selected locations</button>
+     <div id="stageBPairStatus" role="status" aria-live="polite">Run both engines first.</div>
+     <div id="stageBPairResults"></div>
+     <div role="group" aria-label="Pair map focus">
+      <button id="stageBPairShowOriginal" type="button" disabled>Original</button>
+      <button id="stageBPairShowExplored" type="button" disabled>New</button>
+      <button id="stageBPairShowBoth" type="button" disabled>Both locations</button>
+      <button id="stageBPairShowDifference" type="button" disabled>Difference</button>
+     </div>
+      <div id="stageBPairDifferenceLegend" class="stage-b-difference-legend" hidden aria-label="Coverage difference legend">
+       <span><i style="background:#2563eb"></i>Original only</span>
+       <span><i style="background:#00c9dd"></i>New only</span>
+       <span><i style="background:#8b5cf6"></i>Both pass</span>
+       <span><i style="background:#eab308"></i>Unresolved</span>
+       <small>Modelled local RF screening; grey/failed cells are hidden. Backhaul is not verified.</small>
+      </div>
+    </details>
     <button id="stageBRun" type="button" disabled>Reassess current candidates</button>
     <div id="stageBStatus" role="status" aria-live="polite">Run Find Best Locations first.</div>
     <div id="stageBResults" aria-live="polite"></div>
@@ -1484,6 +1564,8 @@ map.on('zoomend',render);
   }
  }
  function selectCandidate(rank){
+  stageBPairRestoreMap();
+  stageBPairDifferenceLayer.clearLayers();stageBPairLayer.clearLayers();
   const candidate=currentCandidates.find(item=>item.rank===rank);
   if(!candidate)return;
   const restoreVisibility=focusActive?visibilityWasVisible:labMap.hasLayer(layers.visibility);
@@ -1717,7 +1799,149 @@ map.on('zoomend',render);
  let stageBExploreVersion=0;
  const stageBExploreLayer=L.layerGroup().addTo(labMap);
  const stageBExploreButton=$('stageBExplore');
+ let stageBExploredSites=[];
+ const stageBPairLayer=L.layerGroup().addTo(labMap);
+ labMap.createPane('stageBPairDifferencePane');
+ labMap.getPane('stageBPairDifferencePane').style.zIndex='420';
+ labMap.getPane('stageBPairDifferencePane').style.pointerEvents='none';
+ const stageBPairDifferenceLayer=L.layerGroup().addTo(labMap);
+ let stageBPairCells=[];
+ const stageBPairColours={original_only:'#2563eb',explored_only:'#00c9dd',both_pass:'#8b5cf6',unresolved:'#eab308'};
+ function stageBPairDrawDifference(){
+  stageBPairDifferenceLayer.clearLayers();
+  for(const cell of stageBPairCells){
+   const color=stageBPairColours[cell.classification];
+   if(!color||!cell.geometry)continue;
+   L.geoJSON({type:'Feature',geometry:cell.geometry,properties:{}},{
+    pane:'stageBPairDifferencePane',interactive:false,
+    style:{color,fillColor:color,weight:.5,opacity:.45,fillOpacity:.48}
+   }).addTo(stageBPairDifferenceLayer);
+  }
+ }
+ // Comparison presentation only: preserve the exact Leaflet layer state on entry.
+ const stageBPairQuietLayers=['visibility','focusConnections','focusRepeater'];
+ let stageBPairQuietSnapshot=null;
+ function stageBPairRestoreMap(){
+  if(stageBPairQuietSnapshot){
+   for(const [name,visible] of stageBPairQuietSnapshot.layers){
+    if(visible)layers[name].addTo(labMap);
+    else labMap.removeLayer(layers[name]);
+   }
+   for(const [marker,opacity] of stageBPairQuietSnapshot.candidates){
+    if(candidateMarkers.has(marker))candidateMarkers.get(marker).setOpacity(opacity);
+   }
+   if(stageBPairQuietSnapshot.exploredVisible&&$('stageBExploreMarkers').checked)stageBExploreLayer.addTo(labMap);
+   else labMap.removeLayer(stageBExploreLayer);
+   stageBPairQuietSnapshot=null;
+  }
+  $('stageBPairDifferenceLegend').hidden=true;
+ }
+ function stageBPairQuietMap(original){
+  if(!stageBPairQuietSnapshot){
+   stageBPairQuietSnapshot={
+    layers:stageBPairQuietLayers.map(name=>[name,labMap.hasLayer(layers[name])]),
+    candidates:[...candidateMarkers.keys()].map(rank=>[rank,candidateMarkers.get(rank).options.opacity??1]),
+    exploredVisible:labMap.hasLayer(stageBExploreLayer)
+   };
+  }
+  for(const name of stageBPairQuietLayers)labMap.removeLayer(layers[name]);
+  for(const [rank,marker] of candidateMarkers)marker.setOpacity(original&&rank===original.rank?.9:.12);
+  labMap.removeLayer(stageBExploreLayer);
+  $('stageBPairDifferenceLegend').hidden=false;
+ }
+ let stageBPairVersion=0;
+ let stageBPairCompared=false;
+ function stageBPairReset(){
+  stageBPairRestoreMap();
+  ++stageBPairVersion;stageBPairCompared=false;stageBExploredSites=[];stageBPairLayer.clearLayers();stageBPairDifferenceLayer.clearLayers();stageBPairCells=[];
+  for(const id of ['stageBPairOriginal','stageBPairExplored'])$(id).replaceChildren();
+  $('stageBPairResults').replaceChildren();$('stageBPairStatus').textContent='Run both engines first.';
+  $('stageBPairRun').disabled=true;
+  for(const id of ['stageBPairShowOriginal','stageBPairShowExplored','stageBPairShowBoth','stageBPairShowDifference'])$(id).disabled=true;
+ }
+ $('stageBPairOriginal').addEventListener('change',()=>{stageBPairRestoreMap();stageBPairLayer.clearLayers();++stageBPairVersion;stageBPairCells=[];stageBPairDifferenceLayer.clearLayers();$('stageBPairShowDifference').disabled=true;$('stageBPairStatus').textContent='Selection changed. Run comparison again.';});
+ $('stageBPairExplored').addEventListener('change',()=>{stageBPairRestoreMap();stageBPairLayer.clearLayers();++stageBPairVersion;stageBPairCells=[];stageBPairDifferenceLayer.clearLayers();$('stageBPairShowDifference').disabled=true;$('stageBPairStatus').textContent='Selection changed. Run comparison again.';});
+ function stageBPairChoices(){
+  const orig=$('stageBPairOriginal'),exp=$('stageBPairExplored');orig.replaceChildren();exp.replaceChildren();
+  for(const c of currentCandidates)orig.add(new Option(`#${c.rank} · ${c.lat.toFixed(5)}, ${c.lon.toFixed(5)}`,String(c.rank)));
+  for(const c of stageBExploredSites)exp.add(new Option(`${c.id} · ${c.lat.toFixed(5)}, ${c.lon.toFixed(5)}`,c.id));
+  $('stageBPairRun').disabled=!orig.options.length||!exp.options.length;
+ }
+ function stageBPairMap(mode){
+  stageBPairDifferenceLayer.clearLayers();
+  const original=currentCandidates.find(c=>String(c.rank)===$('stageBPairOriginal').value);
+  if(mode==='difference'&&stageBPairCells.some(c=>c.geometry)){
+   stageBPairQuietMap(original);
+   stageBPairDrawDifference();
+  }else stageBPairRestoreMap();
+  const explored=stageBExploredSites.find(c=>c.id===$('stageBPairExplored').value);
+  stageBPairLayer.clearLayers();
+  const bounds=[];
+  for(const [name,site,color,show] of [['Original',original,'#ec4899',mode!=='explored'],['New',explored,'#00c9dd',mode!=='original']]){
+   if(!site||!show)continue;
+   L.circleMarker([site.lat,site.lon],{radius:13,color:'#fff',weight:3,fillColor:color,fillOpacity:.95,pane:'plannerMarkerPane'})
+    .bindPopup(`${name} site · ${site.lat.toFixed(5)}, ${site.lon.toFixed(5)}`).addTo(stageBPairLayer);
+   bounds.push([site.lat,site.lon]);
+  }
+  if(bounds.length===2)labMap.fitBounds(bounds,{padding:[70,70],maxZoom:12});
+  else if(bounds.length===1)labMap.setView(bounds[0],Math.max(labMap.getZoom(),11));
+ }
+ $('stageBPairShowOriginal').addEventListener('click',()=>stageBPairMap('original'));
+ $('stageBPairShowExplored').addEventListener('click',()=>stageBPairMap('explored'));
+ $('stageBPairShowBoth').addEventListener('click',()=>stageBPairMap('both'));
+ $('stageBPairShowDifference').addEventListener('click',()=>stageBPairMap('difference'));
+ $('stageBPairRun').addEventListener('click',async()=>{
+  const original=currentCandidates.find(c=>String(c.rank)===$('stageBPairOriginal').value);
+  const explored=stageBExploredSites.find(c=>c.id===$('stageBPairExplored').value);
+  if(!original||!explored)return;
+  const version=++stageBPairVersion;const button=$('stageBPairRun');button.disabled=true;
+  stageBPairRestoreMap();stageBPairLayer.clearLayers();
+  stageBPairCells=[];stageBPairDifferenceLayer.clearLayers();
+  $('stageBPairResults').replaceChildren();$('stageBPairStatus').textContent='Assessing both sites on the same grid…';
+  try{
+   const boundary=coverageBoundaryFromUI();
+   const assessment=coverageAssessmentSettings(boundary);
+   if($('stageBAutomatic').checked)await automaticStageBScenario(assessment);
+   delete assessment.proposed_repeater;
+   // Match the exploration screening resolution so areas are comparable.
+   assessment.cell_size_m=Math.max(assessment.cell_size_m,3000);
+   const height=coverageNumber('coverageHeightShortcut','Candidate antenna height');
+   const profile=coverageRadioProfile('candidateRadio');
+   const proposed=site=>({coordinates:[site.lat,site.lon],antenna_height_m:height,radio_profile:profile});
+   const response=await fetch('/api/lab/stage-b/compare-pair',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({assessment,original:proposed(original),explored:proposed(explored)})});
+   const data=await response.json();if(version!==stageBPairVersion)return;
+   if(!response.ok)throw Error(data.detail||data.error||`Comparison failed (HTTP ${response.status})`);
+   const root=$('stageBPairResults');
+   const line=(label,value)=>{const p=document.createElement('p');p.className='coverage-intro';p.textContent=label+': '+value;root.append(p)};
+   const km=value=>Number.isFinite(value)?(value/1e6).toFixed(2)+' km²':'Unknown';
+   line('Comparison status',data.status);
+   line('Original site',`#${original.rank} · legacy score ${original.score.toFixed(1)}/100`);
+   line('Explored site',`${explored.id} · geographic exploration preselection`);
+   line('Resolution',`${data.limits?.cell_size_m||assessment.cell_size_m} m`);
+   if(data.status==='comparable'){
+    line('Original-only local coverage',km(data.areas.original_only_m2));
+    line('New-only local coverage',km(data.areas.explored_only_m2));
+    line('Both sites pass',km(data.areas.both_pass_m2));
+    line('Unresolved',km(data.areas.unresolved_m2));
+    line('Net local advantage of new site',km(data.net_local_advantage_explored_m2));
+    line('Modelled backhaul',`original ${data.backhaul?.original||'unknown'} · new ${data.backhaul?.explored||'unknown'}`);
+    line('Local-footprint comparison',data.winner==='tie'?'Tie':data.winner==='explored'?'New site has greater modelled local footprint':'Original site has greater modelled local footprint');
+   }else{
+    line('No winner',data.note||'Assessments incomplete or incomparable');
+    line('Diagnostics',JSON.stringify(data.diagnostics||{}));
+   }
+   line('Limitation','Conditional local RF screening only; backhaul and actual network activity are not verified.');
+   $('stageBPairStatus').textContent=data.status==='comparable'?'Comparable modelled local footprints; not a verified network winner.':'No reliable winner can be declared.';
+   stageBPairCells=data.status==='comparable'&&Array.isArray(data.cells)?data.cells:[];
+   stageBPairCompared=true;
+   for(const id of ['stageBPairShowOriginal','stageBPairShowExplored','stageBPairShowBoth','stageBPairShowDifference'])$(id).disabled=false;
+   $('stageBPairShowDifference').disabled=!Array.isArray(data.cells)||!data.cells.some(c=>c.geometry);
+   stageBPairMap(stageBPairCells.some(c=>c.geometry)?'difference':'both');
+  }catch(error){if(version===stageBPairVersion)$('stageBPairStatus').textContent=error.message}
+  finally{if(version===stageBPairVersion)button.disabled=false}
+ });
  function resetStageBExploration(){
+  stageBPairReset();
   ++stageBExploreVersion;
   stageBExploreLayer.clearLayers();
   stageBExploreButton.disabled=true;
@@ -1725,6 +1949,7 @@ map.on('zoomend',render);
   $('stageBExploreStatus').textContent='Run Find Best Locations first.';
  }
  $('stageBExploreMarkers').addEventListener('change',()=>{
+  if(stageBPairQuietSnapshot)return;
   if($('stageBExploreMarkers').checked)stageBExploreLayer.addTo(labMap);
   else labMap.removeLayer(stageBExploreLayer);
  });
@@ -1732,6 +1957,7 @@ map.on('zoomend',render);
   const root=$('stageBExploreResults');root.replaceChildren();
   stageBExploreLayer.clearLayers();
   const explored=output.exploration?.shortlist||[];
+  stageBExploredSites=explored;stageBPairChoices();
   const ranked=output.ranking?.ranked||[];
   const excluded=output.ranking?.excluded||[];
   const byId=new Map(explored.map(site=>[site.id,site]));
@@ -1783,6 +2009,7 @@ map.on('zoomend',render);
   if(!activeResult||!stageBPlanningRequest)return;
   const version=++stageBExploreVersion;
   stageBExploreButton.disabled=true;
+  stageBPairReset();
   $('stageBExploreResults').replaceChildren();
   $('stageBExploreStatus').textContent='Exploring new sites and assessing RF coverage…';
   quickExploreLocations.title='Exploration in progress; results appear in Coverage-aware recommendations';
