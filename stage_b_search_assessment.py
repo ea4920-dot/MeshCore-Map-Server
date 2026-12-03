@@ -52,6 +52,7 @@ def assess_explored_locations(planning_request, targets, directory_repeaters,
         assessment_settings, sites, assess_fn,
         shared_kwargs=shared_kwargs, count=count,
         per_candidate_path_limit=per_candidate_path_limit,
+        survey_targets=targets,
     )
     # Do not return raw per-cell data to the browser in a future endpoint.
     comparison = assessed['comparison']

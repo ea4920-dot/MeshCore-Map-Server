@@ -5,12 +5,13 @@ eligible for evidence-based ranking; partial assessments are reported separately
 """
 from math import isclose
 from stage_b_site_selection import select_evidence_aware_sites
+from stage_b_evidence_weights import assign_evidence_weights
 
 MAX_CANDIDATES = 5
 MAX_CELLS = 2500
 
 
-def rank_assessed_candidates(comparison, legacy_scores=None, count=5):
+def rank_assessed_candidates(comparison, legacy_scores=None, count=5, *, survey_targets=None):
     if not isinstance(comparison, dict) or not isinstance(comparison.get('candidates'), list):
         raise ValueError('expected coverage comparison response with candidates')
     entries = comparison['candidates']
@@ -80,7 +81,18 @@ def rank_assessed_candidates(comparison, legacy_scores=None, count=5):
         return {'status': 'no_complete_assessments', 'ranked': [],
                 'excluded': excluded, 'assessed_candidate_count': 0,
                 'note': 'No completed cell-level coverage assessments available for ranking.'}
+    if survey_targets is not None:
+        multipliers, diagnostics = assign_evidence_weights(
+            list(next(entry['assessment']['cells'] for entry in entries
+                      if entry['candidate_id'] == candidates[0]['id'])), survey_targets)
+        for cell in cells:
+            cell['priority_weight'] = multipliers[cell['id']]
+    else:
+        diagnostics = {'method': 'neutral_no_survey_targets', 'target_count': 0,
+                       'matched_target_count': 0, 'unmatched_target_count': 0,
+                       'weighted_cell_count': 0}
     ranked = select_evidence_aware_sites(candidates, cells, count=count)
+    ranked['survey_weighting'] = diagnostics
     ranked['excluded'] = excluded
     ranked['assessed_candidate_count'] = len(candidates)
     ranked['note'] += ' Incomplete candidate assessments are excluded, not treated as failures.'

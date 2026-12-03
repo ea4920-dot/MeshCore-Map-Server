@@ -27,6 +27,7 @@ COPY coverage_screening.py .
 COPY coverage_assessment.py .
 COPY stage_b_assessment_runner.py .
 COPY stage_b_coverage_adapter.py .
+COPY stage_b_evidence_weights.py .
 COPY stage_b_search.py .
 COPY stage_b_search_assessment.py .
 COPY stage_b_search_endpoint.py .

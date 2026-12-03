@@ -46,6 +46,29 @@ class StageBTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             select_evidence_aware_sites([], [{'id': 'x', 'area_m2': float('nan'), 'existing_state': 'fail'}])
 
+    def test_coverage_gain_outranks_unverified_backhaul(self):
+        cells = [
+            {'id': 'weak', 'area_m2': 100, 'existing_state': 'fail'},
+            {'id': 'extra', 'area_m2': 500, 'existing_state': 'fail'},
+        ]
+        sites = [
+            {
+                'id': 'small',
+                'backhaul_state': 'screened_clear',
+                'cell_states': {'weak': 'pass'},
+            },
+            {
+                'id': 'large',
+                'backhaul_state': 'unknown',
+                'cell_states': {'weak': 'pass', 'extra': 'pass'},
+            },
+        ]
+
+        ranked = select_evidence_aware_sites(sites, cells)['ranked']
+
+        self.assertEqual([site['id'] for site in ranked], ['large', 'small'])
+        self.assertIsNone(ranked[0]['conditional_network_gain_area_m2'])
+        self.assertFalse(ranked[0]['network_gain_is_verified'])
 
 if __name__ == '__main__':
     unittest.main()

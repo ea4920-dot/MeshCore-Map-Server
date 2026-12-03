@@ -83,11 +83,15 @@ def select_evidence_aware_sites(candidates, cells, count=5):
             'conditional_network_gain_area_m2': additional if backhaul == 'screened_clear' else None,
             'network_gain_is_verified': False,
         })
-    # Prioritise screened-clear over unknown; blocked sites remain visible but lower.
-    # Within same backhaul class, rank only *definite* local improvement.
+    # Rank definite local coverage gain first. Backhaul screening is a
+    # secondary indicator, not proof of connectivity or repeater activity.
     priority = {'screened_clear': 0, 'unknown': 1, 'unassessed': 1, 'screened_blocked': 2}
-    results.sort(key=lambda r: (r['weighted_weak_area_gain_m2'] <= 0, priority[r['backhaul_state']], -r['weighted_weak_area_gain_m2'],
-                                -r['additional_local_area_m2'], str(r['id'])))
+    results.sort(key=lambda r: (
+        -r['weighted_weak_area_gain_m2'],
+        -r['additional_local_area_m2'],
+        priority[r['backhaul_state']],
+        str(r['id']),
+    ))
     return {
         'status': 'stage_b_experimental_individual_site_evidence',
         'note': 'Predicted local coverage only. Screened-clear backhaul is not verified activity or connectivity. Unknown existing coverage is not failure. Sites are ranked individually; combination optimisation is Stage C.',

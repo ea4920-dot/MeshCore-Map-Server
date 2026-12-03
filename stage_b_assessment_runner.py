@@ -37,7 +37,7 @@ def _candidate(site):
 
 
 def assess_and_rank_shortlist(assessment_settings, shortlist, assess_fn, *,
-                              shared_kwargs=None, count=5, per_candidate_path_limit=None):
+                              shared_kwargs=None, count=5, per_candidate_path_limit=None, survey_targets=None):
     """Assess up to five proposed sites with an injected existing assessment runner.
 
     ``assess_fn`` is e.g. ``app.run_coverage_assessment``. Its request object
@@ -86,7 +86,7 @@ def assess_and_rank_shortlist(assessment_settings, shortlist, assess_fn, *,
         if 'legacy_score' in original:
             legacy_scores[identifier] = original['legacy_score']
     comparison = {'candidates': assessments}
-    ranking = rank_assessed_candidates(comparison, legacy_scores, count=count)
+    ranking = rank_assessed_candidates(comparison, legacy_scores, count=count, survey_targets=survey_targets)
     return {
         'result_type': 'stage_b_experimental_assessed_shortlist',
         'comparison': comparison,
