@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MeshCore Coverage Map v0.6.0-test14</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MeshCore Coverage Map v0.6.0-test15</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
 *{box-sizing:border-box}html,body{height:100%;margin:0;background:#101820;color:#e9f1f6;font:14px system-ui,-apple-system,sans-serif}body{display:flex;flex-direction:column}header{display:flex;gap:8px;align-items:center;padding:10px;flex-wrap:wrap;background:#172631}strong{margin-right:8px}select,input,button{padding:9px;background:#263d4d;color:white;border:1px solid #587080;border-radius:7px;font:inherit}input{font-size:16px;min-width:100px;flex:1}button{cursor:pointer}button.active{background:#197c55;border-color:#43b78a}button:disabled{opacity:.45;cursor:default}.toolbar{display:flex;align-items:center;gap:7px;flex-wrap:wrap;padding:7px 10px;background:#1c2b36}.toolbar label{display:flex;align-items:center;gap:4px}#map{flex:1;min-height:230px}.leaflet-container{background:#253b4a}#status{font-size:12px;color:#c4d6e1}#notice{padding:5px 10px;color:#f1c078;font-size:12px}.legend{background:#142631;color:#fff;padding:8px;border-radius:6px;font-size:12px;line-height:1.7;max-width:260px}.legend-row{display:flex;align-items:center;gap:6px}.swatch{display:inline-block;width:12px;height:12px;border-radius:50%;flex:none}.muted{color:#9aafbd}#repeaterChooser{position:relative;flex:1 1 300px;max-width:510px}#search{width:100%}#choices{position:absolute;z-index:1200;top:100%;left:0;right:0;max-height:230px;overflow-y:auto;background:#1a303d;border:1px solid #587080;border-radius:7px;box-shadow:0 6px 20px #0008}#choices[hidden]{display:none}.choice{display:flex;align-items:center;gap:9px;width:100%;text-align:left;border:0;border-radius:0;background:transparent;padding:10px}.choice:hover,.choice:focus-visible{background:#304e5e}.choice .swatch{width:13px;height:13px}.choice small{margin-left:auto;color:#bbccd5}#selected{display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-height:25px} .chip{display:flex;align-items:center;gap:6px;background:#304451;border:1px solid #4a6677;border-radius:20px;padding:4px 7px;font-size:12px}.chip button{padding:0 3px;border:0;background:none;font-size:16px;line-height:1}#overlapCount{font-size:12px;color:#f0d787}#limitNote{font-size:12px;color:#f0d787}
@@ -187,7 +187,7 @@ details[id=planningSettings],#areaDetails{flex:0 1 auto}
 }
 @media(max-width:420px){ #labView #coverageSettingsPanel .coverage-quick-settings{grid-template-columns:minmax(0,1fr)} }
 </style></head><body>
-<header><strong>MeshCore Coverage Map <span class="muted">v0.6.0-test14</span></strong><select id="session" aria-label="Session"><option value="">All sessions</option></select><span id="status">Loading...</span><nav class="tabs" aria-label="Application views"><button id="mapTab" type="button" class="active">Map</button><button id="labTab" type="button">Repeater Planner</button></nav></header>
+<header><strong>MeshCore Coverage Map <span class="muted">v0.6.0-test15</span></strong><select id="session" aria-label="Session"><option value="">All sessions</option></select><span id="status">Loading...</span><nav class="tabs" aria-label="Application views"><button id="mapTab" type="button" class="active">Map</button><button id="labTab" type="button">Repeater Planner</button></nav></header>
 <main id="mapView">
 <div class="toolbar"><label for="search">Heard repeaters:</label><div id="repeaterChooser"><input id="search" type="search" placeholder="Search and select up to 8..." autocomplete="off" aria-label="Search heard repeaters" aria-expanded="false"><div id="choices" hidden></div></div><span id="selectionCount">0 / 8 selected</span><button id="clear" type="button">Clear</button><span id="limitNote" role="status"></span></div>
 <div class="toolbar" id="selected" aria-label="Selected repeaters"><span class="muted">All receptions (no repeater filter)</span></div>
@@ -1927,6 +1927,7 @@ map.on('zoomend',render);
   const ranked=output.ranking?.ranked||[];
   const excluded=output.ranking?.excluded||[];
   const byId=new Map(explored.map(site=>[site.id,site]));
+  const diagnosticById=new Map((output.assessments||[]).map(entry=>[entry.candidate_id,entry]));
   const intro=document.createElement('p');intro.className='coverage-intro';
   intro.textContent=`${explored.length} new sites explored · ${ranked.length} complete RF assessments · ${excluded.length} incomplete. Original planner candidates remain unchanged.`;
   root.append(intro);
@@ -1966,7 +1967,22 @@ map.on('zoomend',render);
     ?(item.weighted_local_pass_area_m2/1e6).toFixed(2)+' weighted km²-equivalent'
     :'Unresolved';
    detail.textContent=`Additional local: ${area(item.additional_local_area_m2)} · evidence-weighted gain: ${weighted} · local RF pass: ${local} · wardriving-weighted local: ${weightedLocal} · existing unknown: ${area(item.candidate_pass_over_unknown_area_m2)} · backhaul: ${item.backhaul_state||'unknown'} (not verified)`;
-   label.append(head,detail);button.append(label);
+   const diagnostic=diagnosticById.get(item.id)?.screening;
+   if(diagnostic){
+    const counts=diagnostic.proposed_cell_counts||{};
+    const explanations={
+     all_sampled_cells_modelled_fail:'No sampled RF cells passed. These are modelled failures, not observed dead zones.',
+     no_pass_with_unresolved_cells:'No sampled RF cells passed; some cells are unknown or unassessed.',
+     incomplete_assessment:'RF assessment incomplete; do not interpret missing passes as failures.',
+     no_assessment_cells:'No RF assessment cells available.',
+     modelled_local_pass_present:'At least one sampled RF cell passed.'
+    };
+    const summary=document.createElement('small');
+    summary.textContent=`RF cells: ${counts.pass??0} pass · ${counts.fail??0} fail · ${counts.unknown??0} unknown · ${counts.unassessed??0} unassessed. ${explanations[diagnostic.interpretation]||'RF screening status unavailable.'}`;
+    label.append(head,detail,summary);
+   }
+   if(!diagnostic)label.append(head,detail);
+   button.append(label);
    const point=L.circleMarker([site.lat,site.lon],{radius:8,color:'#ffffff',weight:2,fillColor:'#00c9dd',fillOpacity:.95,pane:'plannerMarkerPane'})
     .bindPopup(`Explored site ${index+1}: ${site.lat.toFixed(5)}, ${site.lon.toFixed(5)}<br>Modelled local improvement: ${area(item.additional_local_area_m2)}<br>Backhaul: ${item.backhaul_state||'unknown'} (not verified)`)
     .addTo(stageBExploreLayer);

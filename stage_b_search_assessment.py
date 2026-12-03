@@ -9,6 +9,36 @@ from stage_b_search import geographic_exploration
 from stage_b_assessment_runner import assess_and_rank_shortlist
 
 
+
+def summarize_site_screening(assessment):
+    """Aggregate local RF states; no raw cells, paths or geometry in API response."""
+    valid = ('pass', 'fail', 'unknown', 'unassessed')
+    states = {state: 0 for state in valid}
+    area = {state: 0.0 for state in valid}
+    cells = assessment.get('cells') or []
+    for cell in cells:
+        state = cell.get('proposed_local_state')
+        if state not in states:
+            raise ValueError('unexpected proposed local RF cell state')
+        states[state] += 1
+        cell_area = cell.get('area_m2')
+        if isinstance(cell_area, (float, int)) and not isinstance(cell_area, bool) and 0 <= cell_area < float('inf'):
+            area[state] += cell_area
+    complete = (assessment.get('status') == 'available' and
+                (assessment.get('computation_limits') or {}).get('status') == 'not_reached')
+    if not complete:
+        conclusion = 'incomplete_assessment'
+    elif not cells:
+        conclusion = 'no_assessment_cells'
+    elif states['pass']:
+        conclusion = 'modelled_local_pass_present'
+    elif states['unknown'] or states['unassessed']:
+        conclusion = 'no_pass_with_unresolved_cells'
+    else:
+        conclusion = 'all_sampled_cells_modelled_fail'
+    return {'proposed_cell_counts': states, 'proposed_area_m2': area,
+            'interpretation': conclusion, 'assessment_complete': complete}
+
 def _height(value):
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not isfinite(value) or not 0 <= value <= 1000:
         raise ValueError('candidate antenna height must be finite and between 0 and 1000 m')
@@ -60,7 +90,8 @@ def assess_explored_locations(planning_request, targets, directory_repeaters,
         {'candidate_id': item['candidate_id'],
          'assessment_status': item['assessment'].get('status'),
          'computation_limit_status': (item['assessment'].get('computation_limits') or {}).get('status'),
-         'cell_count': len(item['assessment'].get('cells') or [])}
+         'cell_count': len(item['assessment'].get('cells') or []),
+         'screening': summarize_site_screening(item['assessment'])}
         for item in comparison['candidates']
     ]
     return {
