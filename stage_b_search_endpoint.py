@@ -50,9 +50,12 @@ def register_stage_b_search(app, *, connect_readonly, validate_coverage_assessme
                 observations = connection.execute(
                     '''SELECT kind,ts,lat,lon,rssi,snr,payload_hex,node_id,session_id
                        FROM (SELECT id,kind,ts,lat,lon,rssi,snr,payload_hex,node_id,session_id
-                             FROM observations ORDER BY id DESC LIMIT ?)
+                             FROM observations
+                     WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?
+                     ORDER BY id DESC LIMIT ?)
                        ORDER BY id ASC''',
-                    (MAX_PLANNING_ROWS + 1,),
+                    (planning['area']['south'], planning['area']['north'],
+                     planning['area']['west'], planning['area']['east'], MAX_PLANNING_ROWS + 1),
                 ).fetchall()
             if len(directory_rows) > 10000:
                 raise PlanningLimitError('Repeater directory scan limit exceeded')

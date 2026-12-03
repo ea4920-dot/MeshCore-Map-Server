@@ -1503,9 +1503,12 @@ def lab_plan():
         observation_rows = connection.execute(
             '''SELECT kind,ts,lat,lon,rssi,snr,payload_hex,node_id,session_id
                FROM (SELECT id,kind,ts,lat,lon,rssi,snr,payload_hex,node_id,session_id
-                     FROM observations ORDER BY id DESC LIMIT ?)
+                     FROM observations
+                     WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?
+                     ORDER BY id DESC LIMIT ?)
                ORDER BY id ASC''',
-            (MAX_PLANNING_ROWS + 1,),
+            (plan_request['area']['south'], plan_request['area']['north'],
+             plan_request['area']['west'], plan_request['area']['east'], MAX_PLANNING_ROWS + 1),
         ).fetchall()
         if plan_request["include_connectivity"]:
             connectivity_observation_rows = connection.execute(
@@ -1514,11 +1517,14 @@ def lab_plan():
                        SELECT id,kind,ts,lat,lon,rssi,snr,payload_hex,node_id,session_id
                        FROM observations
                        WHERE kind='packet'
+                         AND lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?
                        ORDER BY id DESC
                        LIMIT ?
                    )
                    ORDER BY id ASC''',
-                (MAX_CONNECTIVITY_DIAGNOSTIC_OBSERVATIONS + 1,),
+                (plan_request['area']['south'], plan_request['area']['north'],
+                 plan_request['area']['west'], plan_request['area']['east'],
+                 MAX_CONNECTIVITY_DIAGNOSTIC_OBSERVATIONS + 1),
             ).fetchall()
             if (
                    len(connectivity_observation_rows)
@@ -1566,7 +1572,7 @@ def lab_plan():
     result['observation_scan_capped'] = scan_capped
     if scan_capped:
         result['evidence_warnings'] = [
-            f"Only the most recent {MAX_PLANNING_ROWS} observations were considered."
+            f"Only the most recent {MAX_PLANNING_ROWS} observations within the selected area were considered."
         ]
     else:
         result['evidence_warnings'] = []
