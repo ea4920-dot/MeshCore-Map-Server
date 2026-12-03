@@ -70,5 +70,93 @@ class StageBTests(unittest.TestCase):
         self.assertIsNone(ranked[0]['conditional_network_gain_area_m2'])
         self.assertFalse(ranked[0]['network_gain_is_verified'])
 
+
+    def test_local_coverage_breaks_zero_gain_tie(self):
+        cells = [
+            {'id': 'a', 'area_m2': 100, 'existing_state': 'unknown'},
+            {'id': 'b', 'area_m2': 300, 'existing_state': 'unknown'},
+        ]
+        sites = [
+            {
+                'id': 'small',
+                'backhaul_state': 'screened_clear',
+                'cell_states': {'a': 'pass'},
+            },
+            {
+                'id': 'large',
+                'backhaul_state': 'unknown',
+                'cell_states': {'a': 'pass', 'b': 'pass'},
+            },
+        ]
+
+        ranked = select_evidence_aware_sites(sites, cells)['ranked']
+
+        self.assertEqual([s['id'] for s in ranked], ['large', 'small'])
+        self.assertEqual(ranked[0]['additional_local_area_m2'], 0)
+        self.assertEqual(ranked[0]['local_pass_area_m2'], 400)
+        self.assertEqual(ranked[0]['weighted_local_pass_area_m2'], 400)
+        self.assertEqual(
+            ranked[0]['candidate_pass_over_unknown_area_m2'], 400
+        )
+        self.assertFalse(ranked[0]['network_gain_is_verified'])
+
+    def test_definite_gain_remains_primary(self):
+        cells = [
+            {'id': 'definite', 'area_m2': 100, 'existing_state': 'fail'},
+            {'id': 'unknown', 'area_m2': 1000, 'existing_state': 'unknown'},
+        ]
+        sites = [
+            {
+                'id': 'definite_gain',
+                'cell_states': {'definite': 'pass'},
+            },
+            {
+                'id': 'large_local',
+                'cell_states': {'unknown': 'pass'},
+            },
+        ]
+
+        ranked = select_evidence_aware_sites(sites, cells)['ranked']
+
+        self.assertEqual(ranked[0]['id'], 'definite_gain')
+        self.assertEqual(ranked[0]['additional_local_area_m2'], 100)
+        self.assertEqual(ranked[1]['additional_local_area_m2'], 0)
+        self.assertEqual(ranked[1]['local_pass_area_m2'], 1000)
+
+    def test_wardriving_weight_changes_local_ranking(self):
+        cells = [
+            {
+                'id': 'weak',
+                'area_m2': 100,
+                'existing_state': 'unknown',
+                'priority_weight': 2,
+            },
+            {
+                'id': 'ordinary',
+                'area_m2': 150,
+                'existing_state': 'unknown',
+                'priority_weight': 1,
+            },
+        ]
+        sites = [
+            {
+                'id': 'ordinary_site',
+                'cell_states': {'ordinary': 'pass'},
+            },
+            {
+                'id': 'weak_site',
+                'cell_states': {'weak': 'pass'},
+            },
+        ]
+
+        ranked = select_evidence_aware_sites(sites, cells)['ranked']
+
+        self.assertEqual(ranked[0]['id'], 'weak_site')
+        self.assertEqual(ranked[0]['local_pass_area_m2'], 100)
+        self.assertEqual(ranked[0]['weighted_local_pass_area_m2'], 200)
+        self.assertEqual(ranked[1]['local_pass_area_m2'], 150)
+        self.assertEqual(ranked[1]['weighted_local_pass_area_m2'], 150)
+
+
 if __name__ == '__main__':
     unittest.main()

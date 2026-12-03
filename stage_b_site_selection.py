@@ -58,9 +58,12 @@ def select_evidence_aware_sites(candidates, cells, count=5):
         if any(state not in VALID_STATES for state in states.values()):
             raise ValueError('invalid candidate cell state')
         additional = overlap = possible = unresolved = weighted_additional = 0.0
+        local_pass = weighted_local_pass = 0.0
         for cell_id, (area, existing, priority) in cell_map.items():
             proposed = states.get(cell_id, 'unassessed')
             if proposed == 'pass':
+                local_pass += area
+                weighted_local_pass += area * priority
                 if existing == 'fail':
                     additional += area
                     weighted_additional += area * priority
@@ -76,6 +79,8 @@ def select_evidence_aware_sites(candidates, cells, count=5):
             'legacy_score': site.get('legacy_score'),
             'backhaul_state': backhaul,
             'additional_local_area_m2': additional,
+            'local_pass_area_m2': local_pass,
+            'weighted_local_pass_area_m2': weighted_local_pass,
             'weighted_weak_area_gain_m2': weighted_additional,
             'existing_overlap_area_m2': overlap,
             'candidate_pass_over_unknown_area_m2': possible,
@@ -89,6 +94,8 @@ def select_evidence_aware_sites(candidates, cells, count=5):
     results.sort(key=lambda r: (
         -r['weighted_weak_area_gain_m2'],
         -r['additional_local_area_m2'],
+        -r['weighted_local_pass_area_m2'],
+        -r['local_pass_area_m2'],
         priority[r['backhaul_state']],
         str(r['id']),
     ))
