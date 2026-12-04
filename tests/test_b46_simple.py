@@ -13,4 +13,4 @@ def test_one_click_fine_ranking_is_requested():
     html = (ROOT / 'templates' / 'index.html').read_text()
     assert "verification_mode:'fine_1km'" in html
     assert 'stageBExploreButton.click();' in html
-    assert 'Checking up to five sites at 1 km' in html
+    assert 'Checking RF coverage at 1 km' in html

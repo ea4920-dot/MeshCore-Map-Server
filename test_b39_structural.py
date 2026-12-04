@@ -29,4 +29,6 @@ def test_structural_layout():
     assert '#labView #plannerLayout{display:flex;flex-direction:column' in text
     assert '#labView #plannerSidebar{display:flex;flex-direction:column' in text
     assert 'id="stageBPairShowDifference"' in text
-    assert 'id="quickExploreLocations"' in text
+    assert 'id="quickPlanButton"' in text
+    assert 'id="stageCManualExplore"' in text
+    assert 'id="quickExploreLocations"' not in text

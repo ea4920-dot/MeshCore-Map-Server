@@ -186,6 +186,38 @@ details[id=planningSettings],#areaDetails{flex:0 1 auto}
  #labView #stageBPairPanel label,#labView #stageBPairPanel select{width:100%;margin-right:0}
 }
 @media(max-width:420px){ #labView #coverageSettingsPanel .coverage-quick-settings{grid-template-columns:minmax(0,1fr)} }
+/* Stage C1.1: one primary results list; legacy is opt-in. */
+#labView #candidatePanel[hidden]{display:none!important}
+#stageCUnifiedResults .stage-b-row strong,#stageCUnifiedResults .stage-b-row small{display:block}
+#stageCUnifiedResults .stage-b-row small{margin-top:4px}
+#stageCAdvancedResults{margin-top:10px}
+#stageCShowPreliminary{margin:8px 0}
+#stageCUnifiedResults .stage-b-row[aria-pressed="true"]{outline:2px solid #22d3ee;outline-offset:1px}
+.stage-c-site-inspection{padding:12px;margin:10px 0;border:1px solid #344d5b;border-radius:8px;background:#172631}.stage-c-site-inspection[hidden]{display:none}.stage-c-site-inspection h3{font-size:14px}.stage-c-site-inspection pre{overflow:auto;max-height:280px;font-size:11px}
+.stage-c-map-pin{display:flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:50%;background:#ec4899;color:#fff;border:3px solid white;font-weight:800;font-size:17px;box-shadow:0 2px 9px #0008}
+.stage-c-map-pin.selected{background:#0891b2;transform:scale(1.1)}
+
+/* Stage C1.5: compact selected-site overview and nearby paths. */
+.stage-c-overview{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0}
+.stage-c-metric{display:flex;flex-direction:column;gap:5px;min-width:0;padding:12px;border:1px solid #416273;border-radius:10px;background:#1c3542}
+.stage-c-metric small{color:#b8d0dc;font-size:12px}
+.stage-c-metric strong{font-size:17px;overflow-wrap:anywhere}
+.stage-c-nearby{margin:12px 0}
+.stage-c-nearby-row{padding:9px 12px;margin:5px 0;min-height:0}
+.stage-c-nearby-row strong{font-size:14px}
+.stage-c-nearby-row small{font-size:12px}
+.stage-c-advanced{margin:12px 0}
+.stage-c-advanced pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:320px;overflow:auto}
+@media(max-width:600px){.stage-c-overview{grid-template-columns:minmax(0,1fr)}}
+/* Stage C1.5 final: explanatory map key and unobtrusive legacy tools. */
+.stage-c-map-explanation{margin:7px 0 0;color:#d0e3ec;font-size:11px;line-height:1.5}
+#stageCLegacyTools{border:1px solid #344d5b;border-radius:10px;background:#172631;padding:9px 12px}
+#stageCLegacyTools>summary{font-weight:650;cursor:pointer}
+#stageCLegacyTools>details{margin:10px 0}
+.stage-c-evidence-status{margin:10px 0;padding:9px 12px;border-left:3px solid #c9a44c;background:#27363d;border-radius:4px}
+/* C2.8: Keep internal comparison controls in DOM for legacy handlers and tests,
+   but exclude them from the public planner UI. This is not an access-control boundary. */
+#labView .c28-internal-only{display:none!important}
 </style></head><body>
 <header><strong>MeshCore Coverage Map <span class="muted">v0.6.0-test16</span></strong><select id="session" aria-label="Session"><option value="">All sessions</option></select><span id="status">Loading...</span><nav class="tabs" aria-label="Application views"><button id="mapTab" type="button" class="active">Map</button><button id="labTab" type="button">Repeater Planner</button></nav></header>
 <main id="mapView">
@@ -223,7 +255,7 @@ details[id=planningSettings],#areaDetails{flex:0 1 auto}
     <button id="quickDrawArea" type="button" aria-pressed="false">Select area</button>
     <button id="quickClearArea" type="button">Clear area</button>
     <button id="quickPlanButton" type="button" disabled>Find best locations</button>
-    <button id="quickExploreLocations" type="button" disabled title="Run the experimental new-site search after Find best locations">Find better locations</button>
+
     <span id="quickExploreHint" title="Pink: original sites; cyan: completed explored sites; grey: incomplete explored sites" aria-label="Pink original; cyan explored; grey incomplete" style="display:inline-flex;gap:5px;align-items:center;font-size:11px;color:#c0d6e0;white-space:nowrap"><span style="color:#ec4899">●</span><span style="color:#00c9dd">●</span><span style="color:#94a3b8">●</span></span>
    </div>
    <label class="hillshade-control" title="Terrain hillshade is not available until a plan is ranked with local DEM data"><input id="hillshadeToggle" type="checkbox" aria-label="Toggle terrain hillshade" disabled> Terrain hillshade</label>
@@ -231,6 +263,7 @@ details[id=planningSettings],#areaDetails{flex:0 1 auto}
    <details id="mapLegend" class="planner-map-legend" aria-label="Map legend">
     <summary>Key</summary>
     <div id="plannerLegendRows"></div>
+    <p class="stage-c-map-explanation"><strong>Yellow:</strong> selected planning area (not coverage). <strong>Green:</strong> modelled RF pass cells (not field-verified).</p>
     <small style="display:block;color:#b7c8d2;margin-top:5px">Predictions are not confirmed radio reception. Hidden layers may not be visible.</small>
    </details>
   </div>
@@ -249,13 +282,13 @@ details[id=planningSettings],#areaDetails{flex:0 1 auto}
     <div id="candidateList" role="list"></div>
     <div id="candidateDetail" hidden aria-live="polite"></div>
    </section>
-    <details id="coverageGainPanel" open>
-     <summary>Coverage results · modelled squares</summary>
+    <details id="coverageGainPanel">
+     <summary>Legacy coverage assessment · modelled squares</summary>
      <p class="coverage-intro">Select a candidate to view modelled green coverage squares and unresolved areas. Adjust inputs using Coverage settings above. Green means modelled pass, not confirmed reception.</p>
      <p id="coverageAntennaNote" class="coverage-intro">Candidate antenna height is set in Coverage settings above; existing repeater height is under Advanced planning settings.</p>
      <div id="coverageAssessmentStatus" role="status">Select a candidate site to enable assessment.</div>
      <div id="coverageAssessmentResult" aria-live="polite"></div>
-     <details id="coverageComparisonPanel">
+     <details id="coverageComparisonPanel" class="c28-internal-only">
       <summary>Compare candidate sites · unranked</summary>
       <p class="coverage-intro">Select 2–5 planner candidates. Results are reported without ranking; unresolved area is not treated as failure.</p>
       <div id="coverageComparisonCandidateList" role="group" aria-label="Select planner candidates to compare"></div>
@@ -272,23 +305,30 @@ details[id=planningSettings],#areaDetails{flex:0 1 auto}
     <div id="observedRepeatersStatus" role="status">Run Find Best Locations to review reception evidence.</div>
     <div id="observedRepeatersList"></div>
    </details>
-   <details id="wholeAreaPanel" style="border:1px solid #3b5969;border-radius:10px;padding:10px;background:#1d3341">
-    <summary style="cursor:pointer;font-weight:650">Compare whole-area locations · experimental</summary>
+   <details id="wholeAreaPanel" class="c28-internal-only" style="border:1px solid #3b5969;border-radius:10px;padding:10px;background:#1d3341">
+    <summary style="cursor:pointer;font-weight:650">Whole-area alternatives · legacy comparison</summary>
     <p class="coverage-intro">An alternative set of sites selected for additional access to weak or uncertain surveyed cells. This is a distance-based comparison, NOT radio coverage, green squares, or confirmed backhaul.</p>
     <label style="display:flex;align-items:center;gap:8px;font-size:12px"><input type="checkbox" id="wholeAreaShowMarkers"> Show alternative locations on map</label>
     <div id="wholeAreaResults" role="status" style="font-size:12px;line-height:1.6;margin-top:8px">Run Find Best Locations to compare.</div>
    </details>
    <details id="stageBRecommendations" class="stage-b-panel">
-    <summary>Coverage-aware recommendations · experimental</summary>
-    <p class="coverage-intro">Compare the current top five sites using the existing terrain and RF coverage engine. This does not search new locations or change the original ranking.</p>
+    <summary>Recommended locations</summary>
+    <p class="coverage-intro">Final recommendations use completed 1 km RF screening. Technical comparisons and preliminary tools are available under Advanced.</p>
     <label class="coverage-intro"><input id="stageBAutomatic" type="checkbox" checked> Automatically assess after Find Best Locations using wardriving evidence</label>
     <p class="coverage-intro">Automatic mode uses up to five uniquely matched last-hop repeaters as a conditional network scenario. Matches do not verify activity. Uncheck to use the manually selected scenario.</p>
     <div class="coverage-intro">Explore new sites across the selected area, then compare their modelled results with the original candidates. Experimental; individual sites only.</div>
-    <button id="stageBExplore" type="button" disabled>Explore better locations</button>
+    <details id="stageCManualExplore" class="c28-internal-only"><summary>Manual exploration (advanced)</summary>
+     <button id="stageBExplore" type="button" disabled>Re-run 1 km exploration</button>
+    </details>
     <label class="coverage-intro"><input id="stageBExploreMarkers" type="checkbox" checked> Show explored sites on map</label>
     <div id="stageBExploreStatus" role="status" aria-live="polite">Run Find Best Locations first.</div>
-    <div id="stageBExploreResults" aria-live="polite"></div>
-    <details id="stageBPairPanel" class="stage-b-panel">
+    <button id="stageCShowPreliminary" type="button" aria-expanded="false">Show preliminary locations</button>
+    <div id="stageCUnifiedResults" aria-live="polite"></div>
+    <section id="stageCSelectedSite" hidden aria-live="polite" class="stage-c-site-inspection"></section>
+    <details id="stageCAdvancedResults"><summary>Advanced RF diagnostics and comparison</summary>
+     <div id="stageBExploreResults" aria-live="polite"></div>
+    </details>
+    <details id="stageBPairPanel" class="stage-b-panel c28-internal-only">
      <summary>Compare original and explored sites</summary>
      <p class="coverage-intro">Both sites use the same assessment grid and radio settings. The result compares local RF screening, not verified network connectivity.</p>
      <label>Original candidate <select id="stageBPairOriginal"></select></label>
@@ -310,7 +350,7 @@ details[id=planningSettings],#areaDetails{flex:0 1 auto}
        <small>Modelled local RF screening; grey/failed cells are hidden. Backhaul is not verified.</small>
       </div>
     </details>
-    <button id="stageBRun" type="button" disabled>Reassess current candidates</button>
+    <button id="stageBRun" class="c28-internal-only" type="button" disabled>Reassess current candidates</button>
     <div id="stageBStatus" role="status" aria-live="polite">Run Find Best Locations first.</div>
     <div id="stageBResults" aria-live="polite"></div>
     <p class="coverage-intro">Definite additional coverage is a modelled local pass where the selected existing-network scenario fails. Unknown is not failure. Backhaul is screened, not verified.</p>
@@ -1029,6 +1069,66 @@ map.on('zoomend',render);
   if(proposed==='unknown')return ['Unknown',PLANNER_STYLE.unknown,true];
   return ['Screened fail',PLANNER_STYLE.fail,false];
  }
+
+ // C2 shared Leaflet primitives. Existing RF screening and presentation semantics stay unchanged.
+ function plannerDrawCoverageCell(cell,layer,{legacy=false,label='',color='#22c55e'}={}){
+  if(!cell||!cell.geometry)return 0;
+  if(legacy){
+   const geometry=cell.geometry;
+   if(geometry.type!=='MultiPolygon'||!Array.isArray(geometry.coordinates))return 0;
+   const popup=`<strong>${label}</strong><br>Existing network: ${cell.existing_state} (modelled)<br>Proposed repeater: ${cell.proposed_local_state} (modelled local)<br>Area represented: ${(cell.area_m2/1e6).toFixed(2)} km²<br><small>Prediction only; network backhaul assessed separately.</small>`;
+   let count=0;
+   for(const polygon of geometry.coordinates){
+    if(!Array.isArray(polygon)||!Array.isArray(polygon[0]))continue;
+    const positions=polygon[0].filter(point=>Array.isArray(point)&&point.length===2&&point.every(Number.isFinite))
+     .map(([lon,lat])=>[lat,lon]);
+    if(positions.length<4)continue;
+    L.polygon(positions,{color,weight:0,fillColor:color,
+     fillOpacity:label==='Unknown'?0.11:label==='Unassessed'?0.08:0.55,
+     interactive:true,pane:'plannerCoveragePane'}).bindPopup(popup).addTo(layer);
+    count++;
+   }
+   return count;
+  }
+  L.geoJSON({type:'Feature',geometry:cell.geometry,properties:{}},{pane:'plannerCoveragePane',
+   style:{color:'#16a34a',weight:2,opacity:1,fillColor:'#22c55e',fillOpacity:.78},
+   onEachFeature:(_,shape)=>shape.bindPopup(`Modelled local RF pass · ${(cell.area_m2/1e6).toFixed(2)} km² · not field verified`)
+  }).addTo(layer);
+  return 1;
+ }
+ function plannerDrawTerrainPath(origin,link,layer,{weight=2,opacity=.7,highlight=false,legacy=false}={}){
+  if(!origin||!Number.isFinite(origin.lat)||!Number.isFinite(origin.lon)||
+     !link||!Number.isFinite(link.lat)||!Number.isFinite(link.lon))return null;
+  // Both candidate modes share path construction; preserve their established styles.
+  const color=legacy?(link.status==='terrain_clear'?PLANNER_STYLE.clear:
+   link.status==='terrain_blocked'?PLANNER_STYLE.blocked:PLANNER_STYLE.unassessed):
+   (link.status==='terrain_clear'?'#47d18c':link.status==='terrain_blocked'?'#ff8580':'#94a3b8');
+  const dashArray=legacy?(link.status==='unassessed'?'6 6':null):
+   (link.status==='terrain_clear'||link.status==='terrain_blocked'?null:(highlight?'6 6':'5 6'));
+  const popup=legacy?
+   `${link.name} · ${connectionStatusLabel(link.status)} (${link.distance_km.toFixed(1)} km)<br>Terrain visibility only; not confirmed radio connectivity.`:
+   `${link.name||'Unnamed repeater'} · ${Number(link.distance_km).toFixed(1)} km · ${connectionStatusLabel(link.status)}. Terrain visibility only; not verified connectivity.`;
+  return L.polyline([[origin.lat,origin.lon],[link.lat,link.lon]],{
+   color,weight:legacy?1.5:weight,opacity:legacy?.72:opacity,dashArray,interactive:true
+  }).bindPopup(popup).addTo(layer);
+ }
+ // C2.4: central registry for site-specific overlays. This deliberately does not
+ // manage wardriving, existing repeater, boundary or legacy comparison layers.
+ function plannerCreateOverlayManager(groups){
+  const names=Object.keys(groups);
+  const clear=(...selected)=>{
+   const requested=selected.length?selected:names;
+   for(const name of requested){
+    if(!Object.prototype.hasOwnProperty.call(groups,name))throw Error('Unknown planner overlay: '+name);
+    groups[name].clearLayers();
+   }
+  };
+  return Object.freeze({clear,layer:name=>{
+   if(!Object.prototype.hasOwnProperty.call(groups,name))throw Error('Unknown planner overlay: '+name);
+   return groups[name];
+  }});
+ }
+
  function displayCoverageAssessment(result,candidate,boundary){
   layers.coverageAssessment.clearLayers();layers.assessmentBoundary.clearLayers();
   if(boundary){
@@ -1039,18 +1139,7 @@ map.on('zoomend',render);
   for(const cell of result.cells||[]){
    const [label,color,visible]=coverageStateColor(cell);
    if(!visible)continue; // Screened failures stay transparent; no false green coverage.
-   const geometry=cell.geometry;
-   if(!geometry||geometry.type!=='MultiPolygon'||!Array.isArray(geometry.coordinates))continue;
-   const popup=`<strong>${label}</strong><br>Existing network: ${cell.existing_state} (modelled)<br>Proposed repeater: ${cell.proposed_local_state} (modelled local)<br>Area represented: ${(cell.area_m2/1e6).toFixed(2)} km²<br><small>Prediction only; network backhaul assessed separately.</small>`;
-   for(const polygon of geometry.coordinates){
-    if(!Array.isArray(polygon)||!Array.isArray(polygon[0]))continue;
-    const positions=polygon[0].filter(point=>Array.isArray(point)&&point.length===2&&point.every(Number.isFinite))
-     .map(([lon,lat])=>[lat,lon]);
-    if(positions.length<4)continue;
-    L.polygon(positions,{
-     color,weight:0,fillColor:color,fillOpacity:label==='Unknown'?0.11:label==='Unassessed'?0.08:0.55,interactive:true,pane:'plannerCoveragePane'
-    }).bindPopup(popup).addTo(layers.coverageAssessment);
-   }
+   plannerDrawCoverageCell(cell,layers.coverageAssessment,{legacy:true,label,color});
   }
   const area=(value)=>value===null||value===undefined?'Unresolved':`${Math.round(value).toLocaleString()} m²`;
   const values=[
@@ -1489,13 +1578,8 @@ map.on('zoomend',render);
   focusResult=result;
   for(const connection of result.connections){
    if(connection.status==='terrain_unavailable')continue;
-   const color=connection.status==='terrain_clear'?PLANNER_STYLE.clear:
-    connection.status==='terrain_blocked'?PLANNER_STYLE.blocked:PLANNER_STYLE.unassessed;
-   const line=L.polyline(
-    [[result.candidate.lat,result.candidate.lon],[connection.lat,connection.lon]],
-    {color,weight:1.5,opacity:.72,dashArray:connection.status==='unassessed'?'6 6':null}
-   ).bindPopup(`${connection.name} · ${connectionStatusLabel(connection.status)} (${connection.distance_km.toFixed(1)} km)<br>Terrain visibility only; not confirmed radio connectivity.`)
-    .addTo(layers.focusConnections);
+   const line=plannerDrawTerrainPath(result.candidate,connection,layers.focusConnections,{legacy:true});
+   if(!line)continue;
    connectionLines.set(connection.connection_id,line);
   }
   $('focusTerrainStatus').textContent=`${result.terrain_status} · ${result.connection_count} nearby repeater(s), assessed up to ${result.assessment_limit}.`;
@@ -1745,26 +1829,183 @@ map.on('zoomend',render);
   invalidatePlannerMap();
  }
  // Stage B3.5: map-first comparison control delegates to the existing experimental action.
- const quickExploreLocations=$('quickExploreLocations');
- const stageBExploreSource=$('stageBExplore');
- function syncQuickExplore(){
-  quickExploreLocations.disabled=stageBExploreSource.disabled;
-  quickExploreLocations.setAttribute('aria-disabled',String(stageBExploreSource.disabled));
- }
- quickExploreLocations.addEventListener('click',()=>{
-  if(stageBExploreSource.disabled)return;
-  $('stageBRecommendations').open=true;
-  stageBExploreSource.click();
- });
- new MutationObserver(syncQuickExplore).observe(stageBExploreSource,{
-  attributes:true,attributeFilter:['disabled']
- });
- syncQuickExplore();
+ // Stage C1.3: manual exploration remains available under Advanced.
  // Stage B3: keep the original planning request for the experimental search endpoint.
  let stageBPlanningRequest=null;
  let stageBExploreVersion=0;
  let stageBLastAssessment=null;
  const stageBExploreLayer=L.layerGroup().addTo(labMap);
+ // Stage C1.2: a single map layer whose ranks exactly match the unified list.
+ const stageCRecommendationLayer=L.layerGroup().addTo(labMap);
+ const stageCRecommendationMarkers=new Map();
+ const stageCRecommendationRows=new Map();
+ let stageCSelectedRank=null;
+ let stageCUnifiedActive=false;
+ // Stage C1.4: final-site inspection always uses the selected RF-ranked coordinates.
+ const stageCFinalSites=new Map();
+ const stageCInspectionLayer=L.layerGroup().addTo(labMap);
+ const stageCConnectionLayer=L.layerGroup().addTo(labMap);
+ // A selected path is highlighted independently of the full terrain-path overlay.
+ const stageCSelectedConnectionLayer=L.layerGroup().addTo(labMap);
+ const stageCOverlays=plannerCreateOverlayManager({
+  coverage:stageCInspectionLayer,
+  connections:stageCConnectionLayer,
+  selectedConnection:stageCSelectedConnectionLayer,
+  recommendations:stageCRecommendationLayer
+ });
+ let stageCInspectionVersion=0;
+ async function stageCInspectRecommendation(rank){
+  const site=stageCFinalSites.get(rank);
+  if(!site||!stageCUnifiedActive)return;
+  const version=++stageCInspectionVersion;
+  stageCOverlays.clear('coverage','connections','selectedConnection');
+  const panel=$('stageCSelectedSite');panel.hidden=false;panel.replaceChildren();
+  const heading=document.createElement('h3');heading.textContent=`Recommended #${rank} · ${site.lat.toFixed(5)}, ${site.lon.toFixed(5)}`;
+  const status=document.createElement('p');status.textContent='Loading 1 km RF coverage and nearby repeater terrain paths…';
+  // C1.5: concise overview; retain technical details in a separate disclosure.
+  const details=document.createElement('div');details.className='stage-c-overview';
+  const km=value=>Number.isFinite(value)?(value/1e6).toFixed(2)+' km²':'Unresolved';
+  const row=(label,value)=>{const p=document.createElement('p');p.className='coverage-intro';p.textContent=`${label}: ${value}`;details.append(p)};
+  const metric=(label,value)=>{
+   const card=document.createElement('div');card.className='stage-c-metric';
+   const caption=document.createElement('small');caption.textContent=label;
+   const amount=document.createElement('strong');amount.textContent=value;
+   card.append(caption,amount);details.append(card);
+  };
+  metric('Modelled local coverage',km(site.local_pass_area_m2));
+  metric('Distinct from higher-ranked sites',km(site.distinct_from_higher_ranked_area_m2));
+  metric('Shared with higher-ranked sites',km(site.shared_with_higher_ranked_area_m2));
+  metric('Backhaul screening',`${site.backhaul_state||'unknown'} (unverified)`);
+  const advanced=document.createElement('details');advanced.className='stage-c-advanced';
+  const advancedTitle=document.createElement('summary');advancedTitle.textContent='Advanced RF diagnostics';
+  const advancedBody=document.createElement('div');advanced.append(advancedTitle,advancedBody);
+  const diagnosticRow=(label,value)=>{const p=document.createElement('p');p.className='coverage-intro';p.textContent=`${label}: ${value}`;advancedBody.append(p)};
+  diagnosticRow('Priority-adjusted local score',Number.isFinite(site.weighted_local_pass_area_m2)?(site.weighted_local_pass_area_m2/1e6).toFixed(2)+' weighted km²-equivalent':'Unresolved');
+  panel.append(heading,details,status);
+  if(!stageBLastAssessment){status.textContent='RF assessment settings unavailable. Run Find best locations again.';return;}
+  const settings=JSON.parse(JSON.stringify(stageBLastAssessment));
+  settings.cell_size_m=1000;
+  settings.proposed_repeater.coordinates=[site.lat,site.lon];
+  const area=activeResult?.planning_area;
+  const connectionBody=area?{candidate:{lat:site.lat,lon:site.lon},area,
+   candidate_height_m:settings.proposed_repeater.antenna_height_m,
+   existing_height_m:activeResult.settings.existing_repeater_height_m,
+   max_radius_km:activeResult.settings.max_radius_km}:null;
+  const fetchJson=async(url,body)=>{
+   const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+   const data=await response.json();if(!response.ok)throw Error(data.detail||data.error||`HTTP ${response.status}`);return data;
+  };
+  // Run both inspections independently so a connection error cannot hide coverage.
+  const [coverage,connections]=await Promise.allSettled([
+   fetchJson('/api/lab/coverage-assessment',settings),
+   connectionBody?fetchJson('/api/lab/connections',connectionBody):Promise.reject(Error('Planning area unavailable'))
+  ]);
+  if(version!==stageCInspectionVersion||!stageCUnifiedActive)return;
+  status.replaceChildren();
+  if(coverage.status==='fulfilled'){
+   const result=coverage.value;
+   const complete=result.status==='available'&&result.computation_limits?.status==='not_reached';
+   row('1 km model status',complete?'Complete':'Incomplete — do not interpret missing cells as failed coverage');
+   row('Terrain data',result.terrain_data?.status||'Unknown');
+   const rfCounts=result.cell_state_counts?.proposed_local||{};
+   diagnosticRow('RF cells',`${rfCounts.pass??0} passed · ${rfCounts.fail??0} failed · ${rfCounts.unknown??0} unknown · ${rfCounts.unassessed??0} unassessed`);
+   diagnosticRow('1 km local RF pass',km(result.proposed_local_pass_area_m2));
+   diagnosticRow('Modelled additional local coverage',km(result.definite_modelled_additional_local_area_m2));
+   const diagnostic=document.createElement('details');const summary=document.createElement('summary');summary.textContent='RF assumptions and failure diagnostics';
+   const pre=document.createElement('pre');pre.textContent=JSON.stringify({assumptions:result.assumptions,reasons:result.per_reason_diagnostic_counts,limits:result.computation_limits},null,2);
+   diagnostic.append(summary,pre);advancedBody.append(diagnostic);
+   // Only complete modelled-pass cells are displayed as predicted coverage.
+   if(complete){for(const cell of result.cells||[]){
+    if(cell.proposed_local_state!=='pass'||!cell.geometry)continue;
+    plannerDrawCoverageCell(cell,stageCInspectionLayer);
+   }}
+   row('Coverage overlay',complete?'Green cells show modelled RF passes only.':'Unavailable because assessment is incomplete.');
+  }else row('RF assessment unavailable',coverage.reason.message);
+  if(connections.status==='fulfilled'){
+   const result=connections.value;
+   const pathCounts=result.counts||{};
+   row('Nearby repeater paths',`${result.connection_count??0} assessed · ${pathCounts.terrain_clear??0} terrain clear (green) · ${pathCounts.terrain_blocked??0} blocked (red)`);
+   diagnosticRow('Terrain status',result.terrain_status||'Unknown');
+   diagnosticRow('Terrain visibility',`${pathCounts.terrain_clear??0} clear · ${pathCounts.terrain_blocked??0} blocked · ${pathCounts.unassessed??0} unassessed · ${pathCounts.terrain_unavailable??0} unavailable`);
+   diagnosticRow('Path interpretation',result.interpretation||'Terrain screening only; connectivity unverified.');
+   // Final recommendations use the same terrain-path data as preliminary sites.
+   // Keep the details visible without forcing the user to open another panel.
+   const list=document.createElement('details');list.open=true;list.className='stage-c-nearby';
+   const title=document.createElement('summary');title.textContent=`Nearby repeaters (${result.connections?.length||0}) · terrain visibility`;
+   const content=document.createElement('div');
+   const nearbyRepeaters=[...(result.connections||[])].sort((a,b)=>a.distance_km-b.distance_km);
+   if(!nearbyRepeaters.length){
+    const empty=document.createElement('p');empty.className='coverage-intro';
+    empty.textContent='No repeaters found within the selected search radius.';content.append(empty);
+   }
+   // Restore the original planner's all-path view for the selected final site.
+   // Green/red describe terrain LOS only; other states stay neutral.
+   // Do not use rank-matched preliminary coordinates for any path.
+   for(const link of nearbyRepeaters){
+    if(!Number.isFinite(link.lat)||!Number.isFinite(link.lon))continue;
+    plannerDrawTerrainPath(site,link,stageCConnectionLayer);
+   }
+   for(const link of nearbyRepeaters){
+    const button=document.createElement('button');button.type='button';button.className='stage-b-row stage-c-nearby-row';
+    const label=document.createElement('span');
+    const name=document.createElement('strong');name.textContent=link.name||'Unnamed repeater';
+    const info=document.createElement('small');
+    const terrain=connectionStatusLabel(link.status);
+    info.textContent=`${link.distance_km.toFixed(1)} km · ${terrain} · ${link.detail||'Terrain path screening only'}`;
+    label.append(name,info);button.append(label);
+    button.addEventListener('click',()=>{
+     if(version!==stageCInspectionVersion||!stageCUnifiedActive)return;
+     stageCOverlays.clear('selectedConnection');
+     for(const row of content.querySelectorAll('.stage-b-row'))row.setAttribute('aria-pressed','false');
+     button.setAttribute('aria-pressed','true');
+     const color=link.status==='terrain_clear'?'#47d18c':link.status==='terrain_blocked'?'#ff8580':'#94a3b8';
+     const line=L.polyline([[site.lat,site.lon],[link.lat,link.lon]],{
+      color,weight:4,opacity:.95,dashArray:link.status==='unassessed'?'6 6':null
+     }).bindPopup(`${link.name} · ${link.distance_km.toFixed(1)} km · ${terrain}. Terrain visibility only; not confirmed radio connectivity.`)
+      .addTo(stageCSelectedConnectionLayer);
+     L.circleMarker([link.lat,link.lon],{radius:12,color:'#fff',weight:2,fillOpacity:0})
+      .bindPopup(`${link.name} · ${terrain} · ${link.distance_km.toFixed(1)} km`).addTo(stageCSelectedConnectionLayer);
+     labMap.fitBounds(line.getBounds(),{padding:[65,65],maxZoom:12});line.openPopup();
+    });content.append(button);
+   }
+   list.append(title,content);panel.append(list);
+  }else row('Nearby repeater inspection unavailable',connections.reason.message);
+  panel.append(advanced);
+  status.textContent='Conditional modelled estimates; terrain clearance and backhaul do not verify network connectivity.';
+ }
+ function stageCSelectRecommendation(rank,focusMap=true){
+  const marker=stageCRecommendationMarkers.get(rank);
+  if(!marker)return;
+  stageCSelectedRank=rank;
+  // Never leave a preliminary candidate's marker/tooltip over a final site.
+  if(stageCUnifiedActive&&!$('stageCShowPreliminary').classList.contains('active')){
+   labMap.removeLayer(layers.candidates);
+  }
+  stageCInspectRecommendation(rank);
+  for(const [number,pin] of stageCRecommendationMarkers){
+   const element=pin.getElement()?.querySelector('.stage-c-map-pin');
+   if(element)element.classList.toggle('selected',number===rank);
+  }
+  for(const [number,row] of stageCRecommendationRows){
+   row.setAttribute('aria-pressed',String(number===rank));
+  }
+  if(focusMap){labMap.setView(marker.getLatLng(),Math.max(labMap.getZoom(),11));marker.openPopup();}
+ }
+ function stageCShowPreliminaryMarkers(show){
+  if(!stageCUnifiedActive)return;
+  if(show)layers.candidates.addTo(labMap);
+  else labMap.removeLayer(layers.candidates);
+ }
+ function stageCResetMap(){
+  stageCUnifiedActive=false;stageCSelectedRank=null;
+  ++stageCInspectionVersion;stageCFinalSites.clear();
+  stageCOverlays.clear();
+  $('stageCSelectedSite').hidden=true;$('stageCSelectedSite').replaceChildren();
+  stageCRecommendationMarkers.clear();stageCRecommendationRows.clear();
+  if(!labMap.hasLayer(layers.candidates))layers.candidates.addTo(labMap);
+  $('stageBExploreMarkers').disabled=false;
+ }
+
  const stageBExploreButton=$('stageBExplore');
  let stageBExploredSites=[];
  const stageBPairLayer=L.layerGroup().addTo(labMap);
@@ -1912,14 +2153,27 @@ map.on('zoomend',render);
   stageBLastAssessment=null;
   ++stageBExploreVersion;
   stageBExploreLayer.clearLayers();
+  stageCResetMap();
+  $('candidatePanel').hidden=false;
+  $('stageCUnifiedResults').replaceChildren();
+  $('stageCShowPreliminary').classList.remove('active');
+  $('stageCShowPreliminary').setAttribute('aria-expanded','true');
+  $('stageCShowPreliminary').textContent='Show preliminary locations';
   stageBExploreButton.disabled=true;
   $('stageBExploreResults').replaceChildren();
   $('stageBExploreStatus').textContent='Run Find Best Locations first.';
  }
  $('stageBExploreMarkers').addEventListener('change',()=>{
-  if(stageBPairQuietSnapshot)return;
+  if(stageBPairQuietSnapshot||stageCUnifiedActive)return;
   if($('stageBExploreMarkers').checked)stageBExploreLayer.addTo(labMap);
   else labMap.removeLayer(stageBExploreLayer);
+ });
+ $('stageCShowPreliminary').addEventListener('click',()=>{
+  const panel=$('candidatePanel');panel.hidden=!panel.hidden;
+  $('stageCShowPreliminary').classList.toggle('active',!panel.hidden);
+  $('stageCShowPreliminary').setAttribute('aria-expanded',String(!panel.hidden));
+  $('stageCShowPreliminary').textContent=panel.hidden?'Show preliminary locations':'Hide preliminary locations';
+  stageCShowPreliminaryMarkers(!panel.hidden);
  });
  function stageBExploreRender(output){
   const root=$('stageBExploreResults');root.replaceChildren();
@@ -1927,6 +2181,65 @@ map.on('zoomend',render);
   const explored=output.exploration?.shortlist||[];
   stageBExploredSites=explored;stageBPairChoices();
   const ranked=output.ranking?.ranked||[];
+  // C1.1 presentation: one primary RF-informed shortlist, retaining legacy diagnostics.
+  const unified=$('stageCUnifiedResults');unified.replaceChildren();
+  stageCResetMap();
+  if(ranked.length){
+   stageCUnifiedActive=true;
+   labMap.removeLayer(layers.candidates);
+   labMap.removeLayer(stageBExploreLayer);
+   $('stageBExploreMarkers').checked=false;
+   $('stageBExploreMarkers').disabled=true;
+  }
+
+  const introC=document.createElement('p');introC.className='coverage-intro';
+  introC.textContent=ranked.length?'Recommended locations · 1 km modelled RF screening':'No complete RF-informed recommendations; preliminary sites remain available below.';
+  unified.append(introC);
+  // Explicitly identify when the selected area contains no usable survey evidence.
+  const weightingC=output.ranking?.survey_weighting;
+  const hasSurveyEvidence=Number(weightingC?.matched_target_count||0)>0;
+  const evidenceC=document.createElement('p');
+  evidenceC.className='coverage-intro stage-c-evidence-status';
+  evidenceC.textContent=hasSurveyEvidence
+   ?`Wardriving evidence used: ${weightingC.matched_target_count} of ${weightingC.target_count} targets matched to RF cells.`
+   :'No usable wardriving evidence for this area. Recommendations are based on geographical exploration and modelled RF coverage; scores use neutral survey weighting.';
+  unified.append(evidenceC);
+  const sitesById=new Map(explored.map(site=>[site.id,site]));
+  const formatC=value=>Number.isFinite(value)?(value/1e6).toFixed(2)+' km²':'Unresolved';
+  for(const [i,item] of ranked.entries()){
+   const site=sitesById.get(item.id);if(!site)continue;
+   const rank=i+1;
+   stageCFinalSites.set(rank,{...item,lat:site.lat,lon:site.lon});
+   const entry=document.createElement('button');entry.type='button';entry.className='stage-b-row';
+   entry.setAttribute('aria-pressed','false');
+   stageCRecommendationRows.set(rank,entry);
+   const marker=L.marker([site.lat,site.lon],{
+    pane:'plannerMarkerPane',keyboard:true,title:`Recommended location #${rank}`,
+    icon:L.divIcon({className:'',html:`<span class="stage-c-map-pin">${rank}</span>`,iconSize:[36,36],iconAnchor:[18,18]})
+   }).bindPopup(`Recommended #${rank} · ${site.lat.toFixed(5)}, ${site.lon.toFixed(5)} · modelled local RF ${formatC(item.local_pass_area_m2)} · backhaul ${item.backhaul_state||'unknown'} (unverified)`);
+   marker.on('click',()=>stageCSelectRecommendation(rank,false));
+   marker.addTo(stageCRecommendationLayer);
+   stageCRecommendationMarkers.set(rank,marker);
+   const name=document.createElement('strong');name.textContent=`#${i+1} · ${site.lat.toFixed(5)}, ${site.lon.toFixed(5)}`;
+   const summary=document.createElement('small');
+   summary.textContent=`Modelled local RF: ${formatC(item.local_pass_area_m2)} · distinct: ${formatC(item.distinct_from_higher_ranked_area_m2)} · backhaul: ${item.backhaul_state||'unknown'} (unverified)`;
+   const note=document.createElement('small');note.textContent='Conditional model estimate; site access and network connectivity require verification.';
+   entry.append(name,summary,note);
+   entry.addEventListener('click',()=>stageCSelectRecommendation(rank));
+   unified.append(entry);
+  }
+  const legacyPanel=$('candidatePanel');
+  const toggleC=$('stageCShowPreliminary');
+  if(ranked.length){legacyPanel.hidden=!toggleC.classList.contains('active');}
+  else{
+   legacyPanel.hidden=false;
+   labMap.removeLayer(stageCRecommendationLayer);
+   $('stageBExploreStatus').textContent='No completed 1 km recommendations. Preliminary locations are available for inspection only.';
+  }
+  toggleC.setAttribute('aria-expanded',String(!legacyPanel.hidden));
+  stageCShowPreliminaryMarkers(!legacyPanel.hidden);
+  // Full inspection is opt-in: avoid unnecessary RF requests on initial ranking.
+
   const excluded=output.ranking?.excluded||[];
   const byId=new Map(explored.map(site=>[site.id,site]));
   const diagnosticById=new Map((output.assessments||[]).map(entry=>[entry.candidate_id,entry]));
@@ -2044,7 +2357,7 @@ map.on('zoomend',render);
   legacy.textContent='Comparison: the original planner ranks by heuristic priority; explored sites rank by completed modelled coverage. These scores are not directly interchangeable.';
   root.append(legacy);
   $('stageBExploreStatus').textContent=ranked.length?`${ranked.length} explored sites ranked. Select a result to inspect it on the map.`:'No complete explored-site assessments; check computation diagnostics and radio settings.';
-  quickExploreLocations.title=`${explored.length} explored sites; ${ranked.length} complete, ${excluded.length} incomplete. Open Coverage-aware recommendations for details.`;
+  // The main toolbar has only one planning action.
  }
  stageBExploreButton.addEventListener('click',async()=>{
   if(!activeResult||!stageBPlanningRequest)return;
@@ -2052,8 +2365,8 @@ map.on('zoomend',render);
   stageBExploreButton.disabled=true;
   stageBPairReset();
   $('stageBExploreResults').replaceChildren();
-  $('stageBExploreStatus').textContent='Checking up to five sites at 1 km. This can take around a minute…';
-  quickExploreLocations.title='Exploration in progress; results appear in Coverage-aware recommendations';
+  $('stageBExploreStatus').textContent='Checking RF coverage at 1 km for up to five locations…';
+  setStatus('Checking RF coverage at 1 km…');
   try{
    const boundary=readArea();
    const assessment={...coverageAssessmentSettings(boundary),proposed_repeater:{
@@ -2070,11 +2383,26 @@ map.on('zoomend',render);
    if(version!==stageBExploreVersion)return;
    if(!response.ok)throw Error(output.detail||output.error||`Explore request failed (HTTP ${response.status})`);
    stageBLastAssessment=JSON.parse(JSON.stringify(assessment));
+   setStatus('Ranking completed RF assessments…');
    stageBExploreRender(output);
+   setStatus((output.ranking?.ranked||[]).length+' RF-ranked locations ready.');
    if(scenario?.automatic&&scenario.mode==='unknown'){
     $('stageBExploreStatus').textContent+=' No observed repeater was assumed active; existing-network coverage remains unknown.';
    }
-  }catch(error){if(version===stageBExploreVersion)$('stageBExploreStatus').textContent=error.message}
+  }catch(error){
+   if(version===stageBExploreVersion){
+    const message='1 km RF assessment unavailable: '+error.message+'. Preliminary locations remain available.';
+    $('stageBExploreStatus').textContent=message;
+    setStatus(message,true);
+    stageCResetMap();
+    labMap.removeLayer(layers.visibility);
+    $('stageCUnifiedResults').replaceChildren();
+    $('candidatePanel').hidden=false;
+    $('stageCShowPreliminary').classList.remove('active');
+    $('stageCShowPreliminary').setAttribute('aria-expanded','true');
+    $('stageCShowPreliminary').textContent='Hide preliminary locations';
+   }
+  }
   finally{if(version===stageBExploreVersion)stageBExploreButton.disabled=!activeResult}
  });
  // Stage B2 opt-in: use only already-ranked legacy sites; no new RF calculations.
@@ -2234,12 +2562,26 @@ map.on('zoomend',render);
      relative_candidate_elevation:Number($('weightElevation').value)/100
     }
    };
-   clearPlan();stageBPlanningRequest=body;$('candidateEmpty').textContent='Ranking candidates…';setStatus('Scoring candidate locations…');
+   // Invalidate any previous RF request immediately, before the new geographical search.
+   ++stageBExploreVersion;
+   clearPlan();stageBPlanningRequest=body;$('candidateEmpty').textContent='Finding candidate locations…';setStatus('Finding candidate locations…');
+   if($('stageBAutomatic').checked){
+    $('candidatePanel').hidden=true;
+    labMap.removeLayer(layers.candidates);
+    labMap.removeLayer(layers.visibility);
+   }
    const response=await fetch('/api/lab/plan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
    const result=await response.json();if(version!==planVersion)return;
    if(!response.ok)throw Error(result.detail||result.error||`Planning failed (HTTP ${response.status})`);
    displayPlan(result);
    if($('stageBAutomatic').checked&&currentCandidates.length){
+    // C1.4: preliminary positions are internal inputs, not public recommendations.
+    labMap.removeLayer(layers.candidates);
+    labMap.removeLayer(layers.visibility);
+    $('candidatePanel').hidden=true;
+    $('stageCShowPreliminary').classList.remove('active');
+    $('stageCShowPreliminary').setAttribute('aria-expanded','false');
+    $('stageCShowPreliminary').textContent='Show preliminary locations';
     // One-click flow: automatically explore and rank at a common 1 km grid.
     $('stageBRecommendations').open=true;
     stageBExploreButton.click();
@@ -2277,6 +2619,24 @@ map.on('zoomend',render);
   new MutationObserver(sync).observe(source,{attributes:true,attributeFilter:['disabled','class']});
   sync();
  }
+})();
+</script>
+<script>
+// C1.5 final: group legacy comparison panels without changing their IDs or handlers.
+(()=>{
+ const sidebar=document.getElementById('plannerSidebar');
+ const main=document.getElementById('stageBRecommendations');
+ const advanced=document.getElementById('stageCAdvancedResults');
+ const coverage=document.getElementById('coverageGainPanel');
+ const wholeArea=document.getElementById('wholeAreaPanel');
+ const pair=document.getElementById('stageBPairPanel');
+ if(!sidebar||!main||!advanced||!coverage||!wholeArea||!pair)return;
+ const tools=document.createElement('details');tools.id='stageCLegacyTools';tools.classList.add('c28-internal-only');
+ const heading=document.createElement('summary');heading.textContent='Advanced comparison tools';
+ tools.append(heading);
+ sidebar.insertBefore(tools,main);
+ tools.append(coverage,wholeArea);
+ advanced.append(pair);
 })();
 </script>
 </body></html>
