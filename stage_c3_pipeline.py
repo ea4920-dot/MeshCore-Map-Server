@@ -1,0 +1,98 @@
+"""C3-O experimental orchestration: one assessment, two site policies, separate backhaul and antenna comparisons.
+
+No web routes or production planner behaviour are changed. All RF/coverage limitations
+of the underlying C3-L/M/N modules remain in effect.
+"""
+from copy import deepcopy
+
+from stage_c3_practical_selection import select_practical_installations
+from stage_c3_antenna_gain import compare_gain
+
+
+def run(config, database, *, pool_size=6, heights=(5, 8, 12), max_height=12,
+        retain_fraction=0.95, with_backhaul=False, gains=(3, 6), feeder_loss=0.5,
+        per_option_work=800000, total_work=8000000, total_seconds=300):
+    from benchmark_c3l import run as assess_fixed_pool
+    captured = {}
+
+    def store(options, weights):
+        captured['options'] = options
+        captured['weights'] = weights
+
+    assessed = assess_fixed_pool(
+        config, database, pool_size=pool_size, heights=heights,
+        max_height_m=max_height, per_option_work=per_option_work,
+        total_work=total_work, total_seconds=total_seconds, evaluation_sink=store)
+    options = captured['options']
+    weights = captured['weights']
+    practical = (select_practical_installations(
+        options, weights, max_height_m=max_height, retain_fraction=retain_fraction)
+        if options else {'status': 'no_complete_options', 'selected': [],
+                         'total_distinct_modelled_area_m2': 0,
+                         'total_weighted_area_m2_equivalent': 0})
+
+    report = {
+        'experiment': 'C3-O consolidated experimental planner',
+        'status': 'experimental_only',
+        'input_assumptions': {'heights_m': list(heights), 'max_height_m': max_height,
+                              'retain_fraction': retain_fraction,
+                              'antenna_gains_dbi': list(gains),
+                              'candidate_feeder_loss_db': feeder_loss,
+                              'gain_changes_local_coverage': False},
+        'candidate_pool': assessed['candidate_pool'],
+        'assessment_summary': {key: assessed[key] for key in (
+            'assessed_complete_options', 'incomplete', 'skipped',
+            'terrain_work_units_consumed', 'elapsed_seconds', 'evidence_diagnostics')},
+        'coverage_maximising': assessed['optimization'],
+        'practical_height': practical,
+        'recommendations': [],
+        'limitations': [
+            'No model of actual vertical omnidirectional antenna radiation patterns.',
+            '3/6 dBi affects theoretical backhaul margin ONLY, not local 1 km coverage or site ranking.',
+            'Existing repeater RF configuration comes from the request and is not replaced.',
+            'Backhaul, where enabled, is screened after selection and is not a site-ranking constraint.',
+            'No theoretical link is evidence of confirmed MeshCore connectivity.',
+            'Only completed RF assessments contribute to the optimiser; resource budgets can bias results.',
+            'Access, permission, cost and mast feasibility are not established.']}
+    for rank, selected in enumerate(practical['selected'], 1):
+        report['recommendations'].append({
+            'rank': rank, 'site_id': selected['site_id'], 'lat': selected['lat'],
+            'lon': selected['lon'], 'height_m': selected['height_m'],
+            'weighted_marginal_area_m2_equivalent': selected['weighted_marginal_area_m2_equivalent'],
+            'marginal_modelled_local_area_m2': selected['marginal_modelled_local_area_m2'],
+            'height_retained_fraction': selected['height_retained_fraction'],
+            'backhaul_state': 'not_assessed', 'antenna_gain_assessment': 'not_assessed'})
+
+    if with_backhaul and report['recommendations']:
+        from benchmark_c3h2 import run as assess_backhaul
+        assessed_sites = []
+        for selected in report['recommendations']:
+            per_site = deepcopy(config)
+            per_site['planning']['candidate_height_m'] = selected['height_m']
+            stub = {'comparison': {'practical': {'selected': [
+                {'id': selected['site_id'], 'lat': selected['lat'], 'lon': selected['lon']}]}}}
+            diagnostic = assess_backhaul(stub, per_site, database)
+            sites = diagnostic['comparison']['practical']['sites']
+            if len(sites) != 1:
+                raise ValueError('backhaul assessor did not return exactly one site')
+            site = sites[0]
+            site['height_m'] = selected['height_m']
+            assessed_sites.append(site)
+        backhaul = {'status': 'experimental_only', 'sites': assessed_sites}
+        report['backhaul_diagnostics'] = backhaul
+        gain_report = compare_gain({'backhaul_diagnostics': backhaul},
+                                   gains=gains, feeder_loss_db=feeder_loss)
+        report['antenna_gain_diagnostics'] = gain_report
+        by_id = {site['site_id']: site for site in gain_report['sites']}
+        for selected in report['recommendations']:
+            site = by_id[selected['site_id']]
+            selected['backhaul_state'] = 'unknown_unverified'
+            selected['antenna_gain_assessment'] = 'theoretical_only'
+            selected['omni_antenna_options'] = [
+                {'gain_dbi': option['gain_dbi'],
+                 'screened_path_count': option['screened_path_count'],
+                 'best_screened_minimum_margin_db': max(
+                     (path['minimum_margin_db'] for path in option['paths']
+                      if path['screened_plausible']), default=None)}
+                for option in site['options']]
+    return report

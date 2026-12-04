@@ -13,6 +13,7 @@ from repeater_planner import (
     collect_planning_evidence, _valid_directory_positions,
 )
 from stage_b_search_assessment import assess_explored_locations
+from stage_c3_evidence import summarize_evidence_provenance
 
 
 def register_stage_b_search(app, *, connect_readonly, validate_coverage_assessment_request,
@@ -104,6 +105,9 @@ def register_stage_b_search(app, *, connect_readonly, validate_coverage_assessme
                 'weak_reception_cells': evidence['survey']['weak_reception_cells'],
                 'surveyed_uncertain_cells': evidence['survey']['surveyed_uncertain_cells'],
             }
+            result['evidence_provenance'] = summarize_evidence_provenance(
+                evidence['targets'], evidence['survey'], observation_scan_capped=capped,
+            )
             result['limits'] = {'per_candidate_path_limit': assessment['max_path_evaluations'] if fine_mode else per_site_paths,
                                 'per_candidate_terrain_work_units': terrain_work_units if fine_mode else per_site_work,
                                 'shared_deadline_seconds': None if fine_mode else time_limit_seconds,

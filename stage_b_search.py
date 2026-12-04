@@ -18,7 +18,7 @@ def _positive(value, name, allow_zero=False):
     return float(value)
 
 
-def geographic_exploration(request, targets, repeaters, *, limit=5, min_separation_km=1.0):
+def geographic_exploration(request, targets, repeaters, *, limit=5, min_separation_km=1.0, selection_strategy='legacy'):
     """Select geographically diverse *unassessed* sites for later RF screening.
 
     target: lat/lon, weight; repeater: lat/lon. Repeater directory positions
@@ -26,6 +26,8 @@ def geographic_exploration(request, targets, repeaters, *, limit=5, min_separati
     """
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 5:
         raise ValueError('limit must be between 1 and 5')
+    if selection_strategy not in ('legacy', 'marginal_targets'):
+        raise ValueError('selection_strategy must be legacy or marginal_targets')
     separation = _positive(min_separation_km, 'min_separation_km')
     radius = _positive(request['max_radius_km'], 'max_radius_km')
     if len(targets) > MAX_TARGETS or len(repeaters) > MAX_REPEATERS:
@@ -74,9 +76,36 @@ def geographic_exploration(request, targets, repeaters, *, limit=5, min_separati
                     -int(p['id'].split('-')[1])))
             selected.append(site)
             remaining.remove(site)
+    elif selection_strategy == 'marginal_targets':
+        # Greedy facility-location proxy: select sites that add access to
+        # *different observed weak/uncertain targets*, rather than repeatedly
+        # scoring the same target neighbourhood. This is NOT RF coverage.
+        # Each target's best previously selected access is retained.
+        best_access = [0.0] * len(checked_targets)
+        remaining = list(pool)
+        while remaining and len(selected) < limit:
+            eligible = [site for site in remaining if all(
+                distance_km(site['lat'], site['lon'], other['lat'], other['lon']) >= separation
+                for other in selected)]
+            if not eligible:
+                break
+            def marginal(site):
+                gain = 0.0
+                for j, (tlat, tlon, weight) in enumerate(checked_targets):
+                    access = max(0.0, 1.0 - distance_km(site['lat'], site['lon'], tlat, tlon) / radius)
+                    gain += weight * max(0.0, access - best_access[j])
+                return gain
+            site = min(eligible, key=lambda p: (
+                -round(marginal(p), 10),
+                -int(p['directory_backhaul_within_radius']),
+                p['lat'], p['lon'], p['id']))
+            selected.append(site)
+            remaining.remove(site)
+            for j, (tlat, tlon, weight) in enumerate(checked_targets):
+                best_access[j] = max(best_access[j], max(0.0,
+                    1.0 - distance_km(site['lat'], site['lon'], tlat, tlon) / radius))
     else:
-        # Target access drives geographic preselection; directory proximity
-        # remains a proxy only, not proof of an active backhaul link.
+        # Legacy geographic preselection, unchanged for public planning.
         remaining = sorted(pool, key=lambda p: (-p['weak_target_access_proxy'],
                            -int(p['directory_backhaul_within_radius']), p['lat'], p['lon'], p['id']))
         for site in remaining:
@@ -86,7 +115,7 @@ def geographic_exploration(request, targets, repeaters, *, limit=5, min_separati
             if len(selected) == limit:
                 break
     return {'status': 'insufficient_survey_evidence' if no_target_evidence else 'geographic_preselection_only',
-            'grid_points_evaluated': len(pool), 'shortlist': selected,
+            'grid_points_evaluated': len(pool), 'selection_strategy': selection_strategy, 'shortlist': selected,
             'note': ('No usable weak/uncertain wardriving targets: positions are spatially balanced '
                      'exploration samples, not evidence-based recommendations. ' if no_target_evidence else '') +
                     'No RF, terrain, active-network or coverage-gain claims. Assess each site with the existing coverage engine before ranking.'}
