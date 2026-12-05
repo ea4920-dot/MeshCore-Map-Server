@@ -255,3 +255,23 @@ not part of the published C3-R1 release. It preserves legacy uploads and does
 not constitute verified repeater connectivity or coverage.
 
 D1-dev.2 adds printable-Unicode survey IDs and authenticated `POST /api/sessions/metadata` for optional metadata-only backfill of already-uploaded sessions. See [README_D1_SURVEY_INGESTION.md](README_D1_SURVEY_INGESTION.md). No RF verification is implied.
+
+### D2-dev.2 (development only): passive evidence and location confirmations
+
+D2 adds an **on-demand**, upload-token-protected repeater location confirmation
+panel under Repeater Planner. A repeater is eligible only after at least two
+recent D1 survey IDs contain unique likely last-hop route matches. A likely
+hash match does not prove direct RF reception, physical identity, or backhaul.
+Ambiguous and legacy-only observations do not establish eligibility.
+
+Confirmed coordinates and estimated antenna-height ranges are stored in the
+separate `d2_confirmed_locations` table; directory coordinates are preserved.
+Confirmation can be corrected or withdrawn. The new coordinates are **not yet
+used by the RF engine** and are not exposed by public repeater endpoints.
+The existing `UPLOAD_TOKEN` protects candidate listing and all changes; there
+are no new user accounts. See `README_D2_LOCATION_CONFIRMATION.md` for details.
+
+
+### D2-dev.3 (development only) — Map-based repeater locations
+
+The location confirmation UI is now on the **Reception Map**, accessible through **Repeater locations** and heard-only markers. It is removed from the Repeater Planner. Eligibility requires an authenticated on-demand scan and two independent D1 surveys; map placement and height entry remain user-reported, not RF verification. Production remains unchanged. See [README_D2_LOCATION_CONFIRMATION.md](README_D2_LOCATION_CONFIRMATION.md).

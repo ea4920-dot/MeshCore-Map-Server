@@ -177,14 +177,53 @@ select,input,button{padding:9px;background:#263d4d;color:white;border:1px solid 
   #mapLegend[open] { max-width:min(145px,calc(100% - 12px)); }
 }
 
+
+/* D2-dev.3: reception-map-only, on-demand heard-repeater confirmation. */
+#mapView{position:relative}
+#d2MapPanel[hidden],#d2PickNotice[hidden]{display:none!important}
+#d2MapPanel{position:absolute;top:152px;right:12px;z-index:1000;width:min(360px,calc(100% - 24px));max-height:calc(100% - 166px);overflow-y:auto;padding:13px;background:#142b39f5;border:1px solid #648091;border-radius:12px;box-shadow:0 8px 25px #0009}
+#d2MapPanel .d2-heading{display:flex;justify-content:space-between;align-items:center;gap:10px}
+#d2MapPanel .d2-heading button{padding:2px 10px;font-size:22px}
+#d2MapPanel label{display:block;color:#c8d9e3;font-size:12px;margin:8px 0 4px}
+#d2MapPanel #d2Token{display:block;width:100%;margin:4px 0 8px}
+#d2MapPanel #d2Message{font-size:12px;line-height:1.45;color:#e7c27d;overflow-wrap:anywhere}
+#d2MapPanel #d2Selected{padding-top:10px;border-top:1px solid #45606e}
+#d2MapPanel .fields label{margin:0}
+#d2MapPanel .d2-actions{display:flex;flex-wrap:wrap;gap:7px;margin-top:12px}
+#d2MapPanel #d2Save:not(:disabled){background:#197c55;border-color:#43b78a}
+#d2PickNotice{position:absolute;z-index:1050;top:50%;left:50%;transform:translate(-50%,-50%);background:#122a38f5;border:1px solid #81a5b5;border-radius:12px;padding:12px;max-width:calc(100% - 24px);box-shadow:0 8px 20px #0009;text-align:center}
+#d2PickNotice button{margin-left:10px}
+.d2-pin{display:flex;align-items:center;justify-content:center;border-radius:50%;width:24px;height:24px;background:#188b65;color:#fff;border:2px solid white;font-weight:800;box-shadow:0 2px 8px #0009}
+.d2-popup{min-width:205px;color:#1b2934}.d2-popup strong{display:block;margin-bottom:6px}.d2-popup p{margin:5px 0}.d2-popup button{color:#fff;background:#176d7e;margin-top:7px;width:100%}
+@media(max-width:800px){ #d2MapPanel{top:auto;bottom:8px;right:8px;max-height:min(66vh,490px);width:min(370px,calc(100% - 16px))}}
 </style></head><body>
 <header><strong>MeshCore Coverage Map <span class="muted">Repeater Planner</span></strong><select id="session" aria-label="Session"><option value="">All sessions</option></select><span id="status">Loading...</span><nav class="tabs" aria-label="Application views"><button id="mapTab" type="button" class="active">Map</button><button id="labTab" type="button">Repeater Planner</button></nav></header>
 <main id="mapView">
 <div class="toolbar"><label for="search">Heard repeaters:</label><div id="repeaterChooser"><input id="search" type="search" placeholder="Search and select up to 8..." autocomplete="off" aria-label="Search heard repeaters" aria-expanded="false"><div id="choices" hidden></div></div><span id="selectionCount">0 / 8 selected</span><button id="clear" type="button">Clear</button><span id="limitNote" role="status"></span></div>
 <div class="toolbar" id="selected" aria-label="Selected repeaters"><span class="muted">All receptions (no repeater filter)</span></div>
-<div class="toolbar"><span>Layer:</span><button data-layer="heatmap" class="active">Heatmap</button><button data-layer="dots">Dots</button><button data-layer="both">Both</button><label><input type="checkbox" id="overlap" checked> Highlight overlap</label><span id="summary" class="muted"></span><span id="overlapCount"></span></div>
+<div class="toolbar"><span>Layer:</span><button data-layer="heatmap" class="active">Heatmap</button><button data-layer="dots">Dots</button><button data-layer="both">Both</button><label><input type="checkbox" id="overlap" checked> Highlight overlap</label><label><input type="checkbox" id="d2HeardLayer" checked> Heard repeaters</label><button id="d2Open" type="button" aria-expanded="false" aria-controls="d2MapPanel">Repeater locations</button><span id="summary" class="muted"></span><span id="overlapCount"></span></div>
 <div id="notice">Likely last-hop identifications are estimates, not confirmed RF transmitters. Heatmap only covers sampled locations.</div>
 <div id="map"></div>
+<aside id="d2MapPanel" hidden aria-label="Repeater location confirmation">
+ <div class="d2-heading"><strong>Heard repeater locations</strong><button id="d2Close" type="button" aria-label="Close repeater locations">×</button></div>
+ <p class="hint">Only repeaters with passive reception evidence appear on this map. Likely last-hop is not verified direct reception.</p>
+ <label for="d2Token">Existing upload token</label><input id="d2Token" type="password" autocomplete="off" placeholder="Token (not saved)">
+ <button id="d2Load" type="button">Check evidence eligibility</button>
+ <p id="d2Message" role="status" aria-live="polite">Tap a heard repeater marker, then check its eligibility.</p>
+ <section id="d2Selected" hidden aria-label="Selected repeater">
+  <strong id="d2Name"></strong><p id="d2Evidence" class="hint"></p><p id="d2Published" class="hint"></p>
+  <p id="d2LocationStatus" class="hint"></p>
+  <div class="fields">
+   <label>Confirmed latitude<input id="d2Lat" type="number" step="any" min="-90" max="90" placeholder="Select on map"></label>
+   <label>Confirmed longitude<input id="d2Lon" type="number" step="any" min="-180" max="180" placeholder="Select on map"></label>
+   <label>Estimated height min (m)<input id="d2HeightMin" type="number" step="any" min="0" max="100" value="5"></label>
+   <label>Estimated height max (m)<input id="d2HeightMax" type="number" step="any" min="0" max="100" value="8"></label>
+  </div>
+  <div class="d2-actions"><button id="d2Pick" type="button" disabled>Place on map</button><button id="d2Save" type="button" disabled>Confirm location</button><button id="d2Withdraw" type="button" disabled>Withdraw</button></div>
+ </section>
+ <p class="hint">Original directory coordinates are preserved. Confirmation is user-reported and is not a verified radio link or RF-model input yet.</p>
+</aside>
+<div id="d2PickNotice" hidden role="status">Tap the actual repeater position on the map. <button id="d2CancelPick" type="button">Cancel</button></div>
 </main>
 
 <section id="labView" hidden aria-label="Repeater Planner">
@@ -295,12 +334,13 @@ function render(){
    }
   }
  }
- for(const r of heard){
+ // Heard-only markers: D2 augments the existing reception map, never the planner.
+ if(window.d2MapUI)window.d2MapUI.renderMarkers(repeaterLayer,heard,selected);
+ else for(const r of heard){
   if(selected.size&&!selected.has(r.public_key))continue;
   if(r.lat==null||r.lon==null||(r.lat===0&&r.lon===0))continue;
-  const tint=selected.size?repeaterColor(r.public_key):'#72c5ff';
-  L.circleMarker([r.lat,r.lon],{radius:5,color:tint,fillColor:tint,fillOpacity:.5,weight:2})
-   .bindPopup(escapeHTML(r.name)+'<br>Likely last-hop receptions: '+r.likely_count+'<br>Published directory location (not measured)').addTo(repeaterLayer);
+  L.circleMarker([r.lat,r.lon],{radius:5,color:'#72c5ff',fillColor:'#72c5ff',fillOpacity:.5,weight:2})
+   .bindPopup(escapeHTML(r.name)+'<br>Likely last-hop reception (not verified)').addTo(repeaterLayer);
  }
  const avg=points.length?(points.reduce((s,p)=>s+p.rssi,0)/points.length).toFixed(1):'--';
  $('summary').textContent=points.length+' RX · '+cells.size+' sampled cells · mean '+avg+' dBm';
@@ -578,6 +618,139 @@ map.on('zoomend',render);
  };
  function activate(planner){if(planner)loadPlannerDirectory();$('mapView').hidden=planner;$('labView').hidden=!planner;$('mapTab').classList.toggle('active',!planner);$('labTab').classList.toggle('active',planner);if(planner)requestAnimationFrame(()=>{labMap.invalidateSize();drawExistingRepeaters()});else requestAnimationFrame(()=>map.invalidateSize())}
  $('mapTab').onclick=()=>activate(false);$('labTab').onclick=()=>activate(true);window.addEventListener('resize',()=>{if(!$('labView').hidden)labMap.invalidateSize()});
+})();
+
+// D2-dev.3: heard-repeaters on the Reception Map; no automatic authenticated scans.
+// The token exists only in the visible password input, never browser storage or URL.
+(function(){
+ 'use strict';
+ const el=id=>document.getElementById(id);
+ const state={rows:new Map(),loaded:false,selectedKey:null,picking:false,scanStatus:'not_checked'};
+ const preview=L.layerGroup().addTo(map);
+ const msg=text=>{el('d2Message').textContent=text};
+ const validPoint=(lat,lon)=>typeof lat==='number'&&Number.isFinite(lat)&&lat>=-90&&lat<=90&&typeof lon==='number'&&Number.isFinite(lon)&&lon>=-180&&lon<=180&&!(lat===0&&lon===0);
+ const evidence=key=>state.rows.get(key);
+ const heardRecord=key=>heard.find(r=>r.public_key===key);
+ const selectedRecord=()=>evidence(state.selectedKey)||heardRecord(state.selectedKey);
+ const showPanel=()=>{el('d2MapPanel').hidden=false;el('d2Open').setAttribute('aria-expanded','true')};
+ const closePanel=()=>{el('d2MapPanel').hidden=true;el('d2Open').setAttribute('aria-expanded','false')};
+ const cancelPick=()=>{state.picking=false;el('d2PickNotice').hidden=true;preview.clearLayers()};
+ const refreshSelection=()=>{
+  const r=selectedRecord(),e=evidence(state.selectedKey),confirmed=e?.confirmed_location;
+  el('d2Selected').hidden=!r;
+  if(!r)return;
+  el('d2Name').textContent=r.name||state.selectedKey.slice(0,12);
+  const count=e?.likely_packet_count??r.likely_count??0;
+  el('d2Evidence').textContent=!state.loaded
+   ? `${count} likely receptions shown · eligibility not checked`
+   : e?`${e.independent_d1_survey_count} independent D1 surveys · ${e.likely_packet_count} likely packets · ${e.eligibility_state}`
+   :'Historical heard evidence · no qualifying D1 survey evidence';
+  const publishedLat=e?.published_lat??r.lat,publishedLon=e?.published_lon??r.lon;
+  el('d2Published').textContent=`Published directory position: ${publishedLat??'unknown'}, ${publishedLon??'unknown'} (approximate)`;
+  el('d2LocationStatus').textContent=confirmed?'Location confirmed by user; RF link not verified.':'Physical location not confirmed.';
+  el('d2Lat').value=confirmed?.lat??'';
+  el('d2Lon').value=confirmed?.lon??'';
+  el('d2HeightMin').value=confirmed?.height_min_m??5;
+  el('d2HeightMax').value=confirmed?.height_max_m??8;
+  const eligible=Boolean(e?.eligible_for_location_confirmation);
+  el('d2Pick').disabled=!eligible;
+  el('d2Save').disabled=!eligible;
+  el('d2Withdraw').disabled=!confirmed;
+ };
+ const choose=key=>{state.selectedKey=key;cancelPick();refreshSelection();showPanel();if(!state.loaded)msg('Enter the upload token and check eligibility before confirming a location.')};
+ const post=async(path,body)=>{
+  const token=el('d2Token').value.trim();if(!token)throw Error('Enter the existing upload token first');
+  const res=await fetch(path,{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},body:JSON.stringify(body)});
+  let data;try{data=await res.json()}catch{throw Error('Unexpected server response (HTTP '+res.status+')')}
+  if(!res.ok)throw Error(data.error||'HTTP '+res.status);return data;
+ };
+ const reload=async()=>{
+  const data=await post('/api/d2/location-candidates',{});
+  state.rows=new Map((data.repeaters||[]).map(r=>[r.public_key,r]));
+  state.loaded=true;state.scanStatus=data.status;
+  render();refreshSelection();
+  const count=state.rows.size;
+  msg(`${data.summary.eligible_repeaters} eligible · ${count} observed/confirmed records · ${data.status} scan.${data.status==='partial'?' Missing evidence is undetermined.':''}`);
+ };
+ const popupFor=(r,e)=>{
+  const node=document.createElement('div');node.className='d2-popup';
+  const title=document.createElement('strong');title.textContent=r.name||r.public_key.slice(0,12);node.append(title);
+  const status=document.createElement('p');status.textContent=e?.confirmed_location?'✓ Location confirmed':e?.eligible_for_location_confirmation?'Eligible to confirm':e?'Observed · not eligible':'Heard · eligibility not checked';node.append(status);
+  const count=document.createElement('p');count.textContent=(e?.likely_packet_count??r.likely_count??0)+' likely packet matches';node.append(count);
+  const disclaimer=document.createElement('p');disclaimer.textContent='Likely last-hop ≠ direct RF verification';node.append(disclaimer);
+  const button=document.createElement('button');button.type='button';button.textContent=e?.eligible_for_location_confirmation?'Confirm / edit location':'View evidence / location';
+  button.addEventListener('click',()=>{map.closePopup();choose(r.public_key)});node.append(button);
+  return node;
+ };
+ const renderMarkers=(layer,heardRows,selectedKeys)=>{
+  if(!el('d2HeardLayer').checked)return;
+  const shown=new Map();
+  for(const r of heardRows){if(selectedKeys.size&&!selectedKeys.has(r.public_key))continue;shown.set(r.public_key,r)}
+  // D2-only heard repeaters may be absent from the bounded reception heatmap.
+  // Never show directory-only or confirmed-only records without packet evidence.
+  if(!selectedKeys.size&&!el('session').value&&state.loaded){
+   for(const e of state.rows.values()){
+    if(e.likely_packet_count>0&&!shown.has(e.public_key))shown.set(e.public_key,{public_key:e.public_key,name:e.name,lat:e.published_lat,lon:e.published_lon,likely_count:e.likely_packet_count});
+   }
+  }
+  for(const r of shown.values()){
+   const e=evidence(r.public_key),confirmed=e?.confirmed_location;
+   const lat=confirmed?.lat??r.lat,lon=confirmed?.lon??r.lon;
+   if(!validPoint(lat,lon))continue;
+   const tint=confirmed?'#168b62':e?.eligible_for_location_confirmation?'#37a477':e?'#d59a3a':'#72c5ff';
+   let marker;
+   if(confirmed){marker=L.marker([lat,lon],{icon:L.divIcon({className:'',html:'<span class="d2-pin" aria-label="Location confirmed">✓</span>',iconSize:[24,24],iconAnchor:[12,12]})})}
+   else marker=L.circleMarker([lat,lon],{radius:e?.eligible_for_location_confirmation?9:7,color:'#fff',fillColor:tint,fillOpacity:.9,weight:2});
+   marker.bindPopup(popupFor(r,e)).addTo(layer);
+   if(confirmed&&validPoint(r.lat,r.lon)&&(r.lat!==lat||r.lon!==lon)){
+    L.polyline([[r.lat,r.lon],[lat,lon]],{color:'#2ea78d',dashArray:'4 5',weight:2,opacity:.7}).addTo(layer);
+   }
+  }
+ };
+ el('d2Open').addEventListener('click',()=>{if(el('d2MapPanel').hidden)showPanel();else closePanel()});
+ el('d2Close').addEventListener('click',()=>{cancelPick();closePanel()});
+ el('d2HeardLayer').addEventListener('change',render);
+ el('d2Load').addEventListener('click',async()=>{
+  el('d2Load').disabled=true;msg('Scanning passive evidence…');
+  try{await reload()}catch(error){msg(error.message)}finally{el('d2Load').disabled=false}
+ });
+ el('d2Pick').addEventListener('click',()=>{
+  if(!evidence(state.selectedKey)?.eligible_for_location_confirmation)return;
+  state.picking=true;closePanel();el('d2PickNotice').hidden=false;map.closePopup();
+ });
+ el('d2CancelPick').addEventListener('click',()=>{cancelPick();showPanel()});
+ map.on('click',event=>{
+  if(!state.picking)return;
+  const {lat,lng}=event.latlng;
+  if(!validPoint(lat,lng))return;
+  state.picking=false;el('d2PickNotice').hidden=true;
+  el('d2Lat').value=lat.toFixed(6);el('d2Lon').value=lng.toFixed(6);
+  preview.clearLayers();L.circleMarker([lat,lng],{radius:9,color:'#fff',fillColor:'#168b62',fillOpacity:.85,weight:2}).addTo(preview);
+  showPanel();msg('Position selected. Review coordinates and estimated antenna heights, then confirm.');
+ });
+ el('d2Save').addEventListener('click',async()=>{
+  const e=evidence(state.selectedKey);if(!e?.eligible_for_location_confirmation)return;
+  const fields=['d2Lat','d2Lon','d2HeightMin','d2HeightMax'];
+  if(fields.some(id=>el(id).value.trim()===''||!el(id).checkValidity())){msg('Enter valid coordinates and height range.');return}
+  const obj={public_key:e.public_key,lat:Number(el('d2Lat').value),lon:Number(el('d2Lon').value),height_min_m:Number(el('d2HeightMin').value),height_max_m:Number(el('d2HeightMax').value)};
+  if(obj.height_min_m>obj.height_max_m){msg('Minimum antenna height must not exceed maximum.');return}
+  el('d2Save').disabled=true;
+  try{await post('/api/d2/locations/confirm',obj);cancelPick();await reload();msg('Location confirmed. RF connectivity remains unverified.')}
+  catch(error){msg(error.message);refreshSelection()}
+ });
+ el('d2Withdraw').addEventListener('click',async()=>{
+  const e=evidence(state.selectedKey);if(!e?.confirmed_location)return;
+  if(!window.confirm('Withdraw this location confirmation? The directory position will remain unchanged.'))return;
+  el('d2Withdraw').disabled=true;
+  try{await post('/api/d2/locations/withdraw',{public_key:e.public_key});cancelPick();await reload();msg('Location confirmation withdrawn.')}
+  catch(error){msg(error.message);refreshSelection()}
+ });
+ // Never persist the token or expose confirmed coordinates in unauthenticated API responses.
+ L.DomEvent.disableClickPropagation(el('d2MapPanel'));
+ L.DomEvent.disableScrollPropagation(el('d2MapPanel'));
+ L.DomEvent.disableClickPropagation(el('d2PickNotice'));
+ window.d2MapUI={renderMarkers};
+ render();
 })();
 </script>
 </body></html>

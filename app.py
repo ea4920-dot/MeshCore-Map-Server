@@ -12,6 +12,10 @@ from coverage import (
     diagnose_route,
     normalize_directory,
 )
+from stage_d2_locations import (ensure_schema as ensure_d2_location_schema,
+    validate_confirmation as validate_d2_confirmation, validate_key as validate_d2_key,
+    list_confirmations as list_d2_confirmations, save_confirmation as save_d2_confirmation,
+    withdraw_confirmation as withdraw_d2_confirmation)
 from repeater_sync import SOURCE_URL
 from location_lab import (
     MAX_ESTIMATE_OBSERVATIONS,
@@ -131,6 +135,7 @@ def init():
         ):
             if column not in existing:
                 c.execute(f'ALTER TABLE sessions ADD COLUMN {column} {definition}')
+        ensure_d2_location_schema(c)
         c.execute('''CREATE UNIQUE INDEX IF NOT EXISTS sessions_survey_segment
                      ON sessions(survey_id, segment_index)
                      WHERE survey_id IS NOT NULL AND segment_index IS NOT NULL''')
@@ -1023,6 +1028,92 @@ def import_repeaters():
         c.execute('DELETE FROM repeaters')
         c.executemany('INSERT INTO repeaters(public_key,name,lat,lon) VALUES(:public_key,:name,:lat,:lon)', repeaters)
     return jsonify(status='saved', repeaters=len(repeaters))
+
+
+# D2-dev.2: on-demand authenticated evidence and manual location confirmation.
+# No public coordinates, no RF commands, and no change to directory coordinates.
+@app.route('/api/d2/location-candidates', methods=['POST', 'OPTIONS'])
+def d2_location_candidates():
+    if request.method == 'OPTIONS': return Response(status=204)
+    if not TOKEN: return jsonify(error='Server upload token not configured'), 503
+    if not authorized(): return jsonify(error='Unauthorized'), 401
+    from stage_d2_repeater_evidence import assess_repeater_evidence
+    with connect_readonly() as c:
+        try:
+            report = assess_repeater_evidence(c)
+        except ValueError as error:
+            return jsonify(error=str(error)), 409
+        confirmed = list_d2_confirmations(c)
+        directory = {row['public_key']: dict(row) for row in c.execute(
+            'SELECT public_key,name,lat,lon FROM repeaters')}
+    evidence = {r['public_key']: r for r in report['repeaters']}
+    result = []
+    for key in sorted(set(evidence) | set(confirmed)):
+        if key not in directory:
+            continue
+        row = directory[key]
+        item = evidence.get(key, {})
+        result.append({
+            'public_key': key, 'name': row['name'],
+            'published_lat': row['lat'], 'published_lon': row['lon'],
+            'likely_packet_count': item.get('likely_packet_count', 0),
+            'independent_d1_survey_count': item.get('independent_d1_survey_count', 0),
+            'eligible_for_location_confirmation': item.get('eligible_for_location_confirmation', False),
+            'eligibility_state': item.get('eligibility_state',
+                                          'undetermined_partial_scan' if report['status']=='partial'
+                                          else 'insufficient_independent_surveys'),
+            'confirmed_location': confirmed.get(key),
+        })
+    return jsonify(status=report['status'], summary=report['summary'],
+                   scan=report['scan'], repeaters=result,
+                   caveat='Likely last-hop evidence is not direct reception or verified connectivity.'), 200
+
+
+@app.route('/api/d2/locations/confirm', methods=['POST', 'OPTIONS'])
+def d2_confirm_location():
+    if request.method == 'OPTIONS': return Response(status=204)
+    if not TOKEN: return jsonify(error='Server upload token not configured'), 503
+    if not authorized(): return jsonify(error='Unauthorized'), 401
+    try:
+        location = validate_d2_confirmation(request.get_json(silent=True))
+    except ValueError as error:
+        return jsonify(error=str(error)), 400
+    from stage_d2_repeater_evidence import assess_repeater_evidence
+    with connect_readonly() as c:
+        try:
+            report = assess_repeater_evidence(c)
+        except ValueError as error:
+            return jsonify(error=str(error)), 409
+    eligible = {r['public_key'] for r in report['repeaters']
+                if r['eligible_for_location_confirmation']}
+    if location['public_key'] not in eligible:
+        return jsonify(error='Not eligible: two independent recent D1 surveys with unique likely last-hop evidence required'), 409
+    with connect() as c:
+        exists = c.execute('SELECT 1 FROM repeaters WHERE public_key=?',
+                           (location['public_key'],)).fetchone()
+        if not exists:
+            return jsonify(error='Repeater no longer in directory'), 404
+        save_d2_confirmation(c, location)
+    return jsonify(status='location_confirmed', public_key=location['public_key'],
+                   caveat='User-confirmed location; radio connectivity remains unverified'), 200
+
+
+@app.route('/api/d2/locations/withdraw', methods=['POST', 'OPTIONS'])
+def d2_withdraw_location():
+    if request.method == 'OPTIONS': return Response(status=204)
+    if not TOKEN: return jsonify(error='Server upload token not configured'), 503
+    if not authorized(): return jsonify(error='Unauthorized'), 401
+    obj = request.get_json(silent=True)
+    try:
+        if not isinstance(obj, dict) or set(obj) != {'public_key'}:
+            raise ValueError('Expected public_key')
+        key = validate_d2_key(obj['public_key'])
+    except ValueError as error:
+        return jsonify(error=str(error)), 400
+    with connect() as c:
+        removed = withdraw_d2_confirmation(c, key)
+    if not removed: return jsonify(error='No confirmed location for this repeater'), 404
+    return jsonify(status='location_withdrawn', public_key=key), 200
 
 
 @app.get('/api/repeaters/directory')
