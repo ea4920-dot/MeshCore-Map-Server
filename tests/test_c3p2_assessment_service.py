@@ -26,7 +26,7 @@ def test_service_uses_injected_callbacks_and_read_only_database(tmp_path, monkey
         db.execute('CREATE TABLE repeaters (public_key TEXT, name TEXT, lat REAL, lon REAL)')
         db.execute('CREATE TABLE observations (id INTEGER PRIMARY KEY, kind TEXT, ts TEXT, lat REAL, lon REAL, rssi REAL, snr REAL, payload_hex TEXT, node_id TEXT, session_id INTEGER)')
     bounds = {'south': 51.5, 'north': 51.6, 'west': -1.8, 'east': -1.7}
-    monkeypatch.setattr(service, 'validate_plan_request', lambda _: {'area':bounds, 'max_radius_km':5})
+    monkeypatch.setattr(service, 'validate_plan_request', lambda _, **kwargs: {'area':bounds, 'area_km2':75.0, 'max_radius_km':5})
     monkeypatch.setattr(service, 'collect_planning_evidence', lambda *a: {'targets':[]})
     monkeypatch.setattr(service, '_valid_directory_positions', lambda *a: [])
     monkeypatch.setattr(service, 'propose_candidate_pool', lambda *a, **k: {

@@ -44,6 +44,8 @@ def run(config, database, *, pool_size=6, heights=(5, 8, 12), max_height=12,
         'assessment_summary': {key: assessed[key] for key in (
             'assessed_complete_options', 'incomplete', 'skipped',
             'terrain_work_units_consumed', 'elapsed_seconds', 'evidence_diagnostics')},
+        'observation_sampling': assessed.get('observation_sampling', {}),
+        'current_evidence': assessed.get('current_evidence', {}),
         'screening_cell_size_m': assessed.get('screening_cell_size_m', 1000),
         'coverage_maximising': assessed['optimization'],
         'practical_height': practical,

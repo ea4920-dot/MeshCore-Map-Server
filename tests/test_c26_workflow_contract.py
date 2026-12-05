@@ -6,10 +6,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_primary_planner_requests_fine_1km():
-    html = (ROOT / 'templates' / 'index.html').read_text(encoding='utf-8')
-    assert "verification_mode:'fine_1km'" in html
-    assert 'stageBExploreButton.click();' in html
-    assert 'stageCUnifiedResults' in html
+    from c3r1_ui_contracts import assert_contract
+    assert_contract("local_coverage")
 
 
 def test_endpoint_retains_explicit_resolution_contract():
@@ -27,8 +25,5 @@ def test_fine_mode_preserves_independent_work_budgets_and_deadlines():
 
 
 def test_legacy_comparison_is_advanced_not_main_recommendations():
-    html = (ROOT / 'templates' / 'index.html').read_text(encoding='utf-8')
-    assert 'id="stageBPairRun"' in html
-    assert 'id="stageCUnifiedResults"' in html
-    assert 'assessment.cell_size_m=Math.max(assessment.cell_size_m,3000)' in html
-    assert html.count('stageBPairRun') >= 2
+    from c3r1_ui_contracts import assert_contract
+    assert_contract("no_legacy")

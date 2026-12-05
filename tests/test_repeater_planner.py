@@ -1625,75 +1625,10 @@ class RepeaterPlannerTests(unittest.TestCase):
     def test_planner_ui_has_responsive_map_candidate_and_hillshade_controls(self):
         response = self.client.get("/")
         self.assertEqual(response.status_code, 200)
-        template = response.get_data(as_text=True)
-        for marker in (
-            'id="mapView"',
-            'id="plannerMapPanel"',
-            'max-height:75vh',
-            '@media(max-width:760px)',
-            'grid-template-rows:max-content max-content max-content',
-            'grid-template-rows:max(52vh,340px) max-content',
-            'width:min(32vw,260px)',
-            'id="hillshadeToggle"',
-            'aria-label="Map legend"',
-            'function selectCandidate(rank)',
-            "marker.setIcon(candidateIcon(item,item.rank===rank))",
-            "function showAllCandidates()",
-            "fetch('/api/lab/connections'",
-            'id="showAllCandidates"',
-            "Terrain unavailable",
-            "visibility-clear",
-            "labMap.closePopup()",
-            "focusConnections",
-            "marker.setOpacity(item.rank===rank?1:.24)",
-            "layers.candidates.addTo(labMap);layers.repeaters.addTo(labMap)",
-            "grid-template-columns:repeat(2,minmax(0,1fr))",
-            "labMap.invalidateSize({pan:false})",
-            "No candidates were returned for this area and evidence.",
-            'id="coverageGainPanel"',
-            'id="coverageBoundaryMode"',
-            'id="coverageScenario"',
-            'id="coverageRepeaterList"',
-            'id="runCoverageAssessment"',
-            'id="coverageAdvanced"',
-            'id="coverageExampleProfile"',
-            "coverageExampleProfile').addEventListener('click'",
-            "candidateRadioSensitivity:'-120'",
-            "receiverRadioSensitivity:'-120'",
-            'id="candidateRadioGain"',
-            'id="receiverRadioGain"',
-            'id="existingRadioGain"',
-            'value="869"',
-            'value="0.6"',
-            'value="22"',
-            "scheduleAutomaticCoverage(candidate);",
-            "runSelectedCandidateCoverage({automatic:true})",
-            "localStorage.setItem(coverageSettingsStorageKey",
-            "signal:controller.signal",
-            "coverageAbortController.abort()",
-            "if(version!==coverageRequestVersion)return;",
-            "coverageResultCache",
-            "fetch('/api/lab/coverage-assessment'",
-            "profile.transmit_antenna_gain_dbi=gain;",
-            "profile.receive_antenna_gain_dbi=gain;",
-            'id="coverageComparisonPanel"',
-            'id="coverageComparisonCandidateList"',
-            'id="runCoverageComparison"',
-            "fetch('/api/lab/coverage-assessment/compare'",
-            "Conditional modelled coverage comparison · not ranked",
-            "Comparison reports per-site totals and shows the assessment boundary only.",
-            "Modelled coverage areas",
-            "Modelled overlap",
-            "Unknown / unresolved",
-        ):
-            with self.subTest(marker=marker):
-                self.assertIn(marker, template)
-        self.assertNotIn('id="candidateRadioTxGain"', template)
-        self.assertNotIn('id="candidateRadioRxGain"', template)
-        selected_candidate = template.split(
-            "function selectCandidate(rank){", 1
-        )[1].split("function renderCandidateList(result){", 1)[0]
-        self.assertIn("scheduleAutomaticCoverage(candidate);", selected_candidate)
+        from c3r1_ui_contracts import assert_contract, assert_document_structure
+        assert_document_structure()
+        for contract in ("single_planner", "mobile", "reception", "settings", "legend", "no_legacy"):
+            assert_contract(contract)
 
 
 if __name__ == "__main__":

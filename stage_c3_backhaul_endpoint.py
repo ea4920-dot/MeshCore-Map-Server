@@ -12,11 +12,12 @@ from repeater_planner import (validate_plan_request, validate_connection_request
                               assess_candidate_connections, summarize_observed_repeaters,
                               MAX_PLANNING_ROWS, PlanningLimitError)
 from stage_c3_backhaul_integration import summarize_selected_paths
+from stage_c3_current_evidence import load_bounded_observations
 from stage_c3_antenna_gain import compare_gain
 
 MAX_BODY_BYTES = 64000
 MAX_DIRECTORY = 10000
-ALLOWED_HEIGHTS = (5, 8, 12)
+ALLOWED_HEIGHTS = (3, 5, 8, 10, 12)
 _backhaul_busy = Lock()
 
 
@@ -48,14 +49,11 @@ def compute_site_backhaul(body, *, connect_readonly, dem_directory,
             (MAX_DIRECTORY + 1,))]
         if len(directory) > MAX_DIRECTORY:
             raise PlanningLimitError('repeater directory scan cap exceeded')
-        observations = [dict(r) for r in db.execute(
-            '''SELECT kind,ts,lat,lon,rssi,snr,payload_hex,node_id,session_id
-               FROM observations WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?
-               ORDER BY id DESC LIMIT ?''',
-            (area['south'], area['north'], area['west'], area['east'], MAX_PLANNING_ROWS + 1))]
-        if len(observations) > MAX_PLANNING_ROWS:
-            raise PlanningLimitError('observation scan cap exceeded: cannot claim complete evidence')
-    observed = summarize_observed_repeaters(observations, directory, area)
+        observations, sampling = load_bounded_observations(db, area, MAX_PLANNING_ROWS)
+    # A sampled scan cannot prove absence of repeater activity. Preserve the
+    # partial-scan state throughout the backhaul evidence classifier.
+    observed = summarize_observed_repeaters(
+        observations, directory, area, scan_capped=sampling['sampled'])
     # The connection validator needs raw RF profiles, not the normalised plan representation.
     validated['rf_configuration'] = source_plan.get('rf_configuration')
     validated['candidate_height_m'] = site['height_m']
@@ -82,10 +80,12 @@ def compute_site_backhaul(body, *, connect_readonly, dem_directory,
             'repeater_matches': observed['unique_matched_repeater_count'],
             'ambiguous_observations': observed['ambiguous_observations'],
             'partial_scan': summary['evidence_scan_partial'],
+            'sampling': sampling,
         },
         'limitations': [
             'Terrain-clear paths and theoretical RF margins do not establish a working backhaul.',
             'Historical last-hop hash evidence is probabilistic, not proof of repeater activity.',
+            'When sampling is partial, missing repeater matches are unknown rather than evidence of inactivity.',
             '3/6 dBi comparison assumes idealised gain towards the repeater; vertical antenna patterns are not modelled.',
             'Existing repeater radio parameters are user modelling assumptions, not measured hardware profiles.',
         ],

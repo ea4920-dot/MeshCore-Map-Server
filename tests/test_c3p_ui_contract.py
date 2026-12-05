@@ -12,11 +12,8 @@ def test_primary_plan_button_calls_only_c3():
 
 
 def test_primary_ui_shows_c3_results():
-    text = Path('templates/index.html').read_text()
-    assert 'id="c3PlannerResults"' in text
-    assert 'id="c3PlannerSites"' in text
-    assert 'backhaul not assessed' in text.lower()
-    assert 'v0.6.0-test16' not in text
+    from c3r1_ui_contracts import assert_contract
+    assert_contract("backhaul")
 
 
 def test_backend_route_registered_once():

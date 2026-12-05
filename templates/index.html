@@ -545,8 +545,9 @@ map.on('zoomend',render);
    if(!response.ok)throw Error(report.detail||report.error||'Planner HTTP '+response.status);
    const sites=Array.isArray(report.recommendations)?report.recommendations:[];
    const summary=report.assessment_summary||{};
+   const evidenceWarning=(report.observation_sampling?.sampled?' · Partial wardriving sample; unsampled areas are unknown.':'')+(report.current_evidence?.stale_cells?' · '+report.current_evidence.stale_cells+' stale survey cells excluded.':'')+(report.current_evidence?.insufficient_recent_cells?' · '+report.current_evidence.insufficient_recent_cells+' cells have insufficient recent evidence.':'');
    const weighted=sites.reduce((s,x)=>s+(Number(x.weighted_marginal_area_m2_equivalent)||0),0);
-   note(sites.length+' recommended sites · '+km2(weighted)+'-equivalent evidence-weighted modelled coverage · screening grid '+(report.screening_cell_size_m||1000)+' m · '+(summary.incomplete?.length||0)+' incomplete, '+(summary.skipped?.length||0)+' skipped options. Final 1 km inspection is local to each selected site.');
+   note(sites.length+' recommended sites · '+km2(weighted)+'-equivalent evidence-weighted modelled coverage · screening grid '+(report.screening_cell_size_m||1000)+' m · '+(summary.incomplete?.length||0)+' incomplete, '+(summary.skipped?.length||0)+' skipped options. Final 1 km inspection is local to each selected site.'+evidenceWarning);
    for(const site of sites){
     const pin=L.marker([site.lat,site.lon],{icon:L.divIcon({className:'',html:'<div class="c3-ranked-pin">'+Number(site.rank)+'</div>',iconSize:[26,26],iconAnchor:[13,13]})}).bindPopup('Recommendation #'+site.rank+' · '+site.lat.toFixed(5)+', '+site.lon.toFixed(5)+' · select to inspect RF and backhaul').addTo(pins);
     siteMarkers.set(Number(site.rank),pin);

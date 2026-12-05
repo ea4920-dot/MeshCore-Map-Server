@@ -14,6 +14,7 @@ from coverage_screening import create_terrain_work_budget
 from coverage_grid import generate_coverage_grid
 from repeater_planner import (validate_plan_request, collect_planning_evidence,
                               _valid_directory_positions, MAX_PLANNING_ROWS)
+from stage_c3_current_evidence import load_bounded_observations, filter_current_evidence  # C3R1_CURRENT_EVIDENCE
 from stage_c3_candidate_pool import propose_candidate_pool
 from stage_b_evidence_weights import assign_evidence_weights
 from stage_c3_fixed_optimizer import choose_installations
@@ -65,12 +66,13 @@ def assess_fixed_pool(config, db_path, *, validate_assessment_request, open_terr
         directory = [dict(r) for r in db.execute('SELECT public_key,name,lat,lon FROM repeaters ORDER BY name,public_key LIMIT 10001')]
         if len(directory) > 10000:
             raise ValueError('directory scan cap reached')
-        observations = [dict(r) for r in db.execute('''SELECT kind,ts,lat,lon,rssi,snr,payload_hex,node_id,session_id
-          FROM observations WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ? ORDER BY id DESC LIMIT ?''',
-          (bounds['south'],bounds['north'],bounds['west'],bounds['east'],MAX_PLANNING_ROWS+1))]
-        if len(observations) > MAX_PLANNING_ROWS:
-            raise ValueError('observation scan cap reached')
-    evidence = collect_planning_evidence(observations, directory, bounds)
+        observations, sampling = load_bounded_observations(db, bounds, MAX_PLANNING_ROWS)
+    current_rows, current_diagnostics = filter_current_evidence(observations, bounds)
+    evidence = collect_planning_evidence(current_rows, directory, bounds)
+    # Track-only cells are not proof of missing packet reception, especially
+    # when the survey has been sampled. Do not reward them in ranking.
+    evidence = dict(evidence, targets=[t for t in evidence['targets']
+                                      if t.get('category') != 'uncertain_survey'])
     repeaters = _valid_directory_positions(directory, bounds, planning['max_radius_km'])
     fixed_pool = propose_candidate_pool(planning, evidence['targets'], repeaters, pool_size=pool_size)['candidate_pool']
     options, incomplete, skipped = [], [], []
@@ -141,8 +143,11 @@ def assess_fixed_pool(config, db_path, *, validate_assessment_request, open_terr
             'skipped':skipped,'terrain_work_units_consumed':spent,
             'elapsed_seconds':round(time.monotonic()-start,3),
             'screening_cell_size_m':resolution,
-            'evidence_diagnostics':diagnostics,'optimization':optimized,
-            'limitations':['No backhaul-based selection; assess chosen sites separately with C3-H2.',
+            'evidence_diagnostics':diagnostics,'observation_sampling':sampling,
+            'current_evidence':current_diagnostics,'optimization':optimized,
+            'limitations':['Historical rows are never proof of current weak reception; recent evidence needs independent repeated sessions.',
+                           'Spatial and historical sampling is incomplete when observation cap is reached.',
+                           'No backhaul-based selection; assess chosen sites separately with C3-H2.',
                            'No verified live repeater activity, RF reception or network connectivity.',
                            'Wide-area initial ranking uses adaptive coarse RF screening; selected-site inspection is separate at 1 km.',
                            'Heuristic priority weights are not reception probabilities.',

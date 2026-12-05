@@ -253,8 +253,8 @@ class LocationLabTests(unittest.TestCase):
         self.assertNotIn("estimated_location", failed_data)
         template = self.client.get("/").get_data(as_text=True)
         self.assertIn('id="planButton"', template)
-        self.assertIn("fetch('/api/lab/plan'", template)
-        self.assertIn("Surveyed cells without receptions are uncertain", template)
+        self.assertIn("fetch('/api/lab/plan/c3'", template)
+        self.assertIn("Partial wardriving sample; unsampled areas are unknown.", template)
 
     def test_evidence_filtering_excludes_missing_gps_rssi_and_ambiguous_routes(self):
         directory = [

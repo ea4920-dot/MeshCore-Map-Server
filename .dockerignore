@@ -3,3 +3,13 @@ dem-data
 .env
 __pycache__
 *.sqlite
+
+# C3-R1 release build hygiene
+.git/
+.venv/
+synthetic_wardrive/
+.c3r1-regression-backup-*/
+*.backup
+*.before_*
+__pycache__/
+.pytest_cache/

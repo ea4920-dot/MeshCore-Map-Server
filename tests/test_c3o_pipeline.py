@@ -58,8 +58,9 @@ def test_backhaul_each_site_uses_its_selected_height(monkeypatch):
                         'antenna_gain_dbi': 2., 'system_loss_db': 1.5}},
                     'candidate_to_repeater': {'link_margin_db': 10.},
                     'repeater_to_candidate': {'link_margin_db': 9.}}}]}]}}}
-    import benchmark_c3h2
-    monkeypatch.setattr(benchmark_c3h2, 'run', fake_backhaul)
+    fake_module = types.ModuleType('benchmark_c3h2')
+    fake_module.run = fake_backhaul
+    monkeypatch.setitem(sys.modules, 'benchmark_c3h2', fake_module)
     config = {'planning': {'candidate_height_m': 8}}
     original = deepcopy(config)
     report = run(config, 'unused', with_backhaul=True)

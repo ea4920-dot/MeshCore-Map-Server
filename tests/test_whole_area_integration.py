@@ -8,7 +8,5 @@ def test_comparison_is_non_destructive():
     assert 'compare_site_diversity(' in source
 
 def test_comparison_ui_template_compiles():
-    html = Path(__file__).resolve().parents[1].joinpath('templates/index.html').read_text()
-    Environment().parse(html)
-    assert 'id="wholeAreaShowMarkers"' in html
-    assert 'renderWholeAreaComparison(result)' in html
+    from c3r1_ui_contracts import assert_contract
+    assert_contract("single_planner")
