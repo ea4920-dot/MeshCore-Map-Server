@@ -82,3 +82,20 @@ an opaque SQLite missing-column traceback.
 Not committed, published or deployed as part of this package. Real-device
 Bluetooth validation remains a separate WarDriver release gate. Keep the
 existing C3-R1 production image unchanged.
+
+## D2-dev.4 RF integration (development)
+
+The selected-site `/api/lab/c3/backhaul` route uses **published directory positions**
+by default. An authenticated request with the existing upload token may use
+user-confirmed positions and model both ends of each confirmed antenna-height
+range. This preserves private confirmed coordinates in the public/anonymous
+backhaul response. The website reuses the transient token typed in the Map's
+Repeater locations panel; it does not store the token.
+
+The base `screened_path_count` remains the lower-height calculation for backward
+compatibility. `robust_height_range_path_count` requires both endpoint RF screens
+to pass. Missing upper results remain unknown, not failed or verified. Terrain
+and Fresnel are recomputed at both bounds, and results label whether a path uses
+published or user-confirmed coordinates. A passing lower and upper bound does
+**not** establish all intermediate heights, a real-world link, or current repeater
+activity. Planner site rankings are unchanged.

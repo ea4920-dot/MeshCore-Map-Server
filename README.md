@@ -275,3 +275,12 @@ are no new user accounts. See `README_D2_LOCATION_CONFIRMATION.md` for details.
 ### D2-dev.3 (development only) — Map-based repeater locations
 
 The location confirmation UI is now on the **Reception Map**, accessible through **Repeater locations** and heard-only markers. It is removed from the Repeater Planner. Eligibility requires an authenticated on-demand scan and two independent D1 surveys; map placement and height entry remain user-reported, not RF verification. Production remains unchanged. See [README_D2_LOCATION_CONFIRMATION.md](README_D2_LOCATION_CONFIRMATION.md).
+
+
+## D2-dev.4 RF integration (development)
+
+Authenticated selected-site backhaul inspections can use user-confirmed repeater
+coordinates and test both endpoints of estimated antenna-height ranges. Public
+requests continue using published directory coordinates. See
+[README_D2_RF_INTEGRATION.md](README_D2_RF_INTEGRATION.md). This does not
+verify a working radio link or change site ranking.

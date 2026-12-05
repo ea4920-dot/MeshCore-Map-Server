@@ -526,7 +526,10 @@ map.on('zoomend',render);
   lastBackhaul=null;connectionPathsLayer.clearLayers();$('siteBackhaulResults').replaceChildren();
   const statusNode=$('siteBackhaulMessage');statusNode.textContent='Screening terrain, Fresnel and theoretical RF links…';
   try{
-   const response=await fetch('/api/lab/c3/backhaul',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({site:{id:site.site_id||String(site.rank),lat:site.lat,lon:site.lon,height_m:site.height_m},planning:backhaulPlanning(site)})});
+   const d2AuthToken=$('d2Token')?.value.trim()||'';
+   const backhaulHeaders={'Content-Type':'application/json'};
+   if(d2AuthToken)backhaulHeaders['Authorization']='Bearer '+d2AuthToken;
+   const response=await fetch('/api/lab/c3/backhaul',{method:'POST',headers:backhaulHeaders,body:JSON.stringify({site:{id:site.site_id||String(site.rank),lat:site.lat,lon:site.lon,height_m:site.height_m},planning:backhaulPlanning(site)})});
    const data=await response.json();if(version!==inspectionId)return;
    if(!response.ok)throw Error(data.detail||data.error||'Backhaul HTTP '+response.status);
    const gain=num('candidateGain');const choice=(data.antenna_options||[]).find(x=>x.gain_dbi===gain);
@@ -543,10 +546,10 @@ map.on('zoomend',render);
     // Map lines are rendered from the full cached result by drawBackhaulPaths().
     const row=document.createElement('div');row.className='c3-path';const head=document.createElement('strong');head.textContent=(p.name||'Unnamed repeater')+' · '+kind;
     const detail=document.createElement('small');const rf=(choice?.paths||[]).find(x=>x.public_key===p.public_key&&x.terrain_status===p.terrain_status);
-    detail.textContent=(Number.isFinite(p.distance_km)?p.distance_km.toFixed(2)+' km · ':'')+'terrain '+p.terrain_status+' · Fresnel '+(p.fresnel_status||'unknown')+' · '+(rf?.minimum_margin_db!=null?'minimum bidirectional margin '+rf.minimum_margin_db.toFixed(1)+' dB':'RF margin unavailable')+' · evidence '+(p.repeater_evidence_tier||'unknown')+' · unverified';
+    detail.textContent=(Number.isFinite(p.distance_km)?p.distance_km.toFixed(2)+' km · ':'')+'terrain '+p.terrain_status+' · Fresnel '+(p.fresnel_status||'unknown')+' · '+(rf?.minimum_margin_db!=null?'minimum bidirectional margin '+rf.minimum_margin_db.toFixed(1)+' dB':'RF margin unavailable')+' · evidence '+(p.repeater_evidence_tier||'unknown')+' · '+(p.location_source==='user_confirmed'?'user-confirmed position, estimated '+p.height_range_m.join('–')+' m':'published position, assumed height')+(p.height_range_assessment?' · both height bounds '+(p.height_range_assessment.both_terrain_clear&&p.height_range_assessment.both_fresnel_sufficient?'terrain/Fresnel pass':'not both passing'):'')+' · unverified';
     row.append(head,detail);$('siteBackhaulResults').append(row);
    }
-   const alternatives=document.createElement('p');alternatives.className='hint';alternatives.textContent=(data.antenna_options||[]).map(x=>x.gain_dbi+' dBi: '+x.screened_path_count+' theoretical screened paths').join(' · ')+' · Assumed existing antenna '+UK_RADIO.existing_gain_dbi+' dBi. Different antenna patterns not modelled.';$('siteBackhaulResults').append(alternatives);
+   const alternatives=document.createElement('p');alternatives.className='hint';alternatives.textContent=(data.antenna_options||[]).map(x=>x.gain_dbi+' dBi: '+x.screened_path_count+' theoretical screened paths'+(data.confirmed_locations_applied?' ('+x.robust_height_range_path_count+' confirmed paths pass both height bounds)':'')).join(' · ')+' · '+(data.confirmed_locations_applied?'User-confirmed positions and estimated height bounds used for assessed paths; other repeaters retain published positions.':'Published repeater positions and assumed height used.')+' · Existing antenna gain assumed '+UK_RADIO.existing_gain_dbi+' dBi. RF connectivity unverified.';$('siteBackhaulResults').append(alternatives);
   }catch(error){if(version===inspectionId){statusNode.textContent='Backhaul assessment unavailable: '+error.message;lastBackhaul=null;connectionPathsLayer.clearLayers()}}
  }
  async function selectSite(site){

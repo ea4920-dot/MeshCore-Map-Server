@@ -1461,6 +1461,7 @@ def assess_candidate_connections(candidate, directory, request, dem_dir=None):
                 "lon": lon,
                 "distance_km": distance,
                 "_public_key": repeater.get("public_key"),
+                "_existing_height_m": repeater.get("_existing_height_m", request["existing_height_m"]),
             })
     nearby.sort(key=lambda item: (item["distance_km"], item["name"].casefold(), item["lat"], item["lon"]))
     assessed_items = nearby[:MAX_CONNECTION_ASSESSMENTS]
@@ -1499,7 +1500,7 @@ def assess_candidate_connections(candidate, directory, request, dem_dir=None):
                     (candidate["lat"], candidate["lon"]),
                     (repeater["lat"], repeater["lon"]),
                     request["candidate_height_m"],
-                    request["existing_height_m"],
+                    repeater["_existing_height_m"],
                     radio_frequency_mhz=request["radio_frequency_mhz"],
                     fresnel_clearance_fraction=request["fresnel_clearance_fraction"],
                     budget=work_budget,

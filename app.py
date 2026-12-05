@@ -2347,6 +2347,7 @@ register_c3_planner(
 from stage_c3_backhaul_endpoint import register_c3_backhaul
 register_c3_backhaul(
     app, connect_readonly=connect_readonly, dem_directory=dem_directory,
+    authorized=authorized,
 )
 
 # Stage B3 opt-in search: independent of the legacy planning endpoint.
