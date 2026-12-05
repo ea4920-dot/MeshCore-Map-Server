@@ -76,6 +76,107 @@ select,input,button{padding:9px;background:#263d4d;color:white;border:1px solid 
 #mapLegend .map-key-disclaimer{font-size:10px;line-height:1.4;color:#c5d2da;margin:10px 0 0}
 @media(max-width:600px){ #mapLegend[open]{width:210px;max-width:calc(100% - 24px)}}
 /* C3P_COMBINED_V1 */
+
+/* C3Q_MOBILE_V1: Mobile layout only. Desktop planner and all API logic unchanged. */
+@media (max-width: 800px) {
+  html,body { width:100%; max-width:100%; }
+  body,main,section,aside { min-width:0; }
+  header { gap:7px; padding:8px; }
+  header > strong { flex:1 1 100%; min-width:0; font-size:14px; }
+  header .tabs { flex:1 1 100%; margin-left:0; display:flex; gap:7px; }
+  header .tabs button { flex:1 1 0; min-width:0; min-height:44px; }
+  #session { flex:1 1 120px; min-width:0; max-width:100%; }
+  #status { flex:1 1 120px; min-width:0; overflow-wrap:anywhere; }
+  #mapView { min-width:0; }
+  #mapView .toolbar { gap:7px; padding:7px 8px; min-width:0; }
+  #mapView .toolbar > * { max-width:100%; }
+  #repeaterChooser { flex:1 1 100%; min-width:0; max-width:none; }
+  #selected { min-width:0; overflow-wrap:anywhere; }
+  #labView { width:100%; min-width:0; padding:8px; overflow-x:clip; overflow-y:auto; }
+  #plannerLayout { width:100%; min-width:0; display:flex; flex-direction:column; gap:10px; }
+  /* The status and buttons become docked above/below the map on phones. */
+  #plannerMapPanel {
+    display:grid; grid-template-columns:minmax(0,1fr);
+    grid-template-rows:auto minmax(320px,54vh) auto;
+    height:auto; min-height:0; width:100%; min-width:0;
+    overflow:visible; border-radius:10px;
+  }
+  #labMap {
+    grid-column:1; grid-row:2; position:relative; inset:auto;
+    width:100%; height:auto; min-height:320px; min-width:0;
+    z-index:0; overflow:hidden;
+  }
+  #plannerStatus {
+    grid-column:1; grid-row:1; position:relative; top:auto; left:auto;
+    width:100%; max-width:100%; min-width:0; margin:0;
+    padding:8px 10px; border:0; border-radius:9px 9px 0 0;
+    pointer-events:auto; font-size:12px; overflow-wrap:anywhere;
+  }
+  #plannerToolbar {
+    grid-column:1; grid-row:3; position:relative;
+    left:auto; right:auto; bottom:auto; top:auto; transform:none;
+    justify-self:stretch; align-self:stretch;
+    width:100%; max-width:100%; min-width:0; margin:0;
+    padding:8px; border:0; border-radius:0 0 9px 9px;
+    box-shadow:none; display:flex; flex-direction:column; gap:8px;
+  }
+  #plannerToolbar .planner-action-row { display:flex; width:100%; gap:8px; }
+  #plannerToolbar .planner-action-row button { flex:1 1 0; min-width:0; }
+  #plannerToolbar #planButton { display:block; width:100%; }
+  #plannerToolbar button { min-height:44px; padding:9px; font-size:13px; white-space:normal; }
+  /* Collapsible controls remain on the map, without expanding the page width. */
+  #plannerLayers {
+    grid-column:1; grid-row:2; position:relative;
+    justify-self:end; align-self:start;
+    top:8px; right:8px; left:auto; bottom:auto;
+    width:min(200px,calc(100% - 16px)); max-width:calc(100% - 16px);
+    max-height:calc(54vh - 22px); overflow-y:auto;
+    padding:8px; font-size:12px; z-index:850;
+  }
+  #plannerLayers .layer-options { gap:10px; }
+  #plannerLayers label { min-height:32px; overflow-wrap:anywhere; }
+  #plannerLayers input[type="checkbox"] { width:18px; height:18px; flex:none; }
+  #mapLegend {
+    grid-column:1; grid-row:2; position:relative;
+    justify-self:start; align-self:end;
+    top:auto; right:auto; left:8px; bottom:8px;
+    width:max-content; max-width:calc(100% - 16px);
+    max-height:45vh; overflow-y:auto; z-index:750;
+  }
+  #mapLegend[open] { max-width:min(200px,calc(100% - 16px)); }
+  #plannerSidebar {
+    width:100%; min-width:0; overflow:visible;
+    display:flex; flex-direction:column; gap:10px;
+  }
+  #plannerSidebar .panel { width:100%; min-width:0; padding:12px; }
+  #plannerSidebar .fields { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  #plannerSidebar .fields label { min-width:0; overflow-wrap:anywhere; }
+  #plannerSidebar .fields input,#plannerSidebar .fields select { width:100%; max-width:100%; min-width:0; }
+  #c3PlannerSites { min-width:0; }
+  #c3PlannerSites .c3-site { min-height:48px; width:100%; max-width:100%; overflow-wrap:anywhere; }
+  #c3PlannerMessage,#siteAssessmentMessage,#siteBackhaulMessage,
+  #siteBackhaulResults,.c3-path { max-width:100%; overflow-wrap:anywhere; }
+  #siteBackhaulResults { max-height:42vh; overflow-y:auto; overflow-x:hidden; }
+}
+@media (max-width: 480px) {
+  #plannerMapPanel { grid-template-rows:auto minmax(300px,52vh) auto; }
+  #labMap { min-height:300px; }
+  #plannerLayers { width:min(176px,calc(100% - 16px)); max-height:42vh; }
+  #mapLegend[open] { max-width:min(165px,calc(100% - 16px)); max-height:38vh; }
+  #plannerSidebar .fields { grid-template-columns:minmax(0,1fr); }
+  #plannerToolbar button { font-size:13px; }
+  #plannerStatus { font-size:11px; }
+}
+@media (max-width: 360px) {
+  #labView { padding:5px; }
+  #plannerMapPanel { grid-template-rows:auto minmax(290px,50vh) auto; }
+  #labMap { min-height:290px; }
+  #plannerToolbar { padding:6px; }
+  #plannerToolbar .planner-action-row { gap:6px; }
+  #plannerLayers { width:min(155px,calc(100% - 12px)); }
+  #mapLegend[open] { max-width:min(145px,calc(100% - 12px)); }
+}
+
 </style></head><body>
 <header><strong>MeshCore Coverage Map <span class="muted">Repeater Planner</span></strong><select id="session" aria-label="Session"><option value="">All sessions</option></select><span id="status">Loading...</span><nav class="tabs" aria-label="Application views"><button id="mapTab" type="button" class="active">Map</button><button id="labTab" type="button">Repeater Planner</button></nav></header>
 <main id="mapView">
