@@ -11,6 +11,37 @@ from statistics import median
 from repeater_planner import _point_in_cell, _parse_time, WEAK_RSSI_DBM, WEAK_SNR_DB
 
 COLS = 'id,kind,ts,lat,lon,rssi,snr,payload_hex,node_id,session_id'
+
+
+def _observation_query_source(db):
+    """Include optional D1 survey metadata without breaking old test DBs.
+
+    Some synthetic fixtures have only an observations table. On migrated real
+    databases, join by indexed session primary key and retain the legacy
+    session_id for auditability.
+    """
+    columns = {r[1] for r in db.execute('PRAGMA table_info(sessions)')}
+    if 'survey_id' not in columns:
+        return COLS, 'observations', 'id', 'lat', 'lon'
+    selected = ','.join('o.' + col for col in COLS.split(','))
+    return (selected + ',s.survey_id AS survey_id',
+            'observations o LEFT JOIN sessions s ON s.id=o.session_id',
+            'o.id', 'o.lat', 'o.lon')
+
+
+def _survey_key(row):
+    """A D1 survey counts once regardless of the number of upload segments.
+
+    Legacy sessions retain C3-R1's historical heuristic, but are *not*
+    independently verified surveys. Do not use legacy fallback for D2 eligibility.
+    """
+    survey = row.get('survey_id')
+    if isinstance(survey, str) and survey:
+        return ('survey', survey)
+    session = row.get('session_id')
+    if session is not None:
+        return ('legacy_session', str(session))
+    return None
 CURRENT_DAYS = 180
 EPOCH_DAYS = 60
 MIN_PACKETS = 3
@@ -31,8 +62,9 @@ def load_bounded_observations(db, bounds, limit):
         raise ValueError('invalid planning bounds') from exc
     if not all(map(isfinite, (s, n, w, e))) or not (s < n and w < e):
         raise ValueError('invalid planning bounds')
-    query = (f'SELECT {COLS} FROM observations WHERE lat BETWEEN ? AND ? '
-             'AND lon BETWEEN ? AND ? ORDER BY id DESC LIMIT ?')
+    columns, source, id_col, lat_col, lon_col = _observation_query_source(db)
+    query = (f'SELECT {columns} FROM {source} WHERE {lat_col} BETWEEN ? AND ? '
+             f'AND {lon_col} BETWEEN ? AND ? ORDER BY {id_col} DESC LIMIT ?')
     initial = [dict(r) for r in db.execute(query, (s, n, w, e, limit + 1))]
     if len(initial) <= limit:
         return [_strip_id(r) for r in initial], {
@@ -57,8 +89,9 @@ def load_bounded_observations(db, bounds, limit):
             quota = limit//16 + int(tile < limit%16)
             newer = (quota*3 + 3)//4
             older = quota-newer
-            where = f'lat >= ? AND lat {lat_op} ? AND lon >= ? AND lon {lon_op} ?'
-            base = f'SELECT {COLS} FROM observations WHERE {where} ORDER BY id '
+            where = (f'{lat_col} >= ? AND {lat_col} {lat_op} ? '
+                     f'AND {lon_col} >= ? AND {lon_col} {lon_op} ?')
+            base = f'SELECT {columns} FROM {source} WHERE {where} ORDER BY {id_col} '
             recent_rows = [dict(r) for r in db.execute(base+'DESC LIMIT ?', (a,b,c,d,newer+1))]
             capped += int(len(recent_rows)>newer)
             recent_rows = recent_rows[:newer]
@@ -102,7 +135,7 @@ def filter_current_evidence(rows, bounds, *, now=None):
     """Return (filtered_rows, metadata), conservatively identifying current weak cells.
 
     A cell's newest 60-day epoch (also within 180 days of now) is eligible only
-    with >=3 valid packets from >=2 sessions. A later *single* strong packet
+    with >=3 valid packets from >=2 survey identities (legacy session fallback). A later *single* strong packet
     suppresses old weak evidence rather than proving sustained improvement.
     Track-only cells never become weak targets in this model.
     """
@@ -129,12 +162,14 @@ def filter_current_evidence(rows, bounds, *, now=None):
         packets[key].append((ts,row))
 
     accepted = []
+    legacy_group_count = 0
     meta = {'cells_with_packet_history':len(packets), 'current_supported_cells':0,
             'current_weak_cells':0, 'current_strong_cells':0,
             'insufficient_recent_cells':0, 'stale_cells':0,
             'older_packet_rows_excluded':0, 'unknown_time_or_track_rows_excluded':0,
             'policy': {'current_days':CURRENT_DAYS, 'epoch_days':EPOCH_DAYS,
-                       'minimum_packets':MIN_PACKETS, 'minimum_sessions':MIN_SESSIONS},
+                       'minimum_packets':MIN_PACKETS, 'minimum_sessions':MIN_SESSIONS,
+                       'minimum_survey_identities':MIN_SESSIONS},
             'warning': ('Current means a recent, repeated, sampled reception pattern, not verified network state. '
                         'Older or missing measurements are unknown, not proof of current weak coverage.')}
     for cell, history in packets.items():
@@ -144,7 +179,7 @@ def filter_current_evidence(rows, bounds, *, now=None):
             meta['older_packet_rows_excluded'] += len(history)
             continue
         epoch = [r for ts,r in history if ts >= latest-EPOCH_DAYS*86400 and ts >= now-CURRENT_DAYS*86400]
-        sessions = {str(r.get('session_id')) for r in epoch if r.get('session_id') is not None}
+        sessions = {_survey_key(r) for r in epoch} - {None}
         meta['older_packet_rows_excluded'] += len(history)-len(epoch)
         if len(epoch) < MIN_PACKETS or len(sessions) < MIN_SESSIONS:
             meta['insufficient_recent_cells'] += 1
@@ -152,11 +187,13 @@ def filter_current_evidence(rows, bounds, *, now=None):
         # Median of session medians avoids one densely sampled journey dominating.
         by_session = defaultdict(list)
         for r in epoch:
-            by_session[str(r['session_id'])].append(float(r['rssi']))
+            key = _survey_key(r)
+            if key is not None:
+                by_session[key].append(float(r['rssi']))
         rssi_med = median(median(v) for v in by_session.values())
         session_snrs = []
         for sid in sessions:
-            snrs = [r['snr'] for r in epoch if str(r['session_id']) == sid
+            snrs = [r['snr'] for r in epoch if _survey_key(r) == sid
                     and type(r.get('snr')) in (int,float) and isfinite(r['snr'])]
             if snrs:
                 session_snrs.append(median(snrs))
@@ -169,13 +206,21 @@ def filter_current_evidence(rows, bounds, *, now=None):
         # synthetic normalized representative per session (real coordinates,
         # original timestamps and IDs, but session-median RSSI/SNR).
         for session, values in by_session.items():
-            exemplar = next(r for r in epoch if str(r['session_id']) == session)
+            legacy_group_count += int(session[0] == 'legacy_session')
+            exemplar = next(r for r in epoch if _survey_key(r) == session)
             copy = dict(exemplar)
             copy['rssi'] = median(values)
-            session_snrs = [r['snr'] for r in epoch if str(r['session_id'])==session
+            session_snrs = [r['snr'] for r in epoch if _survey_key(r)==session
                             and type(r.get('snr')) in (int,float) and isfinite(r['snr'])]
             copy['snr'] = median(session_snrs) if session_snrs else None
+            # Downstream provenance aggregation still groups by session_id.
+            # Use the common survey identity in normalized *derived* rows only.
+            copy['session_id'] = ('d1-survey:' + session[1] if session[0] == 'survey' else session[1])
             accepted.append(copy)
     meta['rows_used_for_current_evidence'] = len(accepted)
+    meta['legacy_session_fallback_rows'] = legacy_group_count
+    meta['independence_warning'] = (
+        'D1 survey IDs group rotated uploads. Historical session IDs are retained '
+        'for C3-R1 compatibility and do not prove independent field surveys.')
     meta['unknown_time_or_track_rows_excluded'] = len(rows) - sum(len(v) for v in packets.values())
     return accepted, meta

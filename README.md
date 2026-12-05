@@ -246,3 +246,12 @@ WarDriver sessions are needed to screen a candidate's local footprint; the
 existing-network scenario remains unknown unless explicitly supplied.
 Coverage responses also report consumed and remaining terrain-work units to
 help distinguish budget exhaustion from missing DEM and radio configuration.
+
+## D1 survey-aware ingestion (development only)
+
+The optional D1 survey grouping extension is documented in
+[README_D1_SURVEY_INGESTION.md](README_D1_SURVEY_INGESTION.md). This feature is
+not part of the published C3-R1 release. It preserves legacy uploads and does
+not constitute verified repeater connectivity or coverage.
+
+D1-dev.2 adds printable-Unicode survey IDs and authenticated `POST /api/sessions/metadata` for optional metadata-only backfill of already-uploaded sessions. See [README_D1_SURVEY_INGESTION.md](README_D1_SURVEY_INGESTION.md). No RF verification is implied.

@@ -1,4 +1,4 @@
-import os, json, sqlite3, hmac, math, time
+import os, json, sqlite3, hmac, math, time, re, unicodedata
 import tempfile
 from contextlib import closing
 from datetime import datetime, timezone
@@ -121,6 +121,19 @@ def init():
         CREATE INDEX IF NOT EXISTS obs_kind ON observations(kind);
         CREATE TABLE IF NOT EXISTS repeaters(public_key TEXT PRIMARY KEY,name TEXT NOT NULL,lat REAL,lon REAL);
         ''')
+        # D1: additive, idempotent migration. Existing session IDs and observations
+        # remain unchanged. Legacy rows retain NULL survey metadata.
+        existing = {row['name'] for row in c.execute('PRAGMA table_info(sessions)')}
+        for column, definition in (
+            ('survey_id', 'TEXT'),
+            ('segment_index', 'INTEGER'),
+            ('antenna_gain_dbi', 'REAL'),
+        ):
+            if column not in existing:
+                c.execute(f'ALTER TABLE sessions ADD COLUMN {column} {definition}')
+        c.execute('''CREATE UNIQUE INDEX IF NOT EXISTS sessions_survey_segment
+                     ON sessions(survey_id, segment_index)
+                     WHERE survey_id IS NOT NULL AND segment_index IS NOT NULL''')
 init()
 
 @app.after_request
@@ -827,6 +840,44 @@ def terrain_status():
     return jsonify(available=False, filename=None)
 
 
+def validate_survey_metadata(obj, sid):
+    """Optional D1 upload extension; legacy payloads remain valid unchanged.
+
+    A survey is one Start Recording action, possibly split across uploads.
+    The survey_id equals the first segment's existing session ID. The nominal
+    antenna gain is self-reported equipment metadata, not measured RF evidence.
+    """
+    has_survey = 'survey_id' in obj
+    has_index = 'segment_index' in obj
+    if has_survey != has_index:
+        raise ValueError('survey_id and segment_index must be supplied together')
+    survey_id, segment_index = None, None
+    if has_survey:
+        survey_id = obj['survey_id']
+        segment_index = obj['segment_index']
+        # Receiver names may contain Unicode. Match the existing session-ID
+        # contract, but reject control/format characters and surrounding space.
+        # No regex ASCII-only restriction: IDs are always SQL parameters.
+        if (not isinstance(survey_id, str) or not 1 <= len(survey_id) <= 120
+                or survey_id != survey_id.strip() or not survey_id.isprintable()
+                or any(unicodedata.category(ch).startswith('C') for ch in survey_id)):
+            raise ValueError('Invalid survey_id')
+        if type(segment_index) is not int or not 0 <= segment_index <= 100000:
+            raise ValueError('Invalid segment_index')
+        if segment_index == 0 and sid != survey_id:
+            raise ValueError('The first segment session_id must equal survey_id')
+        if segment_index > 0 and sid == survey_id:
+            raise ValueError('The survey_id is reserved for segment zero')
+    gain = obj.get('antenna_gain_dbi')
+    if 'antenna_gain_dbi' in obj:
+        if not has_survey or type(gain) not in (int, float):
+            raise ValueError('Invalid antenna_gain_dbi')
+        if not math.isfinite(gain) or not -20 <= gain <= 30:
+            raise ValueError('Invalid antenna_gain_dbi')
+        gain = float(gain)
+    return survey_id, segment_index, gain
+
+
 @app.route('/api/sessions', methods=['POST', 'OPTIONS'])
 def upload():
     if request.method == 'OPTIONS': return Response(status=204)
@@ -838,6 +889,10 @@ def upload():
     if not isinstance(sid, str) or not 1 <= len(sid) <= 120 or not isinstance(packets, list) or not isinstance(track, list):
         return jsonify(error='Required: session_id string, packets array, track array'), 400
     if len(packets) + len(track) > 100000: return jsonify(error='Too many observations'), 413
+    try:
+        survey_id, segment_index, antenna_gain_dbi = validate_survey_metadata(obj, sid)
+    except ValueError as error:
+        return jsonify(error=str(error)), 400
     rows = []
     for kind, items in [('packet', packets), ('track', track)]:
         for item in items:
@@ -855,12 +910,89 @@ def upload():
                 return jsonify(error='payload_hex exceeds the supported text size'), 413
             node = str(item.get('node_id'))[:128] if item.get('node_id') else None
             rows.append((sid, kind, ts, lat, lon, rssi, snr, acc, payload, node))
-    with connect() as c:
-        if c.execute('SELECT id FROM sessions WHERE id=?', (sid,)).fetchone():
-            return jsonify(status='already_exists', session_id=sid), 200
-        c.execute('INSERT INTO sessions VALUES(?,?,?,?,?)', (sid, datetime.now(timezone.utc).isoformat(), str(obj.get('source', 'WarDriver'))[:100], len(packets), len(track)))
-        c.executemany('INSERT INTO observations(session_id,kind,ts,lat,lon,rssi,snr,accuracy,payload_hex,node_id) VALUES(?,?,?,?,?,?,?,?,?,?)', rows)
+    try:
+        with connect() as c:
+            if c.execute('SELECT id FROM sessions WHERE id=?', (sid,)).fetchone():
+                return jsonify(status='already_exists', session_id=sid), 200
+            # Detect conflicting segment ownership before writing observations.
+            # Keep the session-ID idempotency contract unchanged.
+            if survey_id is not None:
+                taken = c.execute(
+                    'SELECT id FROM sessions WHERE survey_id=? AND segment_index=?',
+                    (survey_id, segment_index)).fetchone()
+                if taken:
+                    return jsonify(error='Survey segment index already belongs to another session'), 409
+            c.execute('''INSERT INTO sessions
+                         (id,created_at,source,packets,track,survey_id,segment_index,antenna_gain_dbi)
+                         VALUES(?,?,?,?,?,?,?,?)''',
+                      (sid, datetime.now(timezone.utc).isoformat(),
+                       str(obj.get('source', 'WarDriver'))[:100], len(packets), len(track),
+                       survey_id, segment_index, antenna_gain_dbi))
+            c.executemany('INSERT INTO observations(session_id,kind,ts,lat,lon,rssi,snr,accuracy,payload_hex,node_id) VALUES(?,?,?,?,?,?,?,?,?,?)', rows)
+    except sqlite3.IntegrityError:
+        return jsonify(error='Survey segment conflict'), 409
     return jsonify(status='saved', session_id=sid, packets=len(packets), track=len(track)), 201
+
+
+@app.route('/api/sessions/metadata', methods=['POST', 'OPTIONS'])
+def backfill_session_survey_metadata():
+    '''Attach D1 metadata to an already-uploaded session, without packet writes.
+
+    Intended for authenticated historical D1 uploads that were accepted by
+    C3-R1 before the survey-aware server was deployed. This is not an RF
+    verification endpoint. No metadata is inferred from session IDs.
+    '''
+    if request.method == 'OPTIONS':
+        return Response(status=204)
+    if not TOKEN:
+        return jsonify(error='Server upload token not configured'), 503
+    if not authorized():
+        return jsonify(error='Unauthorized'), 401
+    obj = request.get_json(silent=True)
+    if not isinstance(obj, dict):
+        return jsonify(error='Expected JSON object'), 400
+    if set(obj) - {'session_id', 'survey_id', 'segment_index', 'antenna_gain_dbi'}:
+        return jsonify(error='Unsupported metadata field'), 400
+    sid = obj.get('session_id')
+    if not isinstance(sid, str) or not 1 <= len(sid) <= 120:
+        return jsonify(error='Invalid session_id'), 400
+    if 'survey_id' not in obj or 'segment_index' not in obj:
+        return jsonify(error='survey_id and segment_index are required'), 400
+    try:
+        survey_id, segment_index, gain = validate_survey_metadata(obj, sid)
+    except ValueError as error:
+        return jsonify(error=str(error)), 400
+    try:
+        with connect() as c:
+            row = c.execute('''SELECT survey_id, segment_index, antenna_gain_dbi
+                               FROM sessions WHERE id=?''', (sid,)).fetchone()
+            if row is None:
+                return jsonify(error='Session not found'), 404
+            taken = c.execute('''SELECT id FROM sessions
+                                 WHERE survey_id=? AND segment_index=? AND id<>?''',
+                              (survey_id, segment_index, sid)).fetchone()
+            if taken is not None:
+                return jsonify(error='Survey segment index already belongs to another session'), 409
+            # Existing D1 assignments are immutable. A missing antenna gain
+            # may be filled in later, but an existing value is never replaced.
+            if row['survey_id'] is not None or row['segment_index'] is not None:
+                if row['survey_id'] != survey_id or row['segment_index'] != segment_index:
+                    return jsonify(error='Session already has different survey metadata'), 409
+                existing_gain = row['antenna_gain_dbi']
+                if gain is not None and existing_gain is not None and existing_gain != gain:
+                    return jsonify(error='Session already has different antenna metadata'), 409
+                if gain is not None and existing_gain is None:
+                    c.execute('''UPDATE sessions SET antenna_gain_dbi=?
+                                 WHERE id=? AND antenna_gain_dbi IS NULL''', (gain, sid))
+                    return jsonify(status='metadata_updated', session_id=sid), 200
+                return jsonify(status='already_exists', session_id=sid), 200
+            c.execute('''UPDATE sessions
+                         SET survey_id=?, segment_index=?, antenna_gain_dbi=?
+                         WHERE id=? AND survey_id IS NULL AND segment_index IS NULL''',
+                      (survey_id, segment_index, gain, sid))
+    except sqlite3.IntegrityError:
+        return jsonify(error='Survey segment conflict'), 409
+    return jsonify(status='metadata_updated', session_id=sid), 200
 
 @app.get('/api/sessions')
 def sessions():
