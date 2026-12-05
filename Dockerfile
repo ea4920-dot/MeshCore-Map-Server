@@ -40,6 +40,20 @@ COPY whole_area_experiment.py .
 COPY scripts/repeater_sync_loop.py ./scripts/
 COPY scripts/start_server.sh ./scripts/
 
+COPY stage_c3_antenna_gain.py .
+COPY stage_c3_assessment_service.py .
+COPY stage_c3_backhaul_evidence.py .
+COPY stage_c3_backhaul_integration.py .
+COPY stage_c3_candidate_pool.py .
+COPY stage_c3_evidence.py .
+COPY stage_c3_fixed_optimizer.py .
+COPY stage_c3_pipeline.py .
+COPY stage_c3_pool_assessment.py .
+COPY stage_c3_practical_selection.py .
+COPY stage_c3_planner_endpoint.py .
+COPY benchmark_c3l.py .
+COPY stage_c3_backhaul_endpoint.py .
+
 COPY templates ./templates
 
 RUN mkdir -p /data \

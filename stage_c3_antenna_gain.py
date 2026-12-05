@@ -46,7 +46,7 @@ def compare_gain(report, *, gains=(3.0, 6.0), feeder_loss_db=0.5):
                 rf = path.get('rf_diagnostics') or {}
                 base = rf.get('radio_parameters') or {}
                 candidate = base.get('candidate') or {}
-                record = {'repeater': path.get('name'), 'terrain_status': path.get('terrain_status'),
+                record = {'repeater': path.get('name'), 'public_key': path.get('public_key'), 'terrain_status': path.get('terrain_status'),
                           'fresnel_status': path.get('fresnel_status'),
                           'evidence_tier': path.get('repeater_evidence_tier'),
                           'rf_status': rf.get('status'), 'minimum_margin_db': None,

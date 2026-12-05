@@ -140,7 +140,7 @@ class _TerrainWorkBudget:
         return True
 
 
-def validate_plan_request(document):
+def validate_plan_request(document, *, max_area_km2=MAX_PLANNING_AREA_KM2, max_side_km=MAX_PLANNING_SIDE_KM):
     if not isinstance(document, dict):
         raise ValueError("Expected JSON object")
     allowed = {
@@ -175,10 +175,10 @@ def validate_plan_request(document):
     width_km = (max(x for x, _ in corners) - min(x for x, _ in corners)) / 1000
     height_km = (max(y for _, y in corners) - min(y for _, y in corners)) / 1000
     area_km2 = width_km * height_km
-    if width_km > MAX_PLANNING_SIDE_KM or height_km > MAX_PLANNING_SIDE_KM or area_km2 > MAX_PLANNING_AREA_KM2:
+    if width_km > max_side_km or height_km > max_side_km or area_km2 > max_area_km2:
         raise PlanningLimitError(
-            f"Planning area exceeds limits ({MAX_PLANNING_SIDE_KM} km per side and "
-            f"{MAX_PLANNING_AREA_KM2} km² maximum)"
+            f"Planning area exceeds limits ({max_side_km} km per side and "
+            f"{max_area_km2} km² maximum)"
         )
 
     def bounded_number(name, default, minimum, maximum):

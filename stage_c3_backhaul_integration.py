@@ -66,7 +66,8 @@ def summarize_selected_paths(selected, directory, observed_summary, plan, assess
             rf = path.get('rf_diagnostics') or {}
             details.append({**basic,
                             'identity_resolution': path['identity_resolution'],
-                            'name': path.get('name'), 'distance_km': path.get('distance_km'),
+                            'name': path.get('name'), 'lat': path.get('lat'), 'lon': path.get('lon'),
+                            'distance_km': path.get('distance_km'),
                             'fresnel_status': path.get('fresnel_status', 'unavailable'),
                             'rf_diagnostics': rf,
                             'rf_link_verified': False})

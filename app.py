@@ -2110,6 +2110,22 @@ def lab_terrain_hillshade():
         for dataset in datasets:
             dataset.close()
 
+# Primary C3 planning route; legacy assessment routes are retained as RF dependencies
+# during the controlled UI migration, not exposed as alternative planners.
+from stage_c3_planner_endpoint import register_c3_planner
+register_c3_planner(
+    app, database_path=DB,
+    validate_assessment=validate_coverage_assessment_request,
+    open_terrain=_open_dem, terrain_directory=dem_directory,
+    assess_coverage=run_coverage_assessment,
+)
+
+# Selected C3 sites reuse the existing bounded terrain/Fresnel/RF backhaul engine.
+from stage_c3_backhaul_endpoint import register_c3_backhaul
+register_c3_backhaul(
+    app, connect_readonly=connect_readonly, dem_directory=dem_directory,
+)
+
 # Stage B3 opt-in search: independent of the legacy planning endpoint.
 from stage_b_search_endpoint import register_stage_b_search
 register_stage_b_search(

@@ -11,8 +11,9 @@ from stage_c3_antenna_gain import compare_gain
 
 def run(config, database, *, pool_size=6, heights=(5, 8, 12), max_height=12,
         retain_fraction=0.95, with_backhaul=False, gains=(3, 6), feeder_loss=0.5,
-        per_option_work=800000, total_work=8000000, total_seconds=300):
-    from benchmark_c3l import run as assess_fixed_pool
+        per_option_work=800000, total_work=8000000, total_seconds=300, assessment_runner=None):
+    from benchmark_c3l import run as legacy_assess_fixed_pool
+    assess_fixed_pool = assessment_runner or legacy_assess_fixed_pool
     captured = {}
 
     def store(options, weights):
@@ -43,6 +44,7 @@ def run(config, database, *, pool_size=6, heights=(5, 8, 12), max_height=12,
         'assessment_summary': {key: assessed[key] for key in (
             'assessed_complete_options', 'incomplete', 'skipped',
             'terrain_work_units_consumed', 'elapsed_seconds', 'evidence_diagnostics')},
+        'screening_cell_size_m': assessed.get('screening_cell_size_m', 1000),
         'coverage_maximising': assessed['optimization'],
         'practical_height': practical,
         'recommendations': [],
@@ -53,6 +55,7 @@ def run(config, database, *, pool_size=6, heights=(5, 8, 12), max_height=12,
             'Backhaul, where enabled, is screened after selection and is not a site-ranking constraint.',
             'No theoretical link is evidence of confirmed MeshCore connectivity.',
             'Only completed RF assessments contribute to the optimiser; resource budgets can bias results.',
+            'Wide-area planning may use a coarser screening grid; separate site inspection remains 1 km.',
             'Access, permission, cost and mast feasibility are not established.']}
     for rank, selected in enumerate(practical['selected'], 1):
         report['recommendations'].append({

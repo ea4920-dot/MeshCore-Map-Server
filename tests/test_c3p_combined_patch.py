@@ -1,0 +1,46 @@
+"""C3-P combined recommendations and backhaul presentation contract."""
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+HTML = ROOT.joinpath("templates/index.html")
+SERVICE = ROOT / "stage_c3_assessment_service.py"
+
+def test_recommendations_hotfix_is_present():
+    source = HTML.read_text()
+    service = SERVICE.read_text()
+    assert "No complete RF site-height assessments" in source
+    assert "No recommendations available" in source
+    assert "for height in sorted(heights, reverse=True):" in service
+    assert "approx_area_km2 / 180.0" in service
+
+def test_numbered_markers_are_compact():
+    text = HTML.read_text()
+    assert "iconSize:[26,26],iconAnchor:[13,13]" in text
+    assert "height:26px;width:26px;line-height:22px" in text
+
+def test_paths_are_bounded_in_display_not_assessment():
+    text = HTML.read_text()
+    assert "valid.slice(0,5)" in text
+    assert "showAllConnectionPaths" in text
+    assert "weight:1.5,opacity:.65" in text
+    assert "for(const p of paths){" in text
+    assert "drawBackhaulPaths()" in text
+    assert "RF margin unavailable" in text
+
+def test_backhaul_popup_displays_status():
+    text = HTML.read_text()
+    assert "theoretical screened paths at" in text
+    assert "chosenMarker.setPopupContent(" in text
+    assert "siteMarkers.set(Number(site.rank),pin)" in text
+    assert "unverified" in text
+
+def test_existing_map_and_backend_remain():
+    text = HTML.read_text()
+    for token in ('C3P_MAP_POLISH_V1','DIRECTORY_MIN_ZOOM=12',
+                  "fetch('/api/lab/plan/c3'", "fetch('/api/lab/c3/backhaul'",
+                  "fetch('/api/lab/coverage-assessment'","id=\"mapLegend\""):
+        assert token in text
+
+def test_template_parses():
+    from jinja2 import Environment
+    Environment().parse(HTML.read_text())
