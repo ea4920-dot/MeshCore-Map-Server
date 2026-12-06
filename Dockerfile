@@ -43,6 +43,8 @@ COPY scripts/start_server.sh ./scripts/
 COPY stage_c3_antenna_gain.py .
 COPY stage_c3_assessment_service.py .
 COPY stage_c3_current_evidence.py .
+COPY stage_d3_coverage_confidence.py .
+COPY stage_d3_spatial_evidence.py .
 COPY stage_d2_repeater_evidence.py .
 COPY stage_d2_locations.py .
 COPY stage_c3_backhaul_evidence.py .

@@ -196,12 +196,29 @@ select,input,button{padding:9px;background:#263d4d;color:white;border:1px solid 
 .d2-pin{display:flex;align-items:center;justify-content:center;border-radius:50%;width:24px;height:24px;background:#188b65;color:#fff;border:2px solid white;font-weight:800;box-shadow:0 2px 8px #0009}
 .d2-popup{min-width:205px;color:#1b2934}.d2-popup strong{display:block;margin-bottom:6px}.d2-popup p{margin:5px 0}.d2-popup button{color:#fff;background:#176d7e;margin-top:7px;width:100%}
 @media(max-width:800px){ #d2MapPanel{top:auto;bottom:8px;right:8px;max-height:min(66vh,490px);width:min(370px,calc(100% - 16px))}}
+/* D3-dev.4: opt-in reception-map confidence layer, separate from C3 and D2. */
+#d3ConfidenceControls{position:relative;display:inline-block}
+#d3ConfidenceControls summary{padding:9px;border:1px solid #587080;border-radius:7px;background:#263d4d;cursor:pointer}
+#d3ConfidenceControls[open] summary{border-color:#43b78a}
+#d3ConfidenceControls .d3-options{position:absolute;top:100%;left:0;z-index:1100;width:min(320px,calc(100vw - 22px));padding:12px;border:1px solid #587080;border-radius:8px;background:#142b39;box-shadow:0 5px 20px #0009}
+#d3ConfidenceControls label{display:flex;align-items:center;gap:7px;margin:8px 0}
+#d3ConfidenceControls input[type=number]{width:85px}
+#d3ConfidenceControls .hint{line-height:1.5}
+#d3ConfidenceMessage{font-size:12px;color:#f1c078;overflow-wrap:anywhere;max-width:100%}
+@media(max-width:600px){ #d3ConfidenceControls .d3-options{left:auto;right:0}}
 </style></head><body>
 <header><strong>MeshCore Coverage Map <span class="muted">Repeater Planner</span></strong><select id="session" aria-label="Session"><option value="">All sessions</option></select><span id="status">Loading...</span><nav class="tabs" aria-label="Application views"><button id="mapTab" type="button" class="active">Map</button><button id="labTab" type="button">Repeater Planner</button></nav></header>
 <main id="mapView">
 <div class="toolbar"><label for="search">Heard repeaters:</label><div id="repeaterChooser"><input id="search" type="search" placeholder="Search and select up to 8..." autocomplete="off" aria-label="Search heard repeaters" aria-expanded="false"><div id="choices" hidden></div></div><span id="selectionCount">0 / 8 selected</span><button id="clear" type="button">Clear</button><span id="limitNote" role="status"></span></div>
 <div class="toolbar" id="selected" aria-label="Selected repeaters"><span class="muted">All receptions (no repeater filter)</span></div>
-<div class="toolbar"><span>Layer:</span><button data-layer="heatmap" class="active">Heatmap</button><button data-layer="dots">Dots</button><button data-layer="both">Both</button><label><input type="checkbox" id="overlap" checked> Highlight overlap</label><label><input type="checkbox" id="d2HeardLayer" checked> Heard repeaters</label><button id="d2Open" type="button" aria-expanded="false" aria-controls="d2MapPanel">Repeater locations</button><span id="summary" class="muted"></span><span id="overlapCount"></span></div>
+<div class="toolbar"><span>Layer:</span><button data-layer="heatmap" class="active">Heatmap</button><button data-layer="dots">Dots</button><button data-layer="both">Both</button><label><input type="checkbox" id="overlap" checked> Highlight overlap</label><label><input type="checkbox" id="d2HeardLayer" checked> Heard repeaters</label><button id="d2Open" type="button" aria-expanded="false" aria-controls="d2MapPanel">Repeater locations</button><details id="d3ConfidenceControls"><summary>Coverage confidence</summary><div class="d3-options">
+ <p class="hint">Assess a hypothetical repeater at the current map centre (10 km × 10 km, 1 km RF cells). This is not an existing repeater or verified coverage.</p>
+ <label for="d3Height">Model antenna height (m) <input id="d3Height" type="number" min="1" max="30" step="1" value="12"></label>
+ <button id="d3Assess" type="button">Assess map centre</button>
+ <label><input id="d3Visible" type="checkbox" checked> Show confidence cells</label>
+ <button id="d3Clear" type="button">Clear confidence</button>
+ <p class="hint">Green: observed + modelled · Teal: observed only · Blue: modelled only · Grey: insufficient evidence. Missing receptions are unknown, never failed coverage.</p>
+ </div></details><span id="d3ConfidenceMessage" role="status" aria-live="polite"></span><span id="summary" class="muted"></span><span id="overlapCount"></span></div>
 <div id="notice">Likely last-hop identifications are estimates, not confirmed RF transmitters. Heatmap only covers sampled locations.</div>
 <div id="map"></div>
 <aside id="d2MapPanel" hidden aria-label="Repeater location confirmation">
@@ -277,6 +294,7 @@ const $=id=>document.getElementById(id);
 const map=L.map('map',{preferCanvas:true}).setView([54.5,-2.5],6);
 L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap contributors'}).addTo(map);
 const heatLayer=L.layerGroup().addTo(map),dotLayer=L.layerGroup().addTo(map),overlapLayer=L.layerGroup().addTo(map),repeaterLayer=L.layerGroup().addTo(map);
+const d3ConfidenceLayer=L.layerGroup().addTo(map);
 const canvas=L.canvas({padding:.3});
 let allPoints=[],heard=[],layerMode='heatmap',requestVersion=0,firstLoad=true;
 const selected=new Set(),MAX_SELECTED=8;
@@ -394,6 +412,53 @@ async function load(){
   if(firstLoad&&allPoints.length){map.fitBounds(L.latLngBounds(allPoints.map(p=>[p.lat,p.lon])).pad(.08));firstLoad=false}
  }catch(err){if(version===requestVersion)$('status').textContent=err.message}
 }
+// D3 confidence is an explicit, bounded hypothetical-site inspection.
+// It never changes the existing reception heatmap or C3 recommendation ranking.
+let d3Run=0;
+const d3Colors={observed_and_modelled:'#17854e',observed_only:'#0e9fa6',
+                modelled_only:'#387fd1',insufficient_evidence:'#929ba5'};
+$('d3Assess').onclick=async()=>{
+ const height=Number($('d3Height').value),centre=map.getCenter();
+ if(!Number.isFinite(height)||height<1||height>30){$('d3ConfidenceMessage').textContent='Enter a height from 1 to 30 m.';return}
+ if(map.getZoom()<10){$('d3ConfidenceMessage').textContent='Zoom in to at least level 10 before assessing a local area.';return}
+ const v=++d3Run;d3ConfidenceLayer.clearLayers();$('d3Assess').disabled=true;
+ $('d3ConfidenceMessage').textContent='Assessing hypothetical RF coverage and stored packet evidence…';
+ const dLat=5/111.195,dLon=5/(111.195*Math.max(.2,Math.cos(centre.lat*Math.PI/180)));
+ const area={south:centre.lat-dLat,north:centre.lat+dLat,west:centre.lng-dLon,east:centre.lng+dLon};
+ const radio={transmit_power_dbm:22,transmit_antenna_gain_dbi:3,receive_antenna_gain_dbi:3,
+              transmit_system_loss_db:.5,receive_system_loss_db:.5,receiver_sensitivity_dbm:-125};
+ const payload={boundary:area,cell_size_m:1000,max_cells:200,max_path_evaluations:400,
+   active_repeater_ids:null,proposed_repeater:{coordinates:[centre.lat,centre.lng],antenna_height_m:height,radio_profile:radio},
+   receiver_antenna_height_m:2,receiver_radio_profile:radio,radio_frequency_mhz:869.618,
+   fresnel_clearance_fraction:.6,required_link_margin_db:0,direction:'bidirectional'};
+ try{
+  const response=await fetch('/api/d3/coverage-confidence',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+  const data=await response.json();if(v!==d3Run)return;
+  if(!response.ok)throw Error(data.detail||data.error||'HTTP '+response.status);
+  if(!Array.isArray(data.cells)||!data.summary)throw Error('Invalid confidence response');
+  for(const cell of data.cells){
+   if(!cell.geometry)continue;
+   const color=d3Colors[cell.classification]||'#929ba5';
+   L.geoJSON({type:'Feature',geometry:cell.geometry,properties:{}},{style:{color,weight:1,fillColor:color,fillOpacity:.25},
+    onEachFeature:(_,shape)=>shape.bindPopup(
+      '<strong>Coverage confidence (not verified)</strong><br>'+escapeHTML(cell.classification.replaceAll('_',' '))+
+      '<br>RF model: '+escapeHTML(cell.model_state)+
+      '<br>GPS-qualified receptions: '+Number(cell.observed_packet_count||0)+
+      '<br>Recent: '+Number(cell.recent_packet_count||0)+' · Historical: '+Number(cell.historical_packet_count||0)+
+      '<br>Recent distinct D1 survey IDs: '+Number(cell.recent_distinct_d1_surveys||0)+
+      '<br>Evidence: '+escapeHTML(cell.evidence_quality||'unknown')+
+      '<br>Model and packet evidence are not proof of continuous coverage.')}).addTo(d3ConfidenceLayer);
+  }
+  if(!$('d3Visible').checked)map.removeLayer(d3ConfidenceLayer);
+  const partial=data.summary.observation_scan?.sampled||data.model_status!=='available';
+  $('d3ConfidenceMessage').textContent=data.cells.length+' hypothetical RF cells · '+
+    (partial?'Partial scan/model; unknown areas remain unknown.':'Bounded observation scan; absence of packets is unknown.')+
+    ' Click a cell for details.';
+ }catch(error){if(v===d3Run)$('d3ConfidenceMessage').textContent='Confidence assessment unavailable: '+error.message}
+ finally{if(v===d3Run)$('d3Assess').disabled=false}
+};
+$('d3Visible').onchange=()=>{if($('d3Visible').checked)map.addLayer(d3ConfidenceLayer);else map.removeLayer(d3ConfidenceLayer)};
+$('d3Clear').onclick=()=>{++d3Run;d3ConfidenceLayer.clearLayers();$('d3Assess').disabled=false;$('d3ConfidenceMessage').textContent='Confidence cells cleared.'};
 $('session').onchange=()=>{firstLoad=true;load()};
 $('search').oninput=renderChoices;$('search').onfocus=renderChoices;
 document.addEventListener('click',e=>{if(!$('repeaterChooser').contains(e.target)){$('choices').hidden=true;$('search').setAttribute('aria-expanded','false')}});

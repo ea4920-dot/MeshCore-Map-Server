@@ -12,6 +12,9 @@ from coverage import (
     diagnose_route,
     normalize_directory,
 )
+from coverage_grid import generate_coverage_grid
+from stage_c3_current_evidence import load_bounded_observations
+from stage_d3_spatial_evidence import assess_spatial_coverage
 from stage_d2_locations import (ensure_schema as ensure_d2_location_schema,
     validate_confirmation as validate_d2_confirmation, validate_key as validate_d2_key,
     list_confirmations as list_d2_confirmations, save_confirmation as save_d2_confirmation,
@@ -2013,6 +2016,76 @@ def lab_coverage_assessment():
     except OSError:
         app.logger.exception('Coverage assessment could not access terrain data')
         return jsonify(error='Coverage assessment terrain data unavailable'), 503
+    return jsonify(result)
+
+
+# D3-dev.4: bounded, read-only, opt-in confidence inspection of a proposed
+# repeater scenario. No inference of RF absence from missing packet receptions.
+D3_UI_MAX_CELLS = 200
+D3_UI_OBSERVATION_LIMIT = 10000
+
+
+@app.post('/api/d3/coverage-confidence')
+def d3_coverage_confidence():
+    try:
+        document = request.get_json(silent=True)
+        settings = validate_coverage_assessment_request(document)
+        if settings['active_repeater_ids'] is not None:
+            raise ValueError('D3 map confidence supports only an unconnected proposed-site scenario')
+        if settings['cell_size_m'] != 1000:
+            raise ValueError('D3 map confidence uses a fixed 1000 m RF grid')
+        if settings['max_cells'] > D3_UI_MAX_CELLS or settings['max_path_evaluations'] > 400:
+            raise PlanningLimitError('D3 map confidence exceeds the bounded RF assessment limits')
+        boundary = settings['boundary']
+        if not isinstance(boundary, dict) or not all(k in boundary for k in ('south','north','west','east')):
+            raise ValueError('D3 map confidence requires a bounding box')
+        # Reconstruct the exact model grid. The D3 spatial helper validates
+        # its projection, cell IDs, boundary and clipped areas before joining.
+        grid = generate_coverage_grid(boundary, settings['cell_size_m'],
+                                      max_cells=D3_UI_MAX_CELLS)
+    except PlanningLimitError as error:
+        return jsonify(error='D3 limit exceeded', detail=str(error)), 413
+    except (TypeError, ValueError) as error:
+        return jsonify(error='Invalid D3 confidence request', detail=str(error)), 400
+
+    try:
+        model = run_coverage_assessment(settings)
+        if len(model['cells']) != grid['cell_count']:
+            raise ValueError('RF model cells do not match the requested grid')
+        with closing(connect_readonly()) as db:
+            rows, sample = load_bounded_observations(db, boundary,
+                                                     D3_UI_OBSERVATION_LIMIT)
+        # A complete database query only means no truncation *within the
+        # requested bounds*. It is not proof that packets were transmitted.
+        completeness = 'partial' if sample['sampled'] else 'complete'
+        result = assess_spatial_coverage(
+            grid, model['cells'], rows, boundary=boundary,
+            scan_completeness=completeness)
+    except (PlanningLimitError, ValueError) as error:
+        return jsonify(error='D3 assessment unavailable', detail=str(error)), 413
+    except OSError:
+        app.logger.exception('D3 confidence could not read terrain or observations')
+        return jsonify(error='D3 terrain or evidence unavailable'), 503
+
+    geometry = {f"{c['cell_id'][0]},{c['cell_id'][1]}": c['geometry']
+                for c in model['cells']}
+    for cell in result['cells']:
+        cell['geometry'] = geometry[cell['cell_id']]
+    result['model_status'] = model['status']
+    result['model_computation_limits'] = model.get('computation_limits', {}).get('status')
+    result['assessment'] = {
+        'cell_size_m': settings['cell_size_m'],
+        'proposed_height_m': settings['proposed_repeater']['antenna_height_m'],
+        'proposed_coordinates': settings['proposed_repeater']['coordinates'],
+        'scenario': 'hypothetical_proposed_site_not_verified',
+        'active_repeater_scenario': 'unknown',
+    }
+    result['summary']['observation_scan'] = {
+        'sampled': sample['sampled'], 'rows_used': sample['rows_used'],
+        'row_limit': sample['row_limit'], 'strategy': sample['strategy'],
+    }
+    result['limitations'].append(
+        'The displayed RF model is a hypothetical site at the selected map centre, not measured or authenticated repeater coverage.')
     return jsonify(result)
 
 

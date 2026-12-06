@@ -21,10 +21,17 @@ def _observation_query_source(db):
     session_id for auditability.
     """
     columns = {r[1] for r in db.execute('PRAGMA table_info(sessions)')}
+    observation_columns = {r[1] for r in db.execute('PRAGMA table_info(observations)')}
+    # Historical fixtures may lack the accuracy column. Do not invent a GPS
+    # precision: D3 spatial matching must treat unknown accuracy as unknown.
     if 'survey_id' not in columns:
-        return COLS, 'observations', 'id', 'lat', 'lon'
+        accuracy = ('accuracy AS gps_accuracy_m' if 'accuracy' in observation_columns
+                    else 'NULL AS gps_accuracy_m')
+        return COLS + ',' + accuracy, 'observations', 'id', 'lat', 'lon'
     selected = ','.join('o.' + col for col in COLS.split(','))
-    return (selected + ',s.survey_id AS survey_id',
+    accuracy = ('o.accuracy AS gps_accuracy_m' if 'accuracy' in observation_columns
+                else 'NULL AS gps_accuracy_m')
+    return (selected + ',s.survey_id AS survey_id,' + accuracy,
             'observations o LEFT JOIN sessions s ON s.id=o.session_id',
             'o.id', 'o.lat', 'o.lon')
 
