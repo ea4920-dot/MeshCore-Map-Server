@@ -6,6 +6,9 @@ its present CLI implementation has not yet been converted to a bounded service.
 """
 from functools import partial
 from threading import Lock
+import sqlite3
+
+from stage_d4_planner_evidence import assess_planner_context
 
 from flask import jsonify, request
 from repeater_planner import validate_plan_request
@@ -64,7 +67,7 @@ def _validate(document, validate_assessment):
 
 def register_c3_planner(app, *, database_path, validate_assessment,
                         open_terrain, terrain_directory, assess_coverage,
-                        runner=run_pipeline):
+                        runner=run_pipeline, context_assessor=assess_planner_context):
     """Register the sole new planning API, without altering older RF APIs."""
     service = partial(
         assess_fixed_pool,
@@ -103,6 +106,31 @@ def register_c3_planner(app, *, database_path, validate_assessment,
             report['recommendation_status'] = 'modelled_not_verified'
             report['area_limit_km2'] = C3_MAX_AREA_KM2
             report['uk_radio_preset'] = {'frequency_mhz': UK_FREQUENCY_MHZ, 'conducted_tx_power_dbm_assumed': UK_TX_POWER_DBM}
+            # D4 annotations are advisory only. The C3 ranking and RF scores
+            # are already final; no evidence values feed back into the runner.
+            try:
+                context = context_assessor(
+                    database_path, body['planning']['area'], report['recommendations'])
+                annotations = context.pop('recommendations')
+                if len(annotations) != len(report['recommendations']):
+                    raise ValueError('D4 annotation count mismatch')
+                for site, annotation in zip(report['recommendations'], annotations):
+                    site['reception_context'] = annotation
+                report['reception_context_summary'] = context
+            except (sqlite3.Error, OSError, ValueError, TypeError, KeyError):
+                # Do not make planning unavailable when optional evidence cannot
+                # be read; also never imply the absence of reception.
+                app.logger.warning('D4 contextual reception evidence unavailable', exc_info=True)
+                report['reception_context_summary'] = {
+                    'status': 'unavailable',
+                    'limitations': ['Contextual reception evidence could not be assessed; no inference of RF absence.'],
+                }
+                for site in report['recommendations']:
+                    site['reception_context'] = {
+                        'evidence_quality': 'unavailable',
+                        'reason': 'contextual_evidence_unavailable',
+                        'candidate_rf_verified': False,
+                    }
             return jsonify(report)
         except (ValueError, TypeError, KeyError) as error:
             return jsonify(error='Planning assessment unavailable', detail=str(error)), 422

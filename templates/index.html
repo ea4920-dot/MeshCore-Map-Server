@@ -508,6 +508,21 @@ map.on('zoomend',render);
  };}
  function planning(area){return {area,candidate_height_m:num('maxCandidateHeight'),existing_height_m:UK_RADIO.existing_height_m,max_radius_km:UK_RADIO.search_radius_km,recommendation_count:5,grid_size:11,radio_frequency_mhz:UK_RADIO.frequency_mhz,fresnel_clearance_fraction:0.6};}
  function km2(n){return Number.isFinite(n)?(n/1e6).toFixed(2)+' km²':'unresolved'}
+ // D4: contextual reception near candidate coordinates, NOT candidate RF proof.
+ function d4ContextText(site){
+  const c=site.reception_context;
+  if(!c||c.evidence_quality==='unavailable')return 'nearby reception context unavailable';
+  const labels={
+   repeated_recent_reception:'repeated recent nearby receiver receptions',
+   limited_recent_survey_evidence:'limited recent nearby receiver receptions',
+   recent_legacy_or_unidentified_survey:'recent legacy nearby receiver receptions',
+   historical_reception_only:'historical nearby receiver receptions',
+   no_spatially_qualified_reception:'no GPS-qualified reception in supplied scan (unknown)'
+  };
+  return (labels[c.evidence_quality]||'nearby reception evidence unknown')+
+   ' · '+(Number(c.recent_packet_count)||0)+' recent packets · '+
+   (Number(c.recent_distinct_d1_surveys)||0)+' D1 surveys · NOT proposed-site RF proof';
+ }
  function inspectionBounds(site){
   // A 20 km by 20 km footprint fits the RF engine's 1000-cell cap at 1 km.
   const dLat=10/111.195,dLon=10/(111.195*Math.max(0.2,Math.cos(site.lat*Math.PI/180)));
@@ -653,15 +668,15 @@ map.on('zoomend',render);
    if(!response.ok)throw Error(report.detail||report.error||'Planner HTTP '+response.status);
    const sites=Array.isArray(report.recommendations)?report.recommendations:[];
    const summary=report.assessment_summary||{};
-   const evidenceWarning=(report.observation_sampling?.sampled?' · Partial wardriving sample; unsampled areas are unknown.':'')+(report.current_evidence?.stale_cells?' · '+report.current_evidence.stale_cells+' stale survey cells excluded.':'')+(report.current_evidence?.insufficient_recent_cells?' · '+report.current_evidence.insufficient_recent_cells+' cells have insufficient recent evidence.':'');
+   const evidenceWarning=(report.reception_context_summary?.sampled?' · D4 nearby evidence is sampled and incomplete.':'')+(report.reception_context_summary?.status==='unavailable'?' · D4 nearby evidence unavailable.':'')+(report.observation_sampling?.sampled?' · Partial wardriving sample; unsampled areas are unknown.':'')+(report.current_evidence?.stale_cells?' · '+report.current_evidence.stale_cells+' stale survey cells excluded.':'')+(report.current_evidence?.insufficient_recent_cells?' · '+report.current_evidence.insufficient_recent_cells+' cells have insufficient recent evidence.':'');
    const weighted=sites.reduce((s,x)=>s+(Number(x.weighted_marginal_area_m2_equivalent)||0),0);
    note(sites.length+' recommended sites · '+km2(weighted)+'-equivalent evidence-weighted modelled coverage · screening grid '+(report.screening_cell_size_m||1000)+' m · '+(summary.incomplete?.length||0)+' incomplete, '+(summary.skipped?.length||0)+' skipped options. Final 1 km inspection is local to each selected site.'+evidenceWarning);
    for(const site of sites){
-    const pin=L.marker([site.lat,site.lon],{icon:L.divIcon({className:'',html:'<div class="c3-ranked-pin">'+Number(site.rank)+'</div>',iconSize:[26,26],iconAnchor:[13,13]})}).bindPopup('Recommendation #'+site.rank+' · '+site.lat.toFixed(5)+', '+site.lon.toFixed(5)+' · select to inspect RF and backhaul').addTo(pins);
+    const pin=L.marker([site.lat,site.lon],{icon:L.divIcon({className:'',html:'<div class="c3-ranked-pin">'+Number(site.rank)+'</div>',iconSize:[26,26],iconAnchor:[13,13]})}).bindPopup('Recommendation #'+site.rank+' · '+site.lat.toFixed(5)+', '+site.lon.toFixed(5)+' · '+d4ContextText(site)+' · select to inspect RF and backhaul').addTo(pins);
     siteMarkers.set(Number(site.rank),pin);
     pin.on('click',()=>selectSite(site));
     const row=document.createElement('button');row.type='button';row.className='c3-site';row.dataset.rank=String(site.rank);row.setAttribute('aria-pressed','false');const title=document.createElement('strong');title.textContent='#'+site.rank+' · '+site.lat.toFixed(5)+', '+site.lon.toFixed(5);
-    const detail=document.createElement('small');detail.textContent=site.height_m+' m · '+km2(site.marginal_modelled_local_area_m2)+' distinct local RF pass · '+km2(site.weighted_marginal_area_m2_equivalent)+'-equivalent weighted gain · select to screen backhaul';
+    const detail=document.createElement('small');detail.textContent=site.height_m+' m · '+km2(site.marginal_modelled_local_area_m2)+' distinct local RF pass · '+km2(site.weighted_marginal_area_m2_equivalent)+'-equivalent weighted gain · '+d4ContextText(site)+' · select to screen backhaul';
     row.append(title,detail);row.onclick=()=>{pin.openPopup();selectSite(site)};$('c3PlannerSites').append(row);
    }
    if(sites.length){

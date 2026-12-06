@@ -2,6 +2,10 @@
 
 A compatible update to the original WarDriver map server. It keeps the existing `/api/sessions` upload contract, session IDs, SQLite tables, and persistent `./data` directory.
 
+## Stage D4 development checkpoint (unreleased)
+
+Stage D4 adds read-only, bounded nearby-reception annotations to existing C3 site recommendations. These explain packet counts, D1 survey identities, GPS uncertainty, age and incomplete scans **without changing C3 rankings or treating receiver observations as proof of candidate-site RF coverage**. See `README_D4_PLANNER_EVIDENCE.md`. The published Stage D-RC2 image remains unchanged.
+
 ## What's new
 
 - Combined reception map across uploaded sessions; session selector still works.
