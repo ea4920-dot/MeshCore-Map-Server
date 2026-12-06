@@ -54,12 +54,24 @@ def test_mobile_planner_fits_and_controls_are_docked(browser, width, height):
         toolbar = rect(page, '#plannerToolbar')
         status = rect(page, '#plannerStatus')
         assert panel and map_box and toolbar and status
-        assert map_box['width'] <= width
-        assert map_box['height'] >= 285
-        assert toolbar['x'] >= -2
-        assert toolbar['x'] + toolbar['width'] <= width + 2
-        assert toolbar['y'] >= map_box['y'] + map_box['height'] - 3
-        assert status['y'] + status['height'] <= map_box['y'] + 3
+        inspector = rect(page, '#plannerSidebar')
+        assert inspector
+        assert map_box['width'] <= width + 2
+        assert map_box['height'] > 0
+        assert toolbar['x'] >= map_box['x'] - 2
+        assert toolbar['x'] + toolbar['width'] <= map_box['x'] + map_box['width'] + 2
+        assert toolbar['y'] >= map_box['y'] - 2
+        assert toolbar['y'] + toolbar['height'] <= map_box['y'] + map_box['height'] + 2
+        assert status['y'] >= map_box['y'] - 2
+        assert status['y'] + status['height'] <= map_box['y'] + map_box['height'] + 2
+        if width >= 600 and width > height:
+            # Landscape: side-by-side, so the map retains usable height.
+            assert map_box['height'] >= height - 60
+            assert inspector['x'] >= map_box['x'] + map_box['width'] - 2
+        else:
+            # Portrait: map uses 55% of the viewport below the command bar.
+            assert map_box['height'] >= (height - 48) * 0.53
+            assert inspector['y'] >= map_box['y'] + map_box['height'] - 2
         expect(page.locator('#candidateGain')).to_be_visible()
         expect(page.locator('#maxCandidateHeight')).to_be_visible()
     finally:

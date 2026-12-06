@@ -2,216 +2,320 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MeshCore Coverage Map - Repeater Planner</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
-*{box-sizing:border-box}html,body{height:100%;margin:0;background:#101820;color:#e9f1f6;font:14px system-ui,-apple-system,sans-serif}body{display:flex;flex-direction:column}
-header{display:flex;gap:8px;align-items:center;padding:10px;flex-wrap:wrap;background:#172631}header .tabs{display:flex;gap:6px;margin-left:auto}header .tabs button.active{background:#197c55;border-color:#43b78a}
-select,input,button{padding:9px;background:#263d4d;color:white;border:1px solid #587080;border-radius:7px;font:inherit}input{font-size:16px;min-width:0}button{cursor:pointer}button.active{background:#197c55;border-color:#43b78a}button:disabled{opacity:.45;cursor:default}
-.toolbar{display:flex;align-items:center;gap:7px;flex-wrap:wrap;padding:7px 10px;background:#1c2b36}.toolbar label{display:flex;align-items:center;gap:4px}
-#mapView{display:flex;flex-direction:column;flex:1;min-height:0}#map{flex:1;min-height:230px}.leaflet-container{background:#253b4a}#status{font-size:12px;color:#c4d6e1}#notice{padding:5px 10px;color:#f1c078;font-size:12px}
-.muted{color:#9aafbd}#repeaterChooser{position:relative;flex:1 1 300px;max-width:510px}#search{width:100%}#choices{position:absolute;z-index:1200;top:100%;left:0;right:0;max-height:230px;overflow-y:auto;background:#1a303d;border:1px solid #587080;border-radius:7px}#choices[hidden]{display:none}
-.choice{display:flex;align-items:center;gap:9px;width:100%;text-align:left;border:0;border-radius:0;background:transparent;padding:10px}.choice:hover,.choice:focus-visible{background:#304e5e}.choice .swatch{width:13px;height:13px}.choice small{margin-left:auto;color:#bbccd5}
-.swatch{display:inline-block;width:12px;height:12px;border-radius:50%;flex:none}#selected{display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-height:25px}.chip{display:flex;align-items:center;gap:6px;background:#304451;border:1px solid #4a6677;border-radius:20px;padding:4px 7px;font-size:12px}.chip button{padding:0 3px;border:0;background:none;font-size:16px;line-height:1}#overlapCount,#limitNote{font-size:12px;color:#f0d787}
-#labView{flex:1;min-height:0;padding:10px;display:flex;flex-direction:column;gap:8px}#labView[hidden],#mapView[hidden]{display:none}
-#plannerToolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}#plannerToolbar button{white-space:nowrap}#plannerLayout{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(275px,350px);gap:10px}
-#plannerMapPanel{position:relative;min-height:300px;border:1px solid #344d5b;border-radius:9px;overflow:hidden}#labMap{position:absolute;inset:0;width:100%;height:100%}#plannerSidebar{min-height:0;overflow:auto;display:flex;flex-direction:column;gap:10px}
-.panel{border:1px solid #344d5b;background:#172b38;border-radius:10px;padding:12px}.panel h2{font-size:16px;margin:0 0 10px}.panel p{font-size:12px;line-height:1.5;color:#c0d4de}.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.fields label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:#c4d6e1}.fields input,.fields select{width:100%;padding:7px;font-size:14px}
-#c3PlannerSites .c3-site{display:block;width:100%;text-align:left;margin:8px 0;padding:10px;background:#1c3744;border:1px solid #466476;border-radius:8px;color:#ecf5f8}#c3PlannerSites .c3-site:hover,#c3PlannerSites .c3-site:focus-visible{border-color:#23cfda}#c3PlannerSites small{display:block;margin-top:5px;color:#bad0d9;line-height:1.45}
-#c3PlannerMessage,#siteAssessmentMessage,#plannerStatus{overflow-wrap:anywhere;font-size:12px;line-height:1.5}#c3PlannerMessage[data-state=error],#siteAssessmentMessage[data-state=error]{color:#ffaaa2}
-#mapLegend{position:absolute;bottom:18px;left:12px;z-index:500;background:#12232de8;border:1px solid #607481;border-radius:8px;padding:8px;color:#d9eaf2;font-size:11px;max-width:280px}#mapLegend summary{cursor:pointer;font-weight:600}
-#siteCoverageToggle{display:flex;align-items:center;gap:7px;font-size:12px}
-#plannerLayers{display:flex;flex-wrap:wrap;gap:10px;align-items:center;font-size:12px}
-#plannerLayers label{display:flex;gap:5px;align-items:center}
-.c3-ranked-pin{background:#075c77;color:#fff;border:2px solid #fff;border-radius:50%;height:26px;width:26px;line-height:22px;text-align:center;font-weight:800;font-size:12px;box-shadow:0 2px 7px #0009}
-.c3-site[aria-pressed="true"]{outline:2px solid #23cfda}
-#siteBackhaulResults{max-height:260px;overflow:auto;font-size:12px}
-.c3-path{padding:6px;border-bottom:1px solid #365362}
-.c3-path strong{display:block}
-.c3-path small{display:block;color:#bcd0db;margin-top:2px}.hint{font-size:11px;color:#b4c6cf}details summary{cursor:pointer}
-@media(max-width:800px){ #plannerLayout{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(260px,48vh) auto}#plannerSidebar{overflow:visible}#labView{overflow:auto}}
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;700&display=swap');
 
-/* C3-P floating controls: layout only, all planner IDs and handlers retained. */
-#labView{overflow:auto;min-height:0}
-#plannerLayout{display:flex;flex-direction:column;flex:0 0 auto;gap:12px;min-height:0}
-#plannerMapPanel{height:clamp(480px,70vh,900px);min-height:480px;flex:none;isolation:isolate}
-#plannerSidebar{overflow:visible;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start;gap:12px}
-#plannerToolbar{position:absolute;z-index:850;bottom:20px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:stretch;gap:7px;padding:12px;background:#142b39f2;border:1px solid #587080;border-radius:16px;box-shadow:0 8px 28px #0008;width:max-content;max-width:calc(100% - 24px)}
-#plannerToolbar .planner-action-row{display:flex;gap:8px}
-#plannerToolbar button{font-weight:650;white-space:nowrap;min-height:40px}
-#plannerToolbar #planButton:not(:disabled){background:#16845f;border-color:#38bb8b}
-#plannerStatus{position:absolute;z-index:750;top:12px;left:58px;max-width:min(48%,430px);padding:8px 11px;background:#142b39ec;border:1px solid #587080;border-radius:9px;color:#e9f1f6;pointer-events:none}
-#plannerLayers{position:absolute;z-index:850;top:12px;right:12px;display:block;width:220px;max-width:calc(100% - 24px);background:#142b39f2;border:1px solid #587080;border-radius:10px;padding:10px;box-shadow:0 5px 18px #0006}
-#plannerLayers summary{font-weight:700;cursor:pointer;list-style-position:inside}
-#plannerLayers .layer-options{display:flex;flex-direction:column;gap:9px;margin-top:10px}
-#plannerLayers label{display:flex;gap:7px;align-items:center}
-#plannerLayers input{margin:0}
-#repeaterDirectoryStatus{font-size:11px;color:#b4c6cf;line-height:1.4}
-#mapLegend{bottom:12px;left:12px;max-width:260px;z-index:750}
-#mapLegend:not([open]){max-width:max-content}
-#plannerSidebar .panel{min-width:0}
-@media(max-width:800px){
- #labView{overflow:auto}
- #plannerLayout{display:flex;flex-direction:column}
- #plannerMapPanel{height:clamp(410px,63vh,680px);min-height:410px}
- #plannerSidebar{display:flex;flex-direction:column;overflow:visible}
- #plannerStatus{top:58px;left:12px;max-width:calc(100% - 24px);font-size:11px}
- #plannerLayers{top:8px;right:8px;width:185px}
- #plannerToolbar{bottom:10px;padding:9px}
- #plannerToolbar button{padding:8px 10px;font-size:13px}
- #mapLegend{bottom:10px;max-width:145px;font-size:10px}
-}
-@media(max-width:420px){ #plannerToolbar{left:auto;right:8px;transform:none}#plannerToolbar button{font-size:12px;padding:7px}#mapLegend{max-width:115px}}
-
-/* C3-P compact legend; no changes to ranking, layers or RF calculations. */
-#mapLegend[open]{width:235px;max-width:calc(100% - 24px);padding:9px 11px;border-radius:10px;box-shadow:0 4px 12px #0005}
-#mapLegend summary{font-size:12px;line-height:1.4}
-#mapLegend .map-key-items{display:grid;grid-template-columns:1fr;gap:7px;margin-top:9px}
-#mapLegend .map-key-items span{display:flex;align-items:center;gap:9px;font-size:11px;line-height:1.25}
-#mapLegend .map-key-items i{display:inline-flex;align-items:center;justify-content:center;flex:none;width:16px;height:16px;font-style:normal}
-#mapLegend .mk-area{border:2px dashed #e4c83d;border-radius:2px}
-#mapLegend .mk-site{background:#075c77;border:1px solid white;border-radius:50%;font-size:10px;font-weight:800;color:white}
-#mapLegend .mk-repeater::before{content:'';height:10px;width:10px;background:#3489e9;border:1px solid white;transform:rotate(45deg)}
-#mapLegend .mk-coverage{background:#22c55e88;border:1px solid #16a34a}
-#mapLegend .mk-pass::before,#mapLegend .mk-fail::before,#mapLegend .mk-unknown::before{content:'';width:16px;border-top:3px solid #16a34a}
-#mapLegend .mk-fail::before{border-color:#e05252}
-#mapLegend .mk-unknown::before{border-color:#94a3b8;border-top-style:dashed}
-#mapLegend .map-key-disclaimer{font-size:10px;line-height:1.4;color:#c5d2da;margin:10px 0 0}
-@media(max-width:600px){ #mapLegend[open]{width:210px;max-width:calc(100% - 24px)}}
-/* C3P_COMBINED_V1 */
-
-/* C3Q_MOBILE_V1: Mobile layout only. Desktop planner and all API logic unchanged. */
-@media (max-width: 800px) {
-  html,body { width:100%; max-width:100%; }
-  body,main,section,aside { min-width:0; }
-  header { gap:7px; padding:8px; }
-  header > strong { flex:1 1 100%; min-width:0; font-size:14px; }
-  header .tabs { flex:1 1 100%; margin-left:0; display:flex; gap:7px; }
-  header .tabs button { flex:1 1 0; min-width:0; min-height:44px; }
-  #session { flex:1 1 120px; min-width:0; max-width:100%; }
-  #status { flex:1 1 120px; min-width:0; overflow-wrap:anywhere; }
-  #mapView { min-width:0; }
-  #mapView .toolbar { gap:7px; padding:7px 8px; min-width:0; }
-  #mapView .toolbar > * { max-width:100%; }
-  #repeaterChooser { flex:1 1 100%; min-width:0; max-width:none; }
-  #selected { min-width:0; overflow-wrap:anywhere; }
-  #labView { width:100%; min-width:0; padding:8px; overflow-x:clip; overflow-y:auto; }
-  #plannerLayout { width:100%; min-width:0; display:flex; flex-direction:column; gap:10px; }
-  /* The status and buttons become docked above/below the map on phones. */
-  #plannerMapPanel {
-    display:grid; grid-template-columns:minmax(0,1fr);
-    grid-template-rows:auto minmax(320px,54vh) auto;
-    height:auto; min-height:0; width:100%; min-width:0;
-    overflow:visible; border-radius:10px;
-  }
-  #labMap {
-    grid-column:1; grid-row:2; position:relative; inset:auto;
-    width:100%; height:auto; min-height:320px; min-width:0;
-    z-index:0; overflow:hidden;
-  }
-  #plannerStatus {
-    grid-column:1; grid-row:1; position:relative; top:auto; left:auto;
-    width:100%; max-width:100%; min-width:0; margin:0;
-    padding:8px 10px; border:0; border-radius:9px 9px 0 0;
-    pointer-events:auto; font-size:12px; overflow-wrap:anywhere;
-  }
-  #plannerToolbar {
-    grid-column:1; grid-row:3; position:relative;
-    left:auto; right:auto; bottom:auto; top:auto; transform:none;
-    justify-self:stretch; align-self:stretch;
-    width:100%; max-width:100%; min-width:0; margin:0;
-    padding:8px; border:0; border-radius:0 0 9px 9px;
-    box-shadow:none; display:flex; flex-direction:column; gap:8px;
-  }
-  #plannerToolbar .planner-action-row { display:flex; width:100%; gap:8px; }
-  #plannerToolbar .planner-action-row button { flex:1 1 0; min-width:0; }
-  #plannerToolbar #planButton { display:block; width:100%; }
-  #plannerToolbar button { min-height:44px; padding:9px; font-size:13px; white-space:normal; }
-  /* Collapsible controls remain on the map, without expanding the page width. */
-  #plannerLayers {
-    grid-column:1; grid-row:2; position:relative;
-    justify-self:end; align-self:start;
-    top:8px; right:8px; left:auto; bottom:auto;
-    width:min(200px,calc(100% - 16px)); max-width:calc(100% - 16px);
-    max-height:calc(54vh - 22px); overflow-y:auto;
-    padding:8px; font-size:12px; z-index:850;
-  }
-  #plannerLayers .layer-options { gap:10px; }
-  #plannerLayers label { min-height:32px; overflow-wrap:anywhere; }
-  #plannerLayers input[type="checkbox"] { width:18px; height:18px; flex:none; }
-  #mapLegend {
-    grid-column:1; grid-row:2; position:relative;
-    justify-self:start; align-self:end;
-    top:auto; right:auto; left:8px; bottom:8px;
-    width:max-content; max-width:calc(100% - 16px);
-    max-height:45vh; overflow-y:auto; z-index:750;
-  }
-  #mapLegend[open] { max-width:min(200px,calc(100% - 16px)); }
-  #plannerSidebar {
-    width:100%; min-width:0; overflow:visible;
-    display:flex; flex-direction:column; gap:10px;
-  }
-  #plannerSidebar .panel { width:100%; min-width:0; padding:12px; }
-  #plannerSidebar .fields { grid-template-columns:repeat(2,minmax(0,1fr)); }
-  #plannerSidebar .fields label { min-width:0; overflow-wrap:anywhere; }
-  #plannerSidebar .fields input,#plannerSidebar .fields select { width:100%; max-width:100%; min-width:0; }
-  #c3PlannerSites { min-width:0; }
-  #c3PlannerSites .c3-site { min-height:48px; width:100%; max-width:100%; overflow-wrap:anywhere; }
-  #c3PlannerMessage,#siteAssessmentMessage,#siteBackhaulMessage,
-  #siteBackhaulResults,.c3-path { max-width:100%; overflow-wrap:anywhere; }
-  #siteBackhaulResults { max-height:42vh; overflow-y:auto; overflow-x:hidden; }
-}
-@media (max-width: 480px) {
-  #plannerMapPanel { grid-template-rows:auto minmax(300px,52vh) auto; }
-  #labMap { min-height:300px; }
-  #plannerLayers { width:min(176px,calc(100% - 16px)); max-height:42vh; }
-  #mapLegend[open] { max-width:min(165px,calc(100% - 16px)); max-height:38vh; }
-  #plannerSidebar .fields { grid-template-columns:minmax(0,1fr); }
-  #plannerToolbar button { font-size:13px; }
-  #plannerStatus { font-size:11px; }
-}
-@media (max-width: 360px) {
-  #labView { padding:5px; }
-  #plannerMapPanel { grid-template-rows:auto minmax(290px,50vh) auto; }
-  #labMap { min-height:290px; }
-  #plannerToolbar { padding:6px; }
-  #plannerToolbar .planner-action-row { gap:6px; }
-  #plannerLayers { width:min(155px,calc(100% - 12px)); }
-  #mapLegend[open] { max-width:min(145px,calc(100% - 12px)); }
+:root {
+  color-scheme: dark;
+  --canvas: #0B0D10;
+  --surface: #12151B;
+  --control: #191E26;
+  --hover: #212733;
+  --border: #262D3A;
+  --border-active: #3E495E;
+  --text: #F3F5F8;
+  --muted: #8A94A6;
+  --signal: #00E599;
+  --signal-ink: #051B11;
+  --cyan: #38BDF8;
+  --amber: #F59E0B;
+  --blocked: #EF4444;
+  --unassessed: #64748B;
+  --font-ui: 'Inter', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  --header-height: 48px;
+  --inspector-width: 400px;
+  --float-shadow: 0 8px 24px rgba(0, 0, 0, .65);
 }
 
+* { box-sizing: border-box; }
+html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; }
+html { height: 100dvh; }
+body { height: 100dvh; min-height: 0; }
+body { display: flex; flex-direction: column; background: var(--canvas); color: var(--text); font: 400 13px/1.4 var(--font-ui); }
+button, input, select { font: inherit; }
+button, input:not([type='checkbox']), select { height: 32px; min-width: 0; padding: 0 10px; border: 1px solid var(--border); border-radius: 4px; background: var(--control); color: var(--text); box-shadow: none; }
+button { cursor: pointer; white-space: nowrap; font-weight: 500; }
+button:hover:not(:disabled), .choice:hover { background: var(--hover); border-color: var(--border-active); }
+button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+button:disabled { cursor: not-allowed; opacity: .46; }
+button.active, button[aria-pressed='true'], .tabs button.active { background: var(--signal); border-color: var(--signal); color: var(--signal-ink); }
+input[type='checkbox'] { width: 14px; height: 14px; margin: 0; accent-color: var(--signal); flex: none; }
+input[type='search'] { appearance: none; }
+select { cursor: pointer; }
+[hidden], #mapView[hidden], #labView[hidden], .inspector-panel[hidden], #d2MapPanel[hidden], #d2PickNotice[hidden] { display: none !important; }
+.muted, .hint { color: var(--muted); }
+.hint { font-size: 11px; line-height: 1.55; }
+p { margin: 0 0 12px; }
+:where(.telemetry-value, .metric-value, #summary, #overlapCount, #selectionCount, #plannerStatus, .c3-site strong, .c3-path strong, #d2Evidence, #d2Published, #d2LocationStatus) { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 
-/* D2-dev.3: reception-map-only, on-demand heard-repeater confirmation. */
-#mapView{position:relative}
-#d2MapPanel[hidden],#d2PickNotice[hidden]{display:none!important}
-#d2MapPanel{position:absolute;top:152px;right:12px;z-index:1000;width:min(360px,calc(100% - 24px));max-height:calc(100% - 166px);overflow-y:auto;padding:13px;background:#142b39f5;border:1px solid #648091;border-radius:12px;box-shadow:0 8px 25px #0009}
-#d2MapPanel .d2-heading{display:flex;justify-content:space-between;align-items:center;gap:10px}
-#d2MapPanel .d2-heading button{padding:2px 10px;font-size:22px}
-#d2MapPanel label{display:block;color:#c8d9e3;font-size:12px;margin:8px 0 4px}
-#d2MapPanel #d2Token{display:block;width:100%;margin:4px 0 8px}
-#d2MapPanel #d2Message{font-size:12px;line-height:1.45;color:#e7c27d;overflow-wrap:anywhere}
-#d2MapPanel #d2Selected{padding-top:10px;border-top:1px solid #45606e}
-#d2MapPanel .fields label{margin:0}
-#d2MapPanel .d2-actions{display:flex;flex-wrap:wrap;gap:7px;margin-top:12px}
-#d2MapPanel #d2Save:not(:disabled){background:#197c55;border-color:#43b78a}
-#d2PickNotice{position:absolute;z-index:1050;top:50%;left:50%;transform:translate(-50%,-50%);background:#122a38f5;border:1px solid #81a5b5;border-radius:12px;padding:12px;max-width:calc(100% - 24px);box-shadow:0 8px 20px #0009;text-align:center}
-#d2PickNotice button{margin-left:10px}
-.d2-pin{display:flex;align-items:center;justify-content:center;border-radius:50%;width:24px;height:24px;background:#188b65;color:#fff;border:2px solid white;font-weight:800;box-shadow:0 2px 8px #0009}
-.d2-popup{min-width:205px;color:#1b2934}.d2-popup strong{display:block;margin-bottom:6px}.d2-popup p{margin:5px 0}.d2-popup button{color:#fff;background:#176d7e;margin-top:7px;width:100%}
-@media(max-width:800px){ #d2MapPanel{top:auto;bottom:8px;right:8px;max-height:min(66vh,490px);width:min(370px,calc(100% - 16px))}}
-/* D3-dev.4: opt-in reception-map confidence layer, separate from C3 and D2. */
-#d3ConfidenceControls{position:relative;display:inline-block}
-#d3ConfidenceControls summary{padding:9px;border:1px solid #587080;border-radius:7px;background:#263d4d;cursor:pointer}
-#d3ConfidenceControls[open] summary{border-color:#43b78a}
-#d3ConfidenceControls .d3-options{position:absolute;top:100%;left:0;z-index:1100;width:min(320px,calc(100vw - 22px));padding:12px;border:1px solid #587080;border-radius:8px;background:#142b39;box-shadow:0 5px 20px #0009}
-#d3ConfidenceControls label{display:flex;align-items:center;gap:7px;margin:8px 0}
-#d3ConfidenceControls input[type=number]{width:85px}
-#d3ConfidenceControls .hint{line-height:1.5}
-#d3ConfidenceMessage{font-size:12px;color:#f1c078;overflow-wrap:anywhere;max-width:100%}
-@media(max-width:600px){ #d3ConfidenceControls .d3-options{left:auto;right:0}}
+/* 48px global command bar */
+.command-bar { position: relative; z-index: 1300; flex: 0 0 var(--header-height); height: var(--header-height); min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 12px; padding: 0 12px; background: var(--surface); border-bottom: 1px solid var(--border); }
+.command-bar .brand { display: flex; align-items: center; gap: 8px; min-width: 0; white-space: nowrap; }
+.brand-mark { display: inline-block; width: 8px; height: 8px; border: 2px solid var(--signal); transform: rotate(45deg); flex: none; }
+.brand-title { overflow: hidden; text-overflow: ellipsis; font-size: 13px; font-weight: 600; letter-spacing: -.01em; }
+.version-badge { border: 1px solid var(--border-active); border-radius: 4px; padding: 2px 6px; color: var(--muted); font: 500 10px/1.2 var(--font-mono); }
+.command-bar .tabs { display: flex; align-items: center; gap: 4px; padding: 3px; border: 1px solid var(--border); border-radius: 4px; background: var(--canvas); }
+.command-bar .tabs button { height: 28px; border: 0; padding: 0 12px; background: transparent; color: var(--muted); }
+.command-bar .tabs button.active { background: var(--hover); color: var(--signal); }
+.command-status { display: flex; align-items: center; justify-content: flex-end; gap: 10px; min-width: 0; }
+.command-status #session { width: min(180px, 48%); height: 28px; font-size: 11px; }
+#status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font: 400 11px/1.3 var(--font-mono); }
+.status-light { width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--signal); }
+
+/* Shared full-viewport GIS grid with native two-column layout. */
+#mapView, #labView { flex: 1 1 0; height: calc(100dvh - var(--header-height)); min-height: 0; min-width: 0; width: 100%; overflow: hidden; padding: 0; }
+#mapView { display: grid; grid-template-columns: minmax(0, 1fr) var(--inspector-width); }
+#labView { display: block; }
+#plannerLayout { display: grid; grid-template-columns: minmax(0, 1fr) var(--inspector-width); width: 100%; height: 100%; min-height: 0; min-width: 0; }
+.reception-canvas, #plannerMapPanel { position: relative; min-width: 0; min-height: 0; overflow: hidden; isolation: isolate; background: var(--canvas); border: 0; border-radius: 0; }
+#map, #labMap { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; background: var(--canvas); }
+.leaflet-container { background: var(--canvas); font-family: var(--font-ui); }
+.leaflet-control-zoom { border: 1px solid var(--border) !important; box-shadow: none !important; }
+.leaflet-control-zoom a { background: var(--surface) !important; color: var(--text) !important; border-color: var(--border) !important; }
+.leaflet-control-attribution { background: rgba(18,21,27,.9) !important; color: var(--muted) !important; font-size: 10px; }
+.leaflet-popup-content-wrapper { background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 6px; box-shadow: var(--float-shadow); }
+.leaflet-popup-tip { background: var(--surface); }
+.leaflet-popup-content { line-height: 1.5; }
+.leaflet-popup-close-button { color: var(--muted) !important; }
+
+/* Inspector drawers */
+.inspector, #plannerSidebar { display: flex; flex-direction: column; min-height: 0; min-width: 0; height: 100%; overflow-y: auto; overflow-x: hidden; background: var(--surface); border-left: 1px solid #242933; scrollbar-color: var(--border-active) transparent; scrollbar-width: thin; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.inspector-heading { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 42px; padding: 0 12px; background: var(--surface); border-bottom: 1px solid var(--border); color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+.inspector-heading .heading-caption { color: var(--signal); font: 500 10px var(--font-mono); letter-spacing: 0; text-transform: none; }
+.inspector-section, #plannerSidebar .panel { min-width: 0; padding: 12px; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: transparent; box-shadow: none; }
+.inspector-section > h2, #plannerSidebar .panel > h2, .panel h2 { position: sticky; top: 54px; z-index: 2; margin: -12px -12px 12px; padding: 12px; background: var(--surface); border-bottom: 1px solid var(--border); color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+#plannerSidebar .panel > h2 { position: static; top: auto; }
+.inspector-section p, #plannerSidebar .panel p { color: var(--muted); font-size: 12px; line-height: 1.5; }
+.inspector-section label, .fields label { color: var(--muted); font-size: 11px; }
+.fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.fields label { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.fields input, .fields select { width: 100%; }
+.inspector-panel { min-width: 0; }
+.inspector-nav { position: sticky; top: 0; z-index: 8; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); background: var(--surface); border-bottom: 1px solid var(--border); }
+.inspector-nav button { height: 54px; padding: 6px 4px; border: 0; border-right: 1px solid var(--border); border-bottom: 2px solid transparent; border-radius: 0; background: transparent; color: var(--muted); font-size: 10px; line-height: 1.25; white-space: normal; }
+.inspector-nav button:last-child { border-right: 0; }
+.inspector-nav button[aria-selected='true'] { color: var(--signal); border-bottom-color: var(--signal); background: var(--hover); }
+.inspector-nav button:hover { background: var(--hover); }
+#c3PlannerMessage, #siteAssessmentMessage, #siteBackhaulMessage, #plannerStatus, #d3ConfidenceMessage, #d2Message { overflow-wrap: anywhere; font-size: 11px; line-height: 1.5; }
+#c3PlannerMessage[data-state='error'], #siteAssessmentMessage[data-state='error'] { color: var(--blocked); }
+#siteBackhaulResults { max-height: none; overflow: visible; }
+.c3-path { padding: 10px 0; border-bottom: 1px solid var(--border); }
+.c3-path strong { display: block; color: var(--text); }
+.c3-path small { display: block; margin-top: 4px; color: var(--muted); }
+#c3PlannerSites .c3-site { display: block; width: 100%; height: auto; min-height: 64px; margin: 0; padding: 12px; text-align: left; white-space: normal; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: transparent; color: var(--text); }
+#c3PlannerSites .c3-site:hover { background: var(--hover); }
+#c3PlannerSites .c3-site[aria-pressed='true'], #c3PlannerSites .c3-site.selected, #c3PlannerSites .c3-site.is-selected { background: var(--hover); border-left: 3px solid var(--cyan); padding-left: 9px; }
+#c3PlannerSites .c3-site.is-dimmed { opacity: .45; }
+#c3PlannerSites .c3-site strong { display: block; color: var(--cyan); font-size: 12px; }
+#c3PlannerSites .c3-site small { display: block; margin-top: 6px; color: var(--muted); font-size: 11px; line-height: 1.5; }
+
+/* Reception inspector and compact filters */
+#mapView .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px; border-bottom: 1px solid var(--border); background: transparent; }
+#mapView .toolbar > label { display: flex; align-items: center; gap: 6px; }
+/* Reception layer grid: original direct-child DOM hierarchy is retained. */
+#mapView .reception-layer-toolbar { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); align-content: start; align-items: center; gap: 8px; }
+#mapView .reception-layer-toolbar > .layer-mode-label { grid-column: 1 / -1; color: var(--muted); font-size: 11px; font-weight: 600; }
+#mapView .reception-layer-toolbar > button[data-layer] { grid-column: span 2; min-width: 0; width: 100%; height: 36px; padding: 0 6px; overflow: hidden; font-size: 12px; text-align: center; }
+#mapView .reception-layer-toolbar > label { grid-column: span 3; display: flex; align-items: center; gap: 6px; min-height: 32px; min-width: 0; font-size: 11px; white-space: normal; }
+#mapView .reception-layer-toolbar > #d2Open { grid-column: 1 / -1; width: 100%; max-width: 100%; }
+#mapView .reception-layer-toolbar > #d3ConfidenceControls,
+#mapView .reception-layer-toolbar > #d3ConfidenceMessage,
+#mapView .reception-layer-toolbar > #summary,
+#mapView .reception-layer-toolbar > #overlapCount { grid-column: 1 / -1; min-width: 0; }
+#repeaterChooser { position: relative; flex: 1 1 100%; max-width: 100%; min-width: 0; }
+#search { width: 100%; }
+#choices { position: absolute; z-index: 1200; top: calc(100% + 4px); left: 0; right: 0; max-height: 240px; overflow-y: auto; background: var(--surface); border: 1px solid var(--border-active); border-radius: 4px; box-shadow: var(--float-shadow); }
+#choices[hidden] { display: none; }
+.choice { display: flex; align-items: center; gap: 8px; width: 100%; height: auto; min-height: 36px; padding: 8px; text-align: left; white-space: normal; background: transparent; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; }
+.choice small { margin-left: auto; color: var(--muted); font: 10px var(--font-mono); }
+.swatch { display: inline-block; width: 10px; height: 10px; border-radius: 50%; flex: none; }
+#selected { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; min-height: 42px; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+.chip { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; padding: 3px 6px; background: var(--control); border: 1px solid var(--border); border-radius: 4px; font-size: 11px; }
+.chip button { height: 20px; padding: 0 4px; border: 0; background: transparent; }
+#selectionCount, #limitNote, #overlapCount { color: var(--amber); font-size: 11px; }
+#summary { display: block; flex: 1 1 100%; color: var(--cyan); font-size: 11px; }
+#notice { padding: 12px; border-top: 1px solid var(--border); color: var(--muted); font-size: 11px; line-height: 1.5; }
+#d3ConfidenceControls { position: relative; width: 100%; }
+#d3ConfidenceControls > summary { display: flex; align-items: center; height: 32px; padding: 0 10px; background: var(--control); border: 1px solid var(--border); border-radius: 4px; color: var(--text); cursor: pointer; list-style: none; }
+#d3ConfidenceControls > summary::-webkit-details-marker { display: none; }
+#d3ConfidenceControls > summary::after { content: '+'; margin-left: auto; font: 700 15px var(--font-mono); color: var(--signal); }
+#d3ConfidenceControls[open] > summary::after { content: '−'; }
+#d3ConfidenceControls .d3-options { display: grid; gap: 8px; padding: 12px 0 0; }
+#d3ConfidenceControls .d3-options label { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+#d3ConfidenceControls .d3-options label input[type='number'] { width: 76px; }
+#d3ConfidenceControls .d3-options p { margin: 0; }
+#d3ConfidenceMessage { flex: 1 1 100%; color: var(--amber); }
+
+/* D2 confirmation remains in the reception inspector, not over the map */
+#d2MapPanel { position: relative; z-index: auto; inset: auto; width: 100%; max-height: none; padding: 12px; overflow: visible; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: var(--surface); box-shadow: none; }
+#d2MapPanel .d2-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+#d2MapPanel .d2-heading strong { color: var(--text); font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+#d2MapPanel .d2-heading button { height: 28px; padding: 0 8px; font-size: 17px; }
+#d2MapPanel > label { display: block; margin: 8px 0 4px; color: var(--muted); }
+#d2Token { display: block; width: 100%; margin-bottom: 8px; }
+#d2Selected { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+#d2Selected .fields { margin-top: 8px; }
+#d2MapPanel .d2-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+#d2Save:not(:disabled) { background: var(--signal); color: var(--signal-ink); border-color: var(--signal); }
+#d2Message { color: var(--amber); }
+#d2PickNotice { position: absolute; z-index: 1050; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(350px, calc(100% - 24px)); padding: 12px; background: var(--surface); border: 1px solid var(--border-active); border-radius: 6px; box-shadow: var(--float-shadow); text-align: center; }
+#d2PickNotice button { margin-left: 8px; }
+.d2-pin { display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; border: 2px solid var(--canvas); border-radius: 50%; background: var(--amber); color: var(--canvas); font: 700 12px var(--font-mono); }
+.d2-popup { min-width: 205px; color: var(--text); }
+.d2-popup strong { display: block; margin-bottom: 6px; }
+.d2-popup p { margin: 5px 0; color: var(--muted); }
+.d2-popup button { width: 100%; margin-top: 8px; }
+
+/* Planner map controls: floating only, 12px inset */
+#plannerToolbar { position: absolute; top: 12px; left: 12px; bottom: auto; right: auto; z-index: 850; display: flex; align-items: center; flex-direction: row; gap: 4px; width: max-content; max-width: calc(100% - 24px); padding: 6px; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; box-shadow: var(--float-shadow); transform: none; }
+#plannerToolbar .planner-action-row { display: flex; gap: 4px; }
+#plannerToolbar button { height: 32px; min-height: 32px; font-size: 11px; }
+#plannerToolbar #planButton:not(:disabled) { background: var(--signal); color: var(--signal-ink); border-color: var(--signal); }
+#plannerStatus { position: absolute; z-index: 750; top: 64px; left: 12px; max-width: min(440px, calc(100% - 24px)); padding: 8px 10px; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; color: var(--text); box-shadow: var(--float-shadow); pointer-events: none; }
+#plannerMapPanel .leaflet-top.leaflet-left { top: 108px; left: 2px; }
+#plannerLayers, #mapLegend { position: absolute; z-index: 850; width: max-content; max-width: min(240px, calc(100% - 24px)); max-height: min(60%, 420px); overflow-y: auto; padding: 0; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; box-shadow: var(--float-shadow); }
+#plannerLayers { top: 12px; right: 12px; left: auto; bottom: auto; }
+#mapLegend { right: 12px; bottom: 32px; left: auto; top: auto; }
+#plannerLayers > summary, #mapLegend > summary { display: flex; align-items: center; min-height: 32px; padding: 0 10px; list-style: none; cursor: pointer; font-size: 11px; font-weight: 600; }
+#plannerLayers > summary::-webkit-details-marker, #mapLegend > summary::-webkit-details-marker { display: none; }
+#plannerLayers > summary::after, #mapLegend > summary::after { content: '+'; margin-left: 12px; color: var(--signal); font: 700 14px var(--font-mono); }
+#plannerLayers[open] > summary::after, #mapLegend[open] > summary::after { content: '−'; }
+#plannerLayers .layer-options { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-top: 1px solid var(--border); }
+#plannerLayers label { display: flex; align-items: center; gap: 8px; font-size: 11px; }
+#repeaterDirectoryStatus { color: var(--muted); font-size: 10px; }
+#mapLegend .map-key-items { display: grid; gap: 8px; padding: 10px; border-top: 1px solid var(--border); }
+#mapLegend .map-key-items span { display: flex; align-items: center; gap: 8px; font-size: 10px; }
+#mapLegend .map-key-items i { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; flex: none; font-style: normal; }
+#mapLegend .mk-area { border: 2px dashed var(--amber); }
+#mapLegend .mk-site { background: var(--signal); color: var(--signal-ink); border-radius: 50%; font: 700 10px var(--font-mono); }
+#mapLegend .mk-repeater::before { content: ''; width: 10px; height: 10px; background: var(--amber); transform: rotate(45deg); }
+#mapLegend .mk-coverage { background: rgba(0,229,153,.35); border: 1px solid var(--signal); }
+#mapLegend .mk-pass::before, #mapLegend .mk-fail::before, #mapLegend .mk-unknown::before { content: ''; width: 16px; border-top: 3px solid var(--signal); }
+#mapLegend .mk-fail::before { border-color: var(--blocked); }
+#mapLegend .mk-unknown::before { border-color: var(--unassessed); border-top-style: dashed; }
+#mapLegend .map-key-disclaimer { margin: 0; padding: 0 10px 10px; color: var(--muted); font-size: 10px; }
+.c3-ranked-pin { display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; border: 2px solid var(--canvas); border-radius: 50%; background: var(--signal); color: var(--signal-ink); font: 700 12px var(--font-mono); box-shadow: none; }
+#plannerMetrics { position: absolute; bottom: 12px; left: 12px; z-index: 750; display: grid; grid-template-columns: repeat(4, minmax(64px, 1fr)); gap: 0; width: max-content; max-width: calc(100% - 24px); padding: 0; background: rgba(18,21,27,.84); border: 1px solid var(--border); border-radius: 6px; box-shadow: var(--float-shadow); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); pointer-events: none; }
+#plannerMetrics .metric { min-width: 66px; padding: 8px 10px; border-right: 1px solid var(--border); }
+#plannerMetrics .metric:last-child { border-right: 0; }
+#plannerMetrics .metric-label { display: block; margin-bottom: 4px; color: var(--muted); font-size: 9px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+#plannerMetrics .metric-value { display: block; color: var(--cyan); font-size: 12px; font-weight: 500; white-space: nowrap; }
+
+/* Advanced manual bounds: one secondary disclosure, not primary inspector navigation */
+#c3SimpleSettings details { margin: 12px 0; border: 1px solid var(--border); border-radius: 4px; }
+#c3SimpleSettings details > summary { padding: 8px 10px; cursor: pointer; color: var(--text); font-size: 11px; }
+#c3SimpleSettings details .fields { padding: 8px; }
+#c3SimpleSettings details #applyBounds { margin: 0 8px 8px; }
+
+/* Responsive workbench: no document scroll; the inspector scrolls independently. */
+.label-compact { display: none; }
+@media (max-width: 900px) {
+  .command-bar { gap: 6px; padding: 0 8px; }
+  .brand-title { max-width: 150px; font-size: 11px; }
+  .version-badge { display: none; }
+  .command-bar .tabs button { padding: 0 8px; font-size: 11px; }
+  .command-status #session { width: 105px; max-width: 100%; }
+  #status { display: none; }
+  #mapView, #plannerLayout { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 55fr) minmax(0, 45fr); }
+  .reception-canvas, #plannerMapPanel { grid-column: 1; grid-row: 1; }
+  .reception-inspector, #plannerSidebar { grid-column: 1; grid-row: 2; min-height: 0; width: 100%; border-left: 0; border-top: 1px solid #242933; }
+  #plannerToolbar { top: 8px; left: 8px; padding: 4px; }
+  #plannerToolbar button { padding: 0 8px; }
+  #plannerStatus { top: 54px; left: 8px; max-width: calc(100% - 16px); max-height: 50px; overflow-y: auto; pointer-events: auto; }
+  #plannerLayers { top: 8px; right: 8px; }
+  #mapLegend { right: 8px; bottom: 8px; }
+  #plannerMapPanel .leaflet-top.leaflet-left { top: 100px; }
+  #plannerMetrics { left: 8px; bottom: 8px; max-width: calc(100% - 16px); }
+  #plannerMetrics .metric { min-width: 0; padding: 6px 8px; }
+  #plannerMetrics .metric-value { font-size: 11px; }
+  .inspector-nav button { min-height: 48px; height: auto; }
+}
+@media (max-width: 520px) {
+  .brand-title { max-width: none; font-size: 0; }
+  .brand-title::after { content: 'MeshCore'; font-size: 11px; }
+  .command-bar .brand { gap: 5px; }
+  .command-bar .tabs button { padding: 0 6px; font-size: 10px; }
+  .command-status { gap: 5px; }
+  .command-status #session { width: 86px; max-width: 100%; height: 30px; font-size: 10px; padding: 0 4px; }
+  #plannerToolbar { max-width: calc(100% - 16px); gap: 3px; }
+  #plannerToolbar .planner-action-row { gap: 3px; }
+  #plannerToolbar button { padding: 0 9px; font-size: 10px; }
+  #plannerToolbar .label-full { display: none; }
+  #plannerToolbar .label-compact { display: inline; }
+  #plannerLayers { max-width: 112px; }
+  #plannerLayers > summary, #mapLegend > summary { padding: 0 7px; font-size: 10px; }
+  #plannerStatus { top: 54px; max-height: 44px; font-size: 10px; }
+  #plannerMapPanel .leaflet-top.leaflet-left { top: 106px; }
+  #plannerMetrics { grid-template-columns: repeat(4, minmax(0, 1fr)); width: min(250px, calc(100% - 112px)); }
+  #plannerMetrics .metric { padding: 6px 4px; }
+  #plannerMetrics .metric-label { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 8px; }
+  #plannerMetrics .metric-value { font-size: 10px; }
+  #mapLegend { max-width: 96px; }
+  #mapView .toolbar { gap: 8px; padding: 8px 12px; }
+  #mapView .reception-layer-toolbar { gap: 8px 6px; }
+  #mapView .reception-layer-toolbar > .layer-mode-label { text-transform: uppercase; letter-spacing: .08em; }
+  #mapView .reception-layer-toolbar > button[data-layer] { height: 40px; padding: 0 6px; font-size: 12px; }
+  #mapView .reception-layer-toolbar > label { min-height: 36px; font-size: 12px; }
+  #mapView .reception-layer-toolbar > #d2Open { height: 40px; }
+  #search { height: 40px; }
+  #clear { height: 40px; }
+  #d3ConfidenceControls > summary { height: 40px; }
+  .fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .inspector-nav button { font-size: 9px; padding: 5px 2px; }
+}
+@media (max-width: 420px) {
+  .command-bar { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 4px; padding: 0 6px; }
+  .command-bar .tabs { gap: 2px; padding: 2px; }
+  .command-bar .tabs button { padding: 0 8px; font-size: 0; }
+  #mapTab::after { content: 'Map'; font-size: 11px; }
+  #labTab::after { content: 'Planner'; font-size: 11px; }
+  .command-status #session { width: 88px; font-size: 10px; }
+}
+@media (max-width: 350px) {
+  .brand-title::after { content: 'MC'; }
+  .command-status #session { width: 82px; }
+}
+/* Phone landscape: preserve map height with a compact independent inspector. */
+@media (min-width: 600px) and (max-width: 900px) and (orientation: landscape) {
+  #mapView, #plannerLayout { grid-template-columns: minmax(0, 1fr) minmax(260px, 42vw); grid-template-rows: minmax(0, 1fr); }
+  .reception-canvas, #plannerMapPanel { grid-column: 1; grid-row: 1; }
+  .reception-inspector, #plannerSidebar { grid-column: 2; grid-row: 1; border-left: 1px solid #242933; border-top: 0; }
+  .brand-title { max-width: 110px; }
+  #plannerToolbar .label-full { display: none; }
+  #plannerToolbar .label-compact { display: inline; }
+  #plannerToolbar { top: 8px; left: 8px; padding: 4px; }
+  #plannerToolbar button { padding: 0 7px; font-size: 10px; }
+  #plannerStatus { top: 52px; max-height: 44px; }
+  #plannerMapPanel .leaflet-top.leaflet-left { top: 98px; }
+  #plannerMetrics { width: min(235px, calc(100% - 112px)); }
+  #plannerMetrics .metric { padding: 6px 4px; }
+  #plannerMetrics .metric-label { font-size: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #mapLegend { max-width: 94px; }
+}
+@media (max-height: 460px) {
+  #plannerLayers > summary, #mapLegend > summary { min-height: 28px; }
+  #plannerMetrics .metric { padding-top: 4px; padding-bottom: 4px; }
+  #plannerMetrics .metric-label { margin-bottom: 2px; }
+}
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; } }
 </style></head><body>
-<header><strong>MeshCore Coverage Map <span class="muted">Repeater Planner</span></strong><select id="session" aria-label="Session"><option value="">All sessions</option></select><span id="status">Loading...</span><nav class="tabs" aria-label="Application views"><button id="mapTab" type="button" class="active">Map</button><button id="labTab" type="button">Repeater Planner</button></nav></header>
+<header class="command-bar">
+  <div class="brand"><span class="brand-mark" aria-hidden="true"></span><strong class="brand-title">MeshCore Coverage Map</strong><span class="version-badge">STAGE D</span></div>
+  <nav class="tabs" aria-label="Application views"><button id="mapTab" type="button" class="active">Coverage Map</button><button id="labTab" type="button">Repeater Planner</button></nav>
+  <div class="command-status"><span class="status-light" aria-hidden="true"></span><select id="session" aria-label="Session"><option value="">All sessions</option></select><span id="status">Loading...</span></div>
+</header>
 <main id="mapView">
-<div class="toolbar"><label for="search">Heard repeaters:</label><div id="repeaterChooser"><input id="search" type="search" placeholder="Search and select up to 8..." autocomplete="off" aria-label="Search heard repeaters" aria-expanded="false"><div id="choices" hidden></div></div><span id="selectionCount">0 / 8 selected</span><button id="clear" type="button">Clear</button><span id="limitNote" role="status"></span></div>
-<div class="toolbar" id="selected" aria-label="Selected repeaters"><span class="muted">All receptions (no repeater filter)</span></div>
-<div class="toolbar"><span>Layer:</span><button data-layer="heatmap" class="active">Heatmap</button><button data-layer="dots">Dots</button><button data-layer="both">Both</button><label><input type="checkbox" id="overlap" checked> Highlight overlap</label><label><input type="checkbox" id="d2HeardLayer" checked> Heard repeaters</label><button id="d2Open" type="button" aria-expanded="false" aria-controls="d2MapPanel">Repeater locations</button><details id="d3ConfidenceControls"><summary>Coverage confidence</summary><div class="d3-options">
+  <div class="reception-canvas"><div id="map" aria-label="Reception map"></div>
+  <div id="d2PickNotice" hidden role="status">Tap the actual repeater position on the map. <button id="d2CancelPick" type="button">Cancel</button></div>
+
+  </div>
+  <aside class="inspector reception-inspector" aria-label="Reception map controls">
+    <div class="inspector-heading">Reception layers <span class="heading-caption">LIVE EVIDENCE</span></div>
+    <div class="toolbar"><label for="search">Heard repeaters:</label><div id="repeaterChooser"><input id="search" type="search" placeholder="Search and select up to 8..." autocomplete="off" aria-label="Search heard repeaters" aria-expanded="false"><div id="choices" hidden></div></div><span id="selectionCount">0 / 8 selected</span><button id="clear" type="button">Clear</button><span id="limitNote" role="status"></span></div>
+
+    <div class="toolbar" id="selected" aria-label="Selected repeaters"><span class="muted">All receptions (no repeater filter)</span></div>
+
+    <div class="toolbar reception-layer-toolbar"><span class="layer-mode-label">Layer:</span><button data-layer="heatmap" class="active">Heatmap</button><button data-layer="dots">Dots</button><button data-layer="both">Both</button><label><input type="checkbox" id="overlap" checked> Highlight overlap</label><label><input type="checkbox" id="d2HeardLayer" checked> Heard repeaters</label><button id="d2Open" type="button" aria-expanded="false" aria-controls="d2MapPanel">Repeater locations</button><details id="d3ConfidenceControls"><summary>Coverage confidence</summary><div class="d3-options">
  <p class="hint">Assess a hypothetical repeater at the current map centre (10 km × 10 km, 1 km RF cells). This is not an existing repeater or verified coverage.</p>
  <label for="d3Height">Model antenna height (m) <input id="d3Height" type="number" min="1" max="30" step="1" value="12"></label>
  <button id="d3Assess" type="button">Assess map centre</button>
@@ -219,9 +323,8 @@ select,input,button{padding:9px;background:#263d4d;color:white;border:1px solid 
  <button id="d3Clear" type="button">Clear confidence</button>
  <p class="hint">Green: observed + modelled · Teal: observed only · Blue: modelled only · Grey: insufficient evidence. Missing receptions are unknown, never failed coverage.</p>
  </div></details><span id="d3ConfidenceMessage" role="status" aria-live="polite"></span><span id="summary" class="muted"></span><span id="overlapCount"></span></div>
-<div id="notice">Likely last-hop identifications are estimates, not confirmed RF transmitters. Heatmap only covers sampled locations.</div>
-<div id="map"></div>
-<aside id="d2MapPanel" hidden aria-label="Repeater location confirmation">
+
+    <aside id="d2MapPanel" hidden aria-label="Repeater location confirmation">
  <div class="d2-heading"><strong>Heard repeater locations</strong><button id="d2Close" type="button" aria-label="Close repeater locations">×</button></div>
  <p class="hint">Only repeaters with passive reception evidence appear on this map. Likely last-hop is not verified direct reception.</p>
  <label for="d2Token">Existing upload token</label><input id="d2Token" type="password" autocomplete="off" placeholder="Token (not saved)">
@@ -240,7 +343,9 @@ select,input,button{padding:9px;background:#263d4d;color:white;border:1px solid 
  </section>
  <p class="hint">Original directory coordinates are preserved. Confirmation is user-reported and is not a verified radio link or RF-model input yet.</p>
 </aside>
-<div id="d2PickNotice" hidden role="status">Tap the actual repeater position on the map. <button id="d2CancelPick" type="button">Cancel</button></div>
+    <div id="notice">Likely last-hop identifications are estimates, not confirmed RF transmitters. Heatmap only covers sampled locations.</div>
+
+  </aside>
 </main>
 
 <section id="labView" hidden aria-label="Repeater Planner">
@@ -248,7 +353,7 @@ select,input,button{padding:9px;background:#263d4d;color:white;border:1px solid 
   <div id="plannerMapPanel"><div id="labMap" aria-label="Repeater planning map"></div>
    <div id="plannerStatus" role="status" aria-live="polite">Select a planning area on the map.</div>
    <details id="plannerLayers" aria-label="Planner map layers"><summary>Map layers</summary><div class="layer-options"><label><input id="showExistingRepeaters" type="checkbox" checked> Existing repeaters</label><label><input id="showConnectionPaths" type="checkbox" checked> Assessed connection paths</label><label><input id="showAllConnectionPaths" type="checkbox"> Show all assessed paths</label><label><input id="showSiteCoverage" type="checkbox" checked> Modelled coverage</label><span id="repeaterDirectoryStatus" role="status">Loading repeater directory…</span></div></details>
-   <div id="plannerToolbar" aria-label="Planning actions"><div class="planner-action-row"><button id="drawArea" type="button">Select area</button><button id="clearArea" type="button">Clear area</button></div><button id="planButton" type="button" disabled>Find best locations</button></div>
+   <div id="plannerToolbar" aria-label="Planning actions"><div class="planner-action-row"><button id="drawArea" type="button" aria-label="Select area"><span class="label-full">Select area</span><span class="label-compact" aria-hidden="true">Area</span></button><button id="clearArea" type="button" aria-label="Clear area"><span class="label-full">Clear area</span><span class="label-compact" aria-hidden="true">Clear</span></button></div><button id="planButton" type="button" disabled aria-label="Find best locations"><span class="label-full">Find best locations</span><span class="label-compact" aria-hidden="true">Run plan</span></button></div>
    <details id="mapLegend" aria-label="Map key"><summary>Map key</summary>
     <div class="map-key-items">
       <span><i class="mk-area" aria-hidden="true"></i>Planning area</span>
@@ -261,9 +366,21 @@ select,input,button{padding:9px;background:#263d4d;color:white;border:1px solid 
     </div>
     <p class="map-key-disclaimer">Predictions are not confirmed reception or connectivity.</p>
    </details>
+   <div id="plannerMetrics" aria-label="Planning telemetry">
+     <div class="metric"><span class="metric-label">Sites</span><output id="metricSites" class="metric-value">0</output></div>
+     <div class="metric"><span class="metric-label">Gain</span><output id="metricGain" class="metric-value">3 dBi</output></div>
+     <div class="metric"><span class="metric-label">Max height</span><output id="metricHeight" class="metric-value">12 m</output></div>
+     <div class="metric"><span class="metric-label">Paths</span><output id="metricPaths" class="metric-value">0</output></div>
+   </div>
   </div>
   <aside id="plannerSidebar" aria-label="Planning settings and recommendations">
-   <section class="panel" id="c3SimpleSettings"><h2>Repeater settings</h2>
+   <nav id="plannerInspectorTabs" class="inspector-nav" role="tablist" aria-label="Planner inspector sections">
+     <button type="button" id="inspectorTabParameters" role="tab" aria-selected="true" aria-controls="c3SimpleSettings" data-inspector-tab="parameters">1. Parameters</button>
+     <button type="button" id="inspectorTabCandidates" role="tab" aria-selected="false" aria-controls="c3PlannerResults" data-inspector-tab="candidates">2. Candidates</button>
+     <button type="button" id="inspectorTabCoverage" role="tab" aria-selected="false" aria-controls="plannerCoverageCompare" data-inspector-tab="coverage">3. Coverage &amp; Compare</button>
+     <button type="button" id="inspectorTabDiagnostics" role="tab" aria-selected="false" aria-controls="plannerDiagnostics" data-inspector-tab="diagnostics">4. Diagnostics</button>
+   </nav>
+   <section class="panel inspector-panel" id="c3SimpleSettings" role="tabpanel" data-inspector-panel="parameters" aria-labelledby="inspectorTabParameters"><h2>Repeater settings</h2>
     <p>Choose your omnidirectional antenna and maximum installation height. The planner assesses available heights up to your selection.</p>
     <div class="fields">
      <label>Antenna gain<select id="candidateGain"><option value="3" selected>3 dBi omni</option><option value="6">6 dBi omni</option></select></label>
@@ -276,13 +393,21 @@ select,input,button{padding:9px;background:#263d4d;color:white;border:1px solid 
      <label>North<input id="areaNorth" type="number" step="any" min="-90" max="90"></label><label>East<input id="areaEast" type="number" step="any" min="-180" max="180"></label></div><button id="applyBounds" type="button" style="margin-top:8px">Apply bounds</button></details>
     <p class="hint">Existing repeater activity is unverified. Green paths are theoretical screened links, not confirmed connectivity. Site ranking uses modelled additional coverage.</p>
    </section>
-   <section class="panel" id="c3PlannerResults"><h2>Recommended repeater locations</h2><p>Ranked from #1 (highest evidence-weighted additional modelled coverage) to #5. Backhaul screening is assessed separately and does not determine this ranking.</p>
-    <p id="c3PlannerMessage" role="status" aria-live="polite">Select an area and choose Find best locations.</p>
-    <div id="c3PlannerSites"></div>
-    <p id="siteAssessmentMessage" role="status">Select a recommendation to inspect its 1 km RF cells.</p>
-    <h2>Potential backhaul (selected site)</h2>
-    <p id="siteBackhaulMessage" role="status" aria-live="polite">Select a numbered recommendation to assess paths to existing repeaters.</p>
-    <div id="siteBackhaulResults"></div>
+   <section class="panel inspector-panel" id="c3PlannerResults" role="tabpanel" data-inspector-panel="candidates" aria-labelledby="inspectorTabCandidates" hidden>
+     <h2>Recommended repeater locations</h2>
+     <p>Ranked from #1 (highest evidence-weighted additional modelled coverage) to #5. Backhaul screening is assessed separately and does not determine this ranking.</p>
+     <p id="c3PlannerMessage" role="status" aria-live="polite">Select an area and choose Find best locations.</p>
+     <div id="c3PlannerSites"></div>
+   </section>
+   <section class="panel inspector-panel" id="plannerCoverageCompare" role="tabpanel" data-inspector-panel="coverage" aria-labelledby="inspectorTabCoverage" hidden>
+     <h2>Coverage &amp; compare</h2>
+     <p>Selected candidate: theoretical RF inspection only. Nearby receptions are receiver observations, not proof of the proposed site's performance.</p>
+     <p id="siteAssessmentMessage" role="status">Select a recommendation to inspect its 1 km RF cells.</p>
+   </section>
+   <section class="panel inspector-panel" id="plannerDiagnostics" role="tabpanel" data-inspector-panel="diagnostics" aria-labelledby="inspectorTabDiagnostics" hidden>
+     <h2>Potential backhaul (selected site)</h2>
+     <p id="siteBackhaulMessage" role="status" aria-live="polite">Select a numbered recommendation to assess paths to existing repeaters.</p>
+     <div id="siteBackhaulResults"></div>
    </section>
   </aside>
  </div>
@@ -298,8 +423,8 @@ const d3ConfidenceLayer=L.layerGroup().addTo(map);
 const canvas=L.canvas({padding:.3});
 let allPoints=[],heard=[],layerMode='heatmap',requestVersion=0,firstLoad=true;
 const selected=new Set(),MAX_SELECTED=8;
-const palette=['#2e9afe','#ff9f43','#2ecc71','#d478ff','#ff617f','#00c9c2','#f4d35e','#a6b5ff'];
-const color=r=>r>=-90?'#2acb79':r>=-110?'#e4c83d':r>=-120?'#ef8d36':'#e4515c';
+const palette=['#38BDF8','#F59E0B','#00E599','#A78BFA','#FACC15','#60A5FA','#FB923C','#CBD5E1'];
+const color=r=>r>=-90?'#00E599':r>=-110?'#F59E0B':r>=-120?'#FB923C':'#EF4444';
 function repeaterColor(key){const index=heard.findIndex(r=>r.public_key===key);return palette[(index<0?0:index)%palette.length]}
 function opacity(rssi){return Math.max(.18,Math.min(.9,.18+(Math.max(-130,Math.min(-75,rssi))+130)/55*.72))}
 function escapeHTML(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
@@ -357,7 +482,7 @@ function render(){
  else for(const r of heard){
   if(selected.size&&!selected.has(r.public_key))continue;
   if(r.lat==null||r.lon==null||(r.lat===0&&r.lon===0))continue;
-  L.circleMarker([r.lat,r.lon],{radius:5,color:'#72c5ff',fillColor:'#72c5ff',fillOpacity:.5,weight:2})
+  L.circleMarker([r.lat,r.lon],{radius:5,color:'#F59E0B',fillColor:'#F59E0B',fillOpacity:.5,weight:2})
    .bindPopup(escapeHTML(r.name)+'<br>Likely last-hop reception (not verified)').addTo(repeaterLayer);
  }
  const avg=points.length?(points.reduce((s,p)=>s+p.rssi,0)/points.length).toFixed(1):'--';
@@ -415,8 +540,8 @@ async function load(){
 // D3 confidence is an explicit, bounded hypothetical-site inspection.
 // It never changes the existing reception heatmap or C3 recommendation ranking.
 let d3Run=0;
-const d3Colors={observed_and_modelled:'#17854e',observed_only:'#0e9fa6',
-                modelled_only:'#387fd1',insufficient_evidence:'#929ba5'};
+const d3Colors={observed_and_modelled:'#00E599',observed_only:'#38BDF8',
+                modelled_only:'#60A5FA',insufficient_evidence:'#64748B'};
 $('d3Assess').onclick=async()=>{
  const height=Number($('d3Height').value),centre=map.getCenter();
  if(!Number.isFinite(height)||height<1||height>30){$('d3ConfidenceMessage').textContent='Enter a height from 1 to 30 m.';return}
@@ -438,7 +563,7 @@ $('d3Assess').onclick=async()=>{
   if(!Array.isArray(data.cells)||!data.summary)throw Error('Invalid confidence response');
   for(const cell of data.cells){
    if(!cell.geometry)continue;
-   const color=d3Colors[cell.classification]||'#929ba5';
+   const color=d3Colors[cell.classification]||'#64748B';
    L.geoJSON({type:'Feature',geometry:cell.geometry,properties:{}},{style:{color,weight:1,fillColor:color,fillOpacity:.25},
     onEachFeature:(_,shape)=>shape.bindPopup(
       '<strong>Coverage confidence (not verified)</strong><br>'+escapeHTML(cell.classification.replaceAll('_',' '))+
@@ -473,6 +598,7 @@ map.on('zoomend',render);
  'use strict';
  const $=id=>document.getElementById(id);
  const labMap=L.map('labMap',{preferCanvas:true}).setView([54.5,-2.5],6);
+ window.meshcorePlannerMap = labMap;
  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap contributors'}).addTo(labMap);
  const areaLayer=L.layerGroup().addTo(labMap),pins=L.layerGroup().addTo(labMap),coverage=L.layerGroup().addTo(labMap);
   for(const id of ['plannerToolbar','plannerLayers','mapLegend','plannerStatus']){L.DomEvent.disableClickPropagation($(id));L.DomEvent.disableScrollPropagation($(id));}
@@ -481,7 +607,7 @@ map.on('zoomend',render);
   const siteMarkers=new Map();
   let lastBackhaul=null;
  let bounds=null,draw=false,first=null,runId=0,inspectionId=0,selectedSite=null,running=false;
- function status(message,error=false){$('plannerStatus').textContent=message;$('plannerStatus').style.color=error?'#ffaaa2':''}
+ function status(message,error=false){$('plannerStatus').textContent=message;$('plannerStatus').style.color=error?'#EF4444':''}
  function note(message,error=false){$('c3PlannerMessage').textContent=message;$('c3PlannerMessage').dataset.state=error?'error':'ok'}
  function inspectionNote(message,error=false){$('siteAssessmentMessage').textContent=message;$('siteAssessmentMessage').dataset.state=error?'error':'ok'}
  function num(id){const node=$(id);if(!node.checkValidity()||node.value.trim()==='')throw Error('Invalid or missing '+id);const n=Number(node.value);if(!Number.isFinite(n))throw Error('Invalid '+id);return n}
@@ -489,7 +615,7 @@ map.on('zoomend',render);
   if(![s,w,n,e].every(Number.isFinite)||s>=n||w>=e||s < -90||n > 90||w < -180||e > 180)throw Error('Invalid planning bounds');
   bounds={south:s,west:w,north:n,east:e};
   for(const [id,v] of [['areaSouth',s],['areaWest',w],['areaNorth',n],['areaEast',e]])$(id).value=v.toFixed(6);
-  areaLayer.clearLayers();L.rectangle([[s,w],[n,e]],{color:'#e4c83d',weight:2,dashArray:'6 4',fillOpacity:.04}).addTo(areaLayer);
+  areaLayer.clearLayers();L.rectangle([[s,w],[n,e]],{color:'#F59E0B',weight:2,dashArray:'6 4',fillOpacity:.04}).addTo(areaLayer);
   labMap.fitBounds([[s,w],[n,e]],{padding:[20,20],maxZoom:13});$('planButton').disabled=false;status('Area selected. Review radio settings, then find locations.');
  }
  function clearResults(){++runId;++inspectionId;selectedSite=null;lastBackhaul=null;siteMarkers.clear();pins.clearLayers();coverage.clearLayers();connectionPathsLayer.clearLayers();$('c3PlannerSites').replaceChildren();$('siteBackhaulResults').replaceChildren();$('siteBackhaulMessage').textContent='Select a numbered recommendation to assess paths to existing repeaters.';inspectionNote('Select a recommendation to inspect its 1 km RF cells.');note('Select an area and choose Find best locations.');}
@@ -552,7 +678,7 @@ map.on('zoomend',render);
   const view=labMap.getBounds();const visible=directoryRepeaters.filter(r=>view.contains([r.lat,r.lon]));
   statusNode.textContent=visible.length+' repeaters in view · directory locations, activity unverified';
   for(const r of visible){
-   const marker=L.marker([r.lat,r.lon],{icon:L.divIcon({className:'',html:'<span style="display:block;background:#3489e9;border:2px solid white;transform:rotate(45deg);width:13px;height:13px;margin:8px"></span>',iconSize:[28,28],iconAnchor:[14,14]})}).addTo(existingRepeatersLayer);
+   const marker=L.marker([r.lat,r.lon],{icon:L.divIcon({className:'',html:'<span style="display:block;background:#F59E0B;border:2px solid white;transform:rotate(45deg);width:13px;height:13px;margin:8px"></span>',iconSize:[28,28],iconAnchor:[14,14]})}).addTo(existingRepeatersLayer);
    const box=document.createElement('div');const title=document.createElement('strong');title.textContent=r.name||'Unnamed repeater';const info=document.createElement('p');info.textContent='Existing directory repeater · '+r.lat.toFixed(5)+', '+r.lon.toFixed(5)+' · activity unverified';box.append(title,info);marker.bindPopup(box);
   }
  }
@@ -590,7 +716,7 @@ map.on('zoomend',render);
   const displayed=$('showAllConnectionPaths').checked?valid:valid.slice(0,5);
   for(const p of displayed){
    const kind=pathKind(p,choice);
-   const color=kind==='clear'?'#16a34a':kind==='blocked'?'#e05252':'#94a3b8';
+   const color=kind==='clear'?'#00E599':kind==='blocked'?'#EF4444':'#64748B';
    L.polyline([[site.lat,site.lon],[p.lat,p.lon]],{
     color,weight:1.5,opacity:.65,
     dashArray:kind==='unknown'?'5 5':undefined,interactive:false
@@ -622,7 +748,7 @@ map.on('zoomend',render);
    if(!paths.length){const p=document.createElement('p');p.textContent='No existing repeaters within the search radius.';$('siteBackhaulResults').append(p)}
    for(const p of paths){
     const kind=pathKind(p,choice);
-    const color=kind==='clear'?'#16a34a':kind==='blocked'?'#e05252':'#94a3b8';
+    const color=kind==='clear'?'#00E599':kind==='blocked'?'#EF4444':'#64748B';
     // Map lines are rendered from the full cached result by drawBackhaulPaths().
     const row=document.createElement('div');row.className='c3-path';const head=document.createElement('strong');head.textContent=(p.name||'Unnamed repeater')+' · '+kind;
     const detail=document.createElement('small');const rf=(choice?.paths||[]).find(x=>x.public_key===p.public_key&&x.terrain_status===p.terrain_status);
@@ -649,7 +775,7 @@ map.on('zoomend',render);
    let drawn=0;
    for(const cell of result.cells||[]){
     if(cell.proposed_local_state!=='pass'||!cell.geometry)continue;
-    L.geoJSON({type:'Feature',geometry:cell.geometry,properties:{}},{style:{color:'#16a34a',weight:1,fillColor:'#22c55e',fillOpacity:.55},onEachFeature:(_,shape)=>shape.bindPopup('Modelled RF pass · '+km2(cell.area_m2)+' · unverified')}).addTo(coverage);drawn++;
+    L.geoJSON({type:'Feature',geometry:cell.geometry,properties:{}},{style:{color:'#00E599',weight:1,fillColor:'#00E599',fillOpacity:.55},onEachFeature:(_,shape)=>shape.bindPopup('Modelled RF pass · '+km2(cell.area_m2)+' · unverified')}).addTo(coverage);drawn++;
    }
    inspectionNote(drawn+' local 1 km RF pass cells displayed (up to 10 km from site). Backhaul and actual reception unverified.');
   }catch(err){if(version===inspectionId)inspectionNote('RF inspection unavailable: '+err.message,true)}
@@ -780,13 +906,13 @@ map.on('zoomend',render);
    const e=evidence(r.public_key),confirmed=e?.confirmed_location;
    const lat=confirmed?.lat??r.lat,lon=confirmed?.lon??r.lon;
    if(!validPoint(lat,lon))continue;
-   const tint=confirmed?'#168b62':e?.eligible_for_location_confirmation?'#37a477':e?'#d59a3a':'#72c5ff';
+   const tint=confirmed?'#F59E0B':e?.eligible_for_location_confirmation?'#F59E0B':e?'#F59E0B':'#F59E0B';
    let marker;
    if(confirmed){marker=L.marker([lat,lon],{icon:L.divIcon({className:'',html:'<span class="d2-pin" aria-label="Location confirmed">✓</span>',iconSize:[24,24],iconAnchor:[12,12]})})}
    else marker=L.circleMarker([lat,lon],{radius:e?.eligible_for_location_confirmation?9:7,color:'#fff',fillColor:tint,fillOpacity:.9,weight:2});
    marker.bindPopup(popupFor(r,e)).addTo(layer);
    if(confirmed&&validPoint(r.lat,r.lon)&&(r.lat!==lat||r.lon!==lon)){
-    L.polyline([[r.lat,r.lon],[lat,lon]],{color:'#2ea78d',dashArray:'4 5',weight:2,opacity:.7}).addTo(layer);
+    L.polyline([[r.lat,r.lon],[lat,lon]],{color:'#F59E0B',dashArray:'4 5',weight:2,opacity:.7}).addTo(layer);
    }
   }
  };
@@ -808,7 +934,7 @@ map.on('zoomend',render);
   if(!validPoint(lat,lng))return;
   state.picking=false;el('d2PickNotice').hidden=true;
   el('d2Lat').value=lat.toFixed(6);el('d2Lon').value=lng.toFixed(6);
-  preview.clearLayers();L.circleMarker([lat,lng],{radius:9,color:'#fff',fillColor:'#168b62',fillOpacity:.85,weight:2}).addTo(preview);
+  preview.clearLayers();L.circleMarker([lat,lng],{radius:9,color:'#fff',fillColor:'#F59E0B',fillOpacity:.85,weight:2}).addTo(preview);
   showPanel();msg('Position selected. Review coordinates and estimated antenna heights, then confirm.');
  });
  el('d2Save').addEventListener('click',async()=>{
@@ -834,6 +960,67 @@ map.on('zoomend',render);
  L.DomEvent.disableClickPropagation(el('d2PickNotice'));
  window.d2MapUI={renderMarkers};
  render();
+})();
+</script>
+<script>
+/* Tactical Workbench inspector: presentation-only state; planner and RF logic unchanged. */
+(() => {
+  'use strict';
+  const sidebar = document.getElementById('plannerSidebar');
+  const tabs = Array.from(sidebar.querySelectorAll('[data-inspector-tab]'));
+  const panels = Array.from(sidebar.querySelectorAll('[data-inspector-panel]'));
+  const setTab = (name, focus = false) => {
+    for (const tab of tabs) {
+      const active = tab.dataset.inspectorTab === name;
+      tab.setAttribute('aria-selected', String(active));
+      tab.tabIndex = active ? 0 : -1;
+      if (active && focus) tab.focus();
+    }
+    for (const panel of panels) panel.hidden = panel.dataset.inspectorPanel !== name;
+    sidebar.scrollTop = 0;
+  };
+  tabs.forEach((tab, index) => {
+    tab.addEventListener('click', () => setTab(tab.dataset.inspectorTab));
+    tab.addEventListener('keydown', (event) => {
+      const next = event.key === 'ArrowRight' ? (index + 1) % tabs.length :
+        event.key === 'ArrowLeft' ? (index + tabs.length - 1) % tabs.length : -1;
+      if (next >= 0) { event.preventDefault(); setTab(tabs[next].dataset.inspectorTab, true); }
+    });
+  });
+  document.getElementById('planButton').addEventListener('click', () => setTab('candidates'));
+  document.getElementById('c3PlannerSites').addEventListener('click', event => {
+    if (event.target.closest('.c3-site')) setTab('coverage');
+  });
+  /* A ranked map-pin click also reveals its RF inspection in the inspector. */
+  new MutationObserver(() => {
+    if (document.getElementById('siteAssessmentMessage').textContent.startsWith('Assessing local 1 km')) setTab('coverage');
+  }).observe(document.getElementById('siteAssessmentMessage'), { childList: true, characterData: true, subtree: true });
+  const readout = (id, value) => { document.getElementById(id).textContent = value; };
+  const update = () => {
+    readout('metricSites', String(document.querySelectorAll('#c3PlannerSites .c3-site').length));
+    readout('metricGain', document.getElementById('candidateGain').value + ' dBi');
+    readout('metricHeight', document.getElementById('maxCandidateHeight').value + ' m');
+    readout('metricPaths', String(document.querySelectorAll('#siteBackhaulResults .c3-path').length));
+  };
+  new MutationObserver(update).observe(document.getElementById('c3PlannerSites'), {childList: true});
+  new MutationObserver(update).observe(document.getElementById('siteBackhaulResults'), {childList: true, subtree: true});
+  document.getElementById('candidateGain').addEventListener('change', update);
+  document.getElementById('maxCandidateHeight').addEventListener('change', update);
+  update();
+  setTab('parameters');
+  /* Leaflet needs an explicit size refresh after a CSS Grid / viewport transition. */
+  if ('ResizeObserver' in window) {
+    let frame = 0;
+    const resize = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        if (!document.getElementById('mapView').hidden) map.invalidateSize({pan:false});
+        if (!document.getElementById('labView').hidden) window.meshcorePlannerMap.invalidateSize({pan:false});
+      });
+    });
+    resize.observe(document.querySelector('.reception-canvas'));
+    resize.observe(document.getElementById('plannerMapPanel'));
+  }
 })();
 </script>
 </body></html>

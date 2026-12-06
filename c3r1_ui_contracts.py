@@ -54,7 +54,7 @@ CONTRACTS = {
  'paths': (
      ('function pathKind(', 'function drawBackhaulPaths()',
       'connectionPathsLayer.clearLayers()', 'L.polyline([[site.lat,site.lon],[p.lat,p.lon]]',
-      "kind==='clear'?'#16a34a'", "kind==='blocked'?'#e05252'",
+      "kind==='clear'?'#00E599'", "kind==='blocked'?'#EF4444'",
       "kind==='unknown'?'5 5'"), ()),
  'overlay': (
      ('const areaLayer=L.layerGroup().addTo(labMap)',
@@ -103,18 +103,22 @@ CONTRACTS = {
       'Screened path pass', 'Screened path fail', 'Unknown path',
       'Predictions are not confirmed reception or connectivity.'), ()),
  'legend_colors': (
-     ('.mk-coverage{background:#22c55e88',
-      '.mk-pass::before', '.mk-fail::before{border-color:#e05252}',
-      '.mk-unknown::before{border-color:#94a3b8',
-      "kind==='clear'?'#16a34a'", "kind==='blocked'?'#e05252'"), ()),
+     ('--signal: #00E599;', '--blocked: #EF4444;', '--unassessed: #64748B;',
+      '#mapLegend .mk-coverage { background: rgba(0,229,153,.35);',
+      '#mapLegend .mk-pass::before',
+      '#mapLegend .mk-fail::before { border-color: var(--blocked); }',
+      '#mapLegend .mk-unknown::before { border-color: var(--unassessed); border-top-style: dashed; }',
+      "kind==='clear'?'#00E599'", "kind==='blocked'?'#EF4444'"), ()),
  'reception': (
      ('id="mapView"', 'id="search"', 'id="session"',
       "fetch('/api/coverage?'", 'renderSelected();',
       'id="overlap"', 'id="summary"'), ()),
  'mobile': (
-     ('@media (max-width: 800px)', '@media (max-width: 480px)',
-      '#plannerMapPanel', '#plannerToolbar', 'min-height:44px',
-      'overflow-x:clip'), ()),
+     ('@media (max-width: 900px)', '@media (max-width: 520px)',
+      '@media (min-width: 600px) and (max-width: 900px) and (orientation: landscape)',
+      '#plannerMapPanel', '#plannerToolbar',
+      'grid-template-rows: minmax(0, 55fr) minmax(0, 45fr)',
+      'overflow-y: auto', 'height: 100dvh'), ()),
  'no_auto': (
      ("$('planButton').onclick=async()=>", 'if(!bounds||running)return;',
       "$('planButton').disabled=true", 'if(!bounds||running)return;'), ()),
@@ -213,9 +217,9 @@ if(!nodes.siteBackhaulMessage.textContent.includes('5 of 7'))throw Error('path c
 nodes.showAllConnectionPaths.checked=true;
 drawBackhaulPaths();
 if(drawn.length!==7)throw Error('show all did not draw all');
-if(!drawn.some(x=>x.style.color==='#94a3b8'&&x.style.dashArray==='5 5'))throw Error('unknown path not dashed');
-if(!drawn.some(x=>x.style.color==='#e05252'))throw Error('blocked path colour incorrect');
-if(!drawn.some(x=>x.style.color==='#16a34a'))throw Error('clear path colour incorrect');
+if(!drawn.some(x=>x.style.color==='#64748B'&&x.style.dashArray==='5 5'&&x.style.interactive===false))throw Error('unknown path must be grey, dashed and non-interactive');
+if(!drawn.some(x=>x.style.color==='#EF4444'&&x.style.interactive===false))throw Error('blocked path colour or interaction incorrect');
+if(!drawn.some(x=>x.style.color==='#00E599'&&x.style.interactive===false))throw Error('clear path colour or interaction incorrect');
 nodes.showConnectionPaths.checked=false;
 drawBackhaulPaths();
 if(!labMap.removed)throw Error('hidden paths layer still on map');

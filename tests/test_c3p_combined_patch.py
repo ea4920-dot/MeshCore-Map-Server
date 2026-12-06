@@ -16,7 +16,15 @@ def test_recommendations_hotfix_is_present():
 def test_numbered_markers_are_compact():
     text = HTML.read_text()
     assert "iconSize:[26,26],iconAnchor:[13,13]" in text
-    assert "height:26px;width:26px;line-height:22px" in text
+    # Verify geometry, not obsolete minified CSS formatting.
+    import re
+    match = re.search(r"\.c3-ranked-pin\s*\{([^}]*)\}", text)
+    assert match, "Ranked candidate marker CSS missing"
+    css = match.group(1)
+    assert re.search(r"\bwidth:\s*26px\s*;", css)
+    assert re.search(r"\bheight:\s*26px\s*;", css)
+    assert "background: var(--signal)" in css
+    assert "color: var(--signal-ink)" in css
 
 def test_paths_are_bounded_in_display_not_assessment():
     text = HTML.read_text()
