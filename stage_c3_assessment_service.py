@@ -18,6 +18,7 @@ from stage_c3_current_evidence import load_bounded_observations, filter_current_
 from stage_c3_candidate_pool import propose_candidate_pool
 from stage_b_evidence_weights import assign_evidence_weights
 from stage_c3_fixed_optimizer import choose_installations
+from stage_c3_screening_policy import target_screening_cells, screening_policy_name
 
 
 def assess_fixed_pool(config, db_path, *, validate_assessment_request, open_terrain,
@@ -49,7 +50,8 @@ def assess_fixed_pool(config, db_path, *, validate_assessment_request, open_terr
     # Selected-site inspection remains an independent fine 1 km assessment.
     # Use a conservative target to allow partial edge cells and projection rounding.
     approx_area_km2 = planning['area_km2']
-    resolution = max(1000, int(math.ceil(math.sqrt(approx_area_km2 / 180.0))) * 1000)
+    target_cells = target_screening_cells(approx_area_km2)
+    resolution = max(1000, int(math.ceil(math.sqrt(approx_area_km2 / target_cells))) * 1000)
     while True:
         try:
             grid_probe = generate_coverage_grid(settings['boundary'], resolution,
@@ -60,6 +62,7 @@ def assess_fixed_pool(config, db_path, *, validate_assessment_request, open_terr
                 raise
             resolution += 1000
     settings = dict(settings, cell_size_m=resolution)
+    screening_cell_count = len(grid_probe["cells"])
     bounds = planning['area']
     with closing(sqlite3.connect(f'file:{db_path.resolve()}?mode=ro', uri=True)) as db:
         db.row_factory = sqlite3.Row
@@ -143,13 +146,16 @@ def assess_fixed_pool(config, db_path, *, validate_assessment_request, open_terr
             'skipped':skipped,'terrain_work_units_consumed':spent,
             'elapsed_seconds':round(time.monotonic()-start,3),
             'screening_cell_size_m':resolution,
+            'screening_grid_cell_count':screening_cell_count,
+            'screening_grid_target_cells':target_cells,
+            'screening_grid_policy':screening_policy_name(approx_area_km2),
             'evidence_diagnostics':diagnostics,'observation_sampling':sampling,
             'current_evidence':current_diagnostics,'optimization':optimized,
             'limitations':['Historical rows are never proof of current weak reception; recent evidence needs independent repeated sessions.',
                            'Spatial and historical sampling is incomplete when observation cap is reached.',
                            'No backhaul-based selection; assess chosen sites separately with C3-H2.',
                            'No verified live repeater activity, RF reception or network connectivity.',
-                           'Wide-area initial ranking uses adaptive coarse RF screening; selected-site inspection is separate at 1 km.',
+                           'Wide-area initial ranking uses budget-aware coarse RF screening; numerical results depend on grid resolution. Selected-site inspection is separate at 1 km.',
                            'Heuristic priority weights are not reception probabilities.',
                            'Greedy selection is not a globally optimal combination.',
                            'Incomplete options are excluded; total budgets can bias results.',
