@@ -14,6 +14,10 @@ from flask import jsonify, request
 from repeater_planner import validate_plan_request
 from stage_c3_assessment_service import assess_fixed_pool
 from stage_c3_pipeline import run as run_pipeline
+from stage_c3_planner_policy import (
+    WEB_PER_OPTION_WORK_UNITS, WEB_TOTAL_WORK_UNITS, WEB_TOTAL_SECONDS,
+    public_planner_budget,
+)
 
 
 MAX_POOL = 6
@@ -95,8 +99,9 @@ def register_c3_planner(app, *, database_path, validate_assessment,
                 body, database_path, assessment_runner=service,
                 pool_size=MAX_POOL, heights=selected_heights, max_height=selected_heights[-1],
                 with_backhaul=False, gains=GAINS, feeder_loss=0.5,
-                per_option_work=120000, total_work=2000000,
-                total_seconds=30,
+                per_option_work=WEB_PER_OPTION_WORK_UNITS,
+                total_work=WEB_TOTAL_WORK_UNITS,
+                total_seconds=WEB_TOTAL_SECONDS,
             )
             # The engine returns only summaries, never raw packet observations.
             report.pop('experiment', None)
@@ -105,6 +110,7 @@ def register_c3_planner(app, *, database_path, validate_assessment,
             report['backhaul_assessment'] = 'not_assessed_in_web_request'
             report['recommendation_status'] = 'modelled_not_verified'
             report['area_limit_km2'] = C3_MAX_AREA_KM2
+            report['resource_policy'] = public_planner_budget()
             report['uk_radio_preset'] = {'frequency_mhz': UK_FREQUENCY_MHZ, 'conducted_tx_power_dbm_assumed': UK_TX_POWER_DBM}
             # D4 annotations are advisory only. The C3 ranking and RF scores
             # are already final; no evidence values feed back into the runner.
