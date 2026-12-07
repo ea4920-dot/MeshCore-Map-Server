@@ -13,3 +13,15 @@ synthetic_wardrive/
 *.before_*
 __pycache__/
 .pytest_cache/
+
+# Phase 5: development-only files are not required in Docker build context.
+# Production modules remain explicitly listed in Dockerfile.
+tests/
+browser_tests/
+test_*.py
+benchmark_c27.py
+benchmark_c3o.py
+README*
+index.html
+.github/
+*.zip

@@ -39,6 +39,10 @@ jobs:
           DATA_DIR="$TEST_DATA" python -m pytest -q --ignore=browser_tests --tb=short
           python -m compileall -q .
 
+      - name: Verify runtime modules are shipped by Dockerfile
+        run: |
+          python scripts/audit_runtime_dependencies.py --check
+
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
 

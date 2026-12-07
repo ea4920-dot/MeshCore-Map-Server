@@ -54,7 +54,6 @@ COPY stage_c3_candidate_pool.py .
 COPY stage_c3_evidence.py .
 COPY stage_c3_fixed_optimizer.py .
 COPY stage_c3_pipeline.py .
-COPY stage_c3_pool_assessment.py .
 COPY stage_c3_practical_selection.py .
 COPY stage_c3_planner_policy.py .
 COPY stage_c3_screening_policy.py .
