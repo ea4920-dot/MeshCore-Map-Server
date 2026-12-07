@@ -65,6 +65,7 @@ COPY benchmark_c3l.py .
 COPY stage_c3_backhaul_endpoint.py .
 
 COPY templates ./templates
+COPY static ./static
 
 RUN mkdir -p /data \
     && chown appuser:appuser /data

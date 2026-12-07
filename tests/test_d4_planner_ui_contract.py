@@ -1,8 +1,9 @@
+from frontend_contract_source import combined_source
 from pathlib import Path
 
 
 def test_d4_context_visible_without_altering_rank_display():
-    html = (Path(__file__).resolve().parents[1] / "templates/index.html").read_text()
+    html = combined_source()
     assert "function d4ContextText(site)" in html
     assert "NOT proposed-site RF proof" in html
     assert "d4ContextText(site)+' · select to screen backhaul'" in html

@@ -1,4 +1,6 @@
 """D2-dev.4: authenticated confirmed-position backhaul, synthetic data only."""
+
+from frontend_contract_source import combined_source
 import sqlite3
 
 from flask import Flask
@@ -124,7 +126,7 @@ def test_backhaul_authentication_is_opt_in_and_fails_closed():
 
 def test_ui_passes_token_only_when_entered():
     from pathlib import Path
-    text = (Path(__file__).resolve().parents[1] / 'templates/index.html').read_text()
+    text = combined_source()
     assert "if(d2AuthToken)backhaulHeaders['Authorization']='Bearer '+d2AuthToken" in text
     assert 'localStorage.setItem' not in text[text.index('// D2-dev.3:'):]
 

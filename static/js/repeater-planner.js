@@ -1,0 +1,502 @@
+
+(()=>{
+ 'use strict';
+ const $=id=>document.getElementById(id);
+ const labMap=L.map('labMap',{preferCanvas:true}).setView([54.5,-2.5],6);
+ window.meshcorePlannerMap = labMap;
+ L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap contributors'}).addTo(labMap);
+ const areaLayer=L.layerGroup().addTo(labMap),pins=L.layerGroup().addTo(labMap),coverage=L.layerGroup().addTo(labMap);
+  for(const id of ['plannerToolbar','plannerLayers','mapLegend','plannerStatus']){L.DomEvent.disableClickPropagation($(id));L.DomEvent.disableScrollPropagation($(id));}
+  const existingRepeatersLayer=L.layerGroup().addTo(labMap),connectionPathsLayer=L.layerGroup().addTo(labMap);
+  const compareExistingLayer=L.layerGroup().addTo(labMap),compareOverlapLayer=L.layerGroup().addTo(labMap),compareUnknownLayer=L.layerGroup().addTo(labMap),compareWardriveLayer=L.layerGroup().addTo(labMap);
+  const compareSelected=new Set();const MAX_COMPARE_SELECTED=5;
+  let lastCoverageResult=null,coverageVersion=0;
+ let directoryRepeaters=[],directoryLoaded=false;
+  const siteMarkers=new Map();
+  let lastBackhaul=null;
+ let bounds=null,draw=false,first=null,runId=0,inspectionId=0,selectedSite=null,running=false;
+ function status(message,error=false){$('plannerStatus').textContent=message;$('plannerStatus').style.color=error?'#EF4444':''}
+ function note(message,error=false){$('c3PlannerMessage').textContent=message;$('c3PlannerMessage').dataset.state=error?'error':'ok'}
+ function inspectionNote(message,error=false){$('siteAssessmentMessage').textContent=message;$('siteAssessmentMessage').dataset.state=error?'error':'ok'}
+ function num(id){const node=$(id);if(!node.checkValidity()||node.value.trim()==='')throw Error('Invalid or missing '+id);const n=Number(node.value);if(!Number.isFinite(n))throw Error('Invalid '+id);return n}
+ function setBounds(s,w,n,e){
+  if(![s,w,n,e].every(Number.isFinite)||s>=n||w>=e||s < -90||n > 90||w < -180||e > 180)throw Error('Invalid planning bounds');
+  bounds={south:s,west:w,north:n,east:e};
+  for(const [id,v] of [['areaSouth',s],['areaWest',w],['areaNorth',n],['areaEast',e]])$(id).value=v.toFixed(6);
+  areaLayer.clearLayers();L.rectangle([[s,w],[n,e]],{color:'#F59E0B',weight:2,dashArray:'6 4',fillOpacity:.04}).addTo(areaLayer);
+  labMap.fitBounds([[s,w],[n,e]],{padding:[20,20],maxZoom:13});$('planButton').disabled=false;status('Area selected. Review radio settings, then find locations.');
+ }
+  function clearResults(){++runId;++inspectionId;++coverageVersion;selectedSite=null;lastBackhaul=null;lastCoverageResult=null;siteMarkers.clear();pins.clearLayers();coverage.clearLayers();connectionPathsLayer.clearLayers();compareExistingLayer.clearLayers();compareOverlapLayer.clearLayers();compareUnknownLayer.clearLayers();compareWardriveLayer.clearLayers();$('c3PlannerSites').replaceChildren();$('siteBackhaulResults').replaceChildren();$('siteBackhaulMessage').textContent='Select a numbered recommendation to assess paths to existing repeaters.';inspectionNote('Select a recommendation to inspect its 1 km RF cells.');$('compareStatus').textContent='Select a candidate to assess the selected network scenario.';for(const id of ['compareExistingArea','compareProposedArea','compareOverlapArea','compareAdditionalArea'])$(id).textContent='—';note('Select an area and choose Find best locations.');}
+ $('drawArea').onclick=()=>{draw=!draw;first=null;$('drawArea').classList.toggle('active',draw);status(draw?'Click two opposite corners on the map.':'Area selection cancelled.');};
+ labMap.on('click',e=>{if(!draw)return;if(!first){first=e.latlng;status('Click the opposite corner.');return;}try{setBounds(Math.min(first.lat,e.latlng.lat),Math.min(first.lng,e.latlng.lng),Math.max(first.lat,e.latlng.lat),Math.max(first.lng,e.latlng.lng));clearResults();}catch(err){status(err.message,true)}finally{draw=false;first=null;$('drawArea').classList.remove('active')}});
+ $('applyBounds').onclick=()=>{try{setBounds(num('areaSouth'),num('areaWest'),num('areaNorth'),num('areaEast'));clearResults()}catch(err){status(err.message,true)}};
+  $('clearArea').onclick=()=>{compareSelected.clear();renderCompareRepeaterList();draw=false;first=null;bounds=null;running=false;$('drawArea').classList.remove('active');areaLayer.clearLayers();clearResults();$('planButton').disabled=true;for(const id of ['areaSouth','areaWest','areaNorth','areaEast'])$(id).value='';status('Area cleared.');};
+ const UK_RADIO=Object.freeze({frequency_mhz:869.618,tx_dbm:22,loss_db:0.5,sensitivity_dbm:-125,receiver_height_m:2,receiver_gain_dbi:3,existing_height_m:10,existing_gain_dbi:3,search_radius_km:35});
+ function radio(gain){return {transmit_power_dbm:UK_RADIO.tx_dbm,transmit_antenna_gain_dbi:gain,receive_antenna_gain_dbi:gain,transmit_system_loss_db:UK_RADIO.loss_db,receive_system_loss_db:UK_RADIO.loss_db,receiver_sensitivity_dbm:UK_RADIO.sensitivity_dbm}}
+ function buildAssessment(area,coordinates,height){const gain=num('candidateGain');return {
+   boundary:area,cell_size_m:1000,active_repeater_ids:null,
+   proposed_repeater:{coordinates,antenna_height_m:height,radio_profile:radio(gain)},
+   receiver_antenna_height_m:UK_RADIO.receiver_height_m,
+   receiver_radio_profile:radio(UK_RADIO.receiver_gain_dbi),
+   radio_frequency_mhz:UK_RADIO.frequency_mhz,fresnel_clearance_fraction:0.6,required_link_margin_db:0,direction:'bidirectional'
+ };}
+ function planning(area){return {area,candidate_height_m:num('maxCandidateHeight'),existing_height_m:UK_RADIO.existing_height_m,max_radius_km:UK_RADIO.search_radius_km,recommendation_count:5,grid_size:11,radio_frequency_mhz:UK_RADIO.frequency_mhz,fresnel_clearance_fraction:0.6};}
+ function km2(n){return Number.isFinite(n)?(n/1e6).toFixed(2)+' km²':'unresolved'}
+ // D4: contextual reception near candidate coordinates, NOT candidate RF proof.
+ function d4ContextText(site){
+  const c=site.reception_context;
+  if(!c||c.evidence_quality==='unavailable')return 'nearby reception context unavailable';
+  const labels={
+   repeated_recent_reception:'repeated recent nearby receiver receptions',
+   limited_recent_survey_evidence:'limited recent nearby receiver receptions',
+   recent_legacy_or_unidentified_survey:'recent legacy nearby receiver receptions',
+   historical_reception_only:'historical nearby receiver receptions',
+   no_spatially_qualified_reception:'no GPS-qualified reception in supplied scan (unknown)'
+  };
+  return (labels[c.evidence_quality]||'nearby reception evidence unknown')+
+   ' · '+(Number(c.recent_packet_count)||0)+' recent packets · '+
+   (Number(c.recent_distinct_d1_surveys)||0)+' D1 surveys · NOT proposed-site RF proof';
+ }
+ function inspectionBounds(site){
+  // A 20 km by 20 km footprint fits the RF engine's 1000-cell cap at 1 km.
+  const dLat=10/111.195,dLon=10/(111.195*Math.max(0.2,Math.cos(site.lat*Math.PI/180)));
+  const south=Math.max(bounds.south,site.lat-dLat),north=Math.min(bounds.north,site.lat+dLat);
+  const west=Math.max(bounds.west,site.lon-dLon),east=Math.min(bounds.east,site.lon+dLon);
+  return {south,west,north,east};
+ }
+ function distanceKm(a,b,c,d){const rad=Math.PI/180,dl=(c-a)*rad,do_=(d-b)*rad,x=Math.sin(dl/2)**2+Math.cos(a*rad)*Math.cos(c*rad)*Math.sin(do_/2)**2;return 6371*2*Math.atan2(Math.sqrt(x),Math.sqrt(1-x))}
+  // Coverage crossover: directory positions are assumed, not verified active nodes.
+  function compareNearby(){
+    const centre=selectedSite|| (bounds?{lat:(bounds.south+bounds.north)/2,lon:(bounds.west+bounds.east)/2}:{lat:labMap.getCenter().lat,lon:labMap.getCenter().lng});
+    return directoryRepeaters.filter(r=>/^[0-9a-f]{64}$/.test(r.public_key||'')&&Number.isFinite(r.lat)&&Number.isFinite(r.lon))
+      .map(r=>({...r,compareDistance:distanceKm(centre.lat,centre.lon,r.lat,r.lon)}))
+      .sort((a,b)=>a.compareDistance-b.compareDistance||a.public_key.localeCompare(b.public_key));
+  }
+  function renderCompareRepeaterList(){
+    const list=$('compareRepeaterList');list.replaceChildren();
+    if(!directoryLoaded){list.textContent='Repeater directory not loaded.';return}
+    const query=$('compareRepeaterSearch').value.trim().toLowerCase();
+    const ordered=compareNearby();
+    const matches=(query?ordered.filter(r=>(r.name||'').toLowerCase().includes(query)||r.public_key.includes(query)):ordered.filter(r=>r.compareDistance<=UK_RADIO.search_radius_km));
+    const visible=[...ordered.filter(r=>compareSelected.has(r.public_key)),...matches.filter(r=>!compareSelected.has(r.public_key))].slice(0,30);
+    for(const r of visible){
+      const row=document.createElement('label');row.className='compare-repeater';
+      const check=document.createElement('input');check.type='checkbox';check.checked=compareSelected.has(r.public_key);check.setAttribute('aria-label','Assume active: '+(r.name||r.public_key.slice(0,12)));
+      const info=document.createElement('span'),title=document.createElement('strong'),detail=document.createElement('small');
+      title.textContent=r.name||'Unnamed repeater';detail.textContent=r.compareDistance.toFixed(1)+' km · published coordinates, activity unverified · '+r.public_key.slice(0,12);
+      info.append(title,detail);row.append(check,info);list.append(row);
+      check.addEventListener('change',()=>{
+        if(check.checked&&compareSelected.size>=MAX_COMPARE_SELECTED){check.checked=false;$('compareSelectionStatus').textContent='Limit: five assumed-active repeaters.';return}
+        if(check.checked)compareSelected.add(r.public_key);else compareSelected.delete(r.public_key);
+        refreshCompareSelection();
+      });
+    }
+    if(!visible.length)list.textContent=query?'No matching repeaters.':'No nearby repeaters within 35 km. Search the directory by name.';
+    $('compareSelectionStatus').textContent=compareSelected.size+' / 5 assumed-active directory repeaters selected. Coordinates and activity unverified.'+(matches.length>visible.length?' Showing first 30 matches.':'');
+  }
+  function refreshCompareSelection(){
+    renderCompareRepeaterList();
+    if(selectedSite)inspect(selectedSite)
+  }
+  $('compareRepeaterSearch').addEventListener('input',renderCompareRepeaterList);
+  $('compareNearest').addEventListener('click',()=>{
+    compareSelected.clear();
+    for(const r of compareNearby().filter(r=>r.compareDistance<=UK_RADIO.search_radius_km).slice(0,3))compareSelected.add(r.public_key);
+    refreshCompareSelection();
+  });
+  $('compareClear').addEventListener('click',()=>{compareSelected.clear();refreshCompareSelection()});
+  $('compareScope').addEventListener('change',()=>{if(selectedSite)inspect(selectedSite)});
+  function compareBoundary(site){
+    if($('compareScope').value!=='area')return {area:inspectionBounds(site),cellSize:1000};
+    if(!bounds)throw Error('Select a planning area first.');
+    const latKm=(bounds.north-bounds.south)*111.195;
+    const lonKm=(bounds.east-bounds.west)*111.195*Math.max(.2,Math.cos((bounds.north+bounds.south)*Math.PI/360));
+    for(const cellSize of [1000,2000,3000,5000,10000]){
+      const n=(Math.ceil(latKm*1000/cellSize)+2)*(Math.ceil(lonKm*1000/cellSize)+2);
+      if(n<=850)return {area:{...bounds},cellSize};
+    }
+    throw Error('Planning boundary too large for a 1,000-cell comparison. Select a smaller area.');
+  }
+  function clearCompareLayers(){
+    coverage.clearLayers();compareExistingLayer.clearLayers();compareOverlapLayer.clearLayers();compareUnknownLayer.clearLayers();
+  }
+  function compareClassify(cell){
+    const e=cell.existing_state,p=cell.proposed_local_state;
+    if(e==='pass'&&p==='pass')return {kind:'overlap',label:'Existing + proposed modelled pass'};
+    if(e==='pass')return {kind:'existing',label:p==='fail'?'Existing only (proposed fail)':'Existing pass; proposed '+p};
+    if(p==='pass'&&e==='fail')return {kind:'proposed',label:'Proposed only (existing fail)'};
+    if(p==='pass')return {kind:'proposed',unresolved:true,label:'Proposed pass; existing '+e+' (additional area unresolved)'};
+    if(e==='fail'&&p==='fail')return {kind:'none',label:'Both modelled fail'};
+    return {kind:'unknown',label:'Unresolved (existing '+e+', proposed '+p+')'};
+  }
+  function updateCompareVisibility(){
+    for(const [layer,id] of [[compareExistingLayer,'compareShowExisting'],[coverage,'compareShowProposed'],[compareOverlapLayer,'compareShowOverlap'],[compareUnknownLayer,'compareShowUnknown']]){
+      if($('showSiteCoverage').checked&&$(id).checked)layer.addTo(labMap);else labMap.removeLayer(layer);
+    }
+    if($('compareShowWardrive').checked)compareWardriveLayer.addTo(labMap);else labMap.removeLayer(compareWardriveLayer);
+  }
+  function drawCompareCoverage(result){
+    clearCompareLayers();let drawn=0;
+    if(!compareSelected.size){
+      // Preserve the established proposed-only inspection when the existing scenario is unspecified.
+      for(const cell of result.cells||[]){
+        if(cell.proposed_local_state!=='pass'||!cell.geometry)continue;
+        L.geoJSON({type:'Feature',geometry:cell.geometry,properties:{}},{style:{color:'#00E599',weight:1,fillColor:'#00E599',fillOpacity:.55},onEachFeature:(_,shape)=>shape.bindPopup('Modelled RF pass · '+km2(cell.area_m2)+' · unverified')}).addTo(coverage);drawn++;
+      }
+    }else{
+      const styles={existing:['#38BDF8',compareExistingLayer],proposed:['#00E599',coverage],overlap:['#F59E0B',compareOverlapLayer],unknown:['#64748B',compareUnknownLayer]};
+      for(const cell of result.cells||[]){
+        if(!cell.geometry)continue;
+        const classification=compareClassify(cell);if(classification.kind==='none')continue;
+        const [color,layer]=styles[classification.kind];
+        L.geoJSON({type:'Feature',geometry:cell.geometry,properties:{}},{style:{color:classification.unresolved?'#64748B':color,weight:1,dashArray:classification.unresolved?'4 4':undefined,fillColor:color,fillOpacity:classification.kind==='unknown'?.12:classification.unresolved?.22:.38},onEachFeature:(_,shape)=>{
+          const popup=document.createElement('div');const head=document.createElement('strong');head.textContent=classification.label;
+          const detail=document.createElement('p');detail.textContent=km2(cell.area_m2)+' · conditional model only; not verified reception or connectivity.';
+          popup.append(head,detail);shape.bindPopup(popup);
+        }}).addTo(layer);drawn++;
+      }
+    }
+    const area=id=>$(id).textContent='—';
+    if(compareSelected.size){
+      for(const [id,key] of [['compareExistingArea','existing_scenario_pass_area_m2'],['compareProposedArea','proposed_local_pass_area_m2'],['compareOverlapArea','existing_proposed_overlap_area_m2'],['compareAdditionalArea','definite_modelled_additional_local_area_m2']]){
+        $(id).textContent=Number.isFinite(result[key])?km2(result[key]):'—';
+      }
+    }else{
+      for(const id of ['compareExistingArea','compareOverlapArea','compareAdditionalArea'])area(id);
+      $('compareProposedArea').textContent=Number.isFinite(result.proposed_local_pass_area_m2)?km2(result.proposed_local_pass_area_m2):'—';
+    }
+    const partial=result.status!=='available'||(result.computation_limits?.status&&result.computation_limits.status!=='not_reached');
+    $('compareStatus').textContent=(partial?'PARTIAL assessment — unresolved cells are not failures. ':'')+
+      (compareSelected.size?compareSelected.size+' assumed-active existing repeaters. ':'Existing-network scenario unknown; no additional/overlap claim. ')+
+      drawn+' assessed geometries rendered · '+result.cell_count+' cells · '+result.grid?.cell_size_m+' m grid. All results are conditional RF predictions.';
+    inspectionNote(compareSelected.size?drawn+' modelled comparison cells displayed. Existing, proposed and crossover are conditional; backhaul and actual reception unverified.':drawn+' '+(result.grid?.cell_size_m===1000?'local 1 km RF pass cells displayed (up to 10 km from site).':'modelled RF pass cells displayed within the assessed boundary.')+' Existing coverage unknown; backhaul and actual reception unverified.');
+    updateCompareVisibility();
+  }
+  function drawCompareWardrive(){
+    compareWardriveLayer.clearLayers();
+    if(!$('compareShowWardrive').checked||!bounds)return;
+    // Reuse the bounded reception API sample; do not interpret unsampled areas as failures.
+    const source=Array.isArray(allPoints)?allPoints:[];
+    const inside=source.filter(p=>Number.isFinite(p.lat)&&Number.isFinite(p.lon)&&p.lat>=bounds.south&&p.lat<=bounds.north&&p.lon>=bounds.west&&p.lon<=bounds.east);
+    const step=Math.max(1,Math.ceil(inside.length/1500));
+    for(let i=0;i<inside.length;i+=step){
+      const p=inside[i];const tint=Number.isFinite(p.rssi)?color(p.rssi):'#64748B';
+      L.circleMarker([p.lat,p.lon],{radius:3,color:tint,fillColor:tint,fillOpacity:.8,weight:0,interactive:true})
+        .bindPopup('WarDriven receiver observation · RSSI '+escapeHTML(p.rssi??'unknown')+' dBm · SNR '+escapeHTML(p.snr??'unknown')+' dB · '+escapeHTML(p.evidence||'unknown')+' · not proof of repeater coverage').addTo(compareWardriveLayer);
+    }
+    $('compareStatus').textContent=($('compareStatus').textContent||'')+' · '+Math.ceil(inside.length/step)+' WarDriven points shown (source may be capped; missing points are unknown).';
+  }
+  window.meshcoreRefreshPlannerEvidence=drawCompareWardrive;
+  renderCompareRepeaterList();
+  for(const id of ['compareShowExisting','compareShowProposed','compareShowOverlap','compareShowUnknown'])$(id).addEventListener('change',updateCompareVisibility);
+  $('compareShowWardrive').addEventListener('change',()=>{updateCompareVisibility();drawCompareWardrive()});
+
+  async function loadPlannerDirectory(){
+  if(directoryLoaded)return;
+  try{
+   const r=await fetch('/api/lab/coverage-assessment/repeaters',{cache:'no-store'});
+   const data=await r.json();if(!r.ok)throw Error(data.detail||data.error||'HTTP '+r.status);
+   directoryRepeaters=Array.isArray(data.repeaters)?data.repeaters.filter(x=>Number.isFinite(x.lat)&&Number.isFinite(x.lon)):[];
+   directoryLoaded=true;
+   drawExistingRepeaters();
+   renderCompareRepeaterList();
+  }catch(error){$('repeaterDirectoryStatus').textContent='Repeater directory unavailable: '+error.message}
+ }
+ // C3P_MAP_POLISH_V1: reveal directory markers only at local zoom levels.
+ const DIRECTORY_MIN_ZOOM=12;
+ function drawExistingRepeaters(){
+  existingRepeatersLayer.clearLayers();
+  const statusNode=$('repeaterDirectoryStatus');
+  if(!directoryLoaded)return;
+  if(!$('showExistingRepeaters').checked){statusNode.textContent='Existing repeaters hidden';return}
+  if(labMap.getZoom()<DIRECTORY_MIN_ZOOM){statusNode.textContent='Zoom in to see nearby repeaters (zoom 12+)';return}
+  const view=labMap.getBounds();const visible=directoryRepeaters.filter(r=>view.contains([r.lat,r.lon]));
+  statusNode.textContent=visible.length+' repeaters in view · directory locations, activity unverified';
+  for(const r of visible){
+   const marker=L.marker([r.lat,r.lon],{icon:L.divIcon({className:'',html:'<span style="display:block;background:#F59E0B;border:2px solid white;transform:rotate(45deg);width:13px;height:13px;margin:8px"></span>',iconSize:[28,28],iconAnchor:[14,14]})}).addTo(existingRepeatersLayer);
+   const box=document.createElement('div');const title=document.createElement('strong');title.textContent=r.name||'Unnamed repeater';const info=document.createElement('p');info.textContent='Existing directory repeater · '+r.lat.toFixed(5)+', '+r.lon.toFixed(5)+' · activity unverified';box.append(title,info);marker.bindPopup(box);
+  }
+ }
+ labMap.on('moveend',drawExistingRepeaters);
+ $('showExistingRepeaters').onchange=()=>{if($('showExistingRepeaters').checked)existingRepeatersLayer.addTo(labMap);else labMap.removeLayer(existingRepeatersLayer);drawExistingRepeaters()};
+ $('showConnectionPaths').onchange=()=>{if($('showConnectionPaths').checked)connectionPathsLayer.addTo(labMap);else labMap.removeLayer(connectionPathsLayer)};
+ $('showAllConnectionPaths').onchange=()=>drawBackhaulPaths();
+ function backhaulPlanning(site){
+  const candidate={transmit_power_dbm:UK_RADIO.tx_dbm,antenna_gain_dbi:num('candidateGain'),system_loss_db:UK_RADIO.loss_db,receiver_sensitivity_dbm:UK_RADIO.sensitivity_dbm};
+  const existing={transmit_power_dbm:UK_RADIO.tx_dbm,antenna_gain_dbi:UK_RADIO.existing_gain_dbi,system_loss_db:UK_RADIO.loss_db,receiver_sensitivity_dbm:UK_RADIO.sensitivity_dbm};
+  const nearby=directoryRepeaters.filter(r=>distanceKm(site.lat,site.lon,r.lat,r.lon)<=UK_RADIO.search_radius_km).slice(0,500);
+  return {area:{...bounds},candidate_height_m:site.height_m,existing_height_m:UK_RADIO.existing_height_m,max_radius_km:UK_RADIO.search_radius_km,radio_frequency_mhz:UK_RADIO.frequency_mhz,fresnel_clearance_fraction:0.6,
+   rf_configuration:{frequency_mhz:UK_RADIO.frequency_mhz,candidate,existing_repeaters:Object.fromEntries(nearby.map(r=>[r.public_key,existing]))}};
+ }
+ function pathKind(p,chosenGain){
+  if(p.terrain_status==='terrain_blocked'||p.fresnel_status==='insufficient_fresnel_clearance')return 'blocked';
+  const rf=p.rf_diagnostics||{};
+  if(p.terrain_status!=='terrain_clear'||p.fresnel_status!=='sufficient_fresnel_clearance')return 'unknown';
+  if(rf.status!=='calculated')return 'unknown';
+  const c=chosenGain?.paths?.find(x=>x.public_key===p.public_key&&x.terrain_status===p.terrain_status);
+  if(!c||c.minimum_margin_db==null)return 'unknown';
+  return c.screened_plausible?'clear':'blocked';
+ }
+ // Draw the nearest five assessed paths by default. Retain all results below the map.
+ function drawBackhaulPaths(){
+  connectionPathsLayer.clearLayers();
+  if(!lastBackhaul)return;
+  const {site,choice,paths}=lastBackhaul;
+  const valid=paths.filter(p=>Number.isFinite(p.lat)&&Number.isFinite(p.lon));
+  valid.sort((a,b)=>{
+   const da=Number.isFinite(a.distance_km)?a.distance_km:distanceKm(site.lat,site.lon,a.lat,a.lon);
+   const db=Number.isFinite(b.distance_km)?b.distance_km:distanceKm(site.lat,site.lon,b.lat,b.lon);
+   return da-db || String(a.public_key||'').localeCompare(String(b.public_key||''));
+  });
+  const displayed=$('showAllConnectionPaths').checked?valid:valid.slice(0,5);
+  for(const p of displayed){
+   const kind=pathKind(p,choice);
+   const color=kind==='clear'?'#00E599':kind==='blocked'?'#EF4444':'#64748B';
+   L.polyline([[site.lat,site.lon],[p.lat,p.lon]],{
+    color,weight:1.5,opacity:.65,
+    dashArray:kind==='unknown'?'5 5':undefined,interactive:false
+   }).addTo(connectionPathsLayer);
+  }
+  if(!$('showConnectionPaths').checked)labMap.removeLayer(connectionPathsLayer);
+  const node=$('siteBackhaulMessage');
+  if(node&&node.dataset.baseStatus){
+   node.textContent=node.dataset.baseStatus+' · '+displayed.length+' of '+valid.length+' available paths drawn.';
+  }
+ }
+ async function inspectBackhaul(site,version){
+  lastBackhaul=null;connectionPathsLayer.clearLayers();$('siteBackhaulResults').replaceChildren();
+  const statusNode=$('siteBackhaulMessage');statusNode.textContent='Screening terrain, Fresnel and theoretical RF links…';
+  try{
+   const d2AuthToken=$('d2Token')?.value.trim()||'';
+   const backhaulHeaders={'Content-Type':'application/json'};
+   if(d2AuthToken)backhaulHeaders['Authorization']='Bearer '+d2AuthToken;
+   const response=await fetch('/api/lab/c3/backhaul',{method:'POST',headers:backhaulHeaders,body:JSON.stringify({site:{id:site.site_id||String(site.rank),lat:site.lat,lon:site.lon,height_m:site.height_m},planning:backhaulPlanning(site)})});
+   const data=await response.json();if(version!==inspectionId)return;
+   if(!response.ok)throw Error(data.detail||data.error||'Backhaul HTTP '+response.status);
+   const gain=num('candidateGain');const choice=(data.antenna_options||[]).find(x=>x.gain_dbi===gain);
+   const paths=data.site?.paths||[];
+   statusNode.dataset.baseStatus=paths.length+' paths assessed or attempted · '+(choice?.screened_path_count??0)+' theoretical screened paths at '+gain+' dBi · none verified.';
+   lastBackhaul={site,choice,paths};
+   drawBackhaulPaths();
+   const chosenMarker=siteMarkers.get(Number(site.rank));
+   if(chosenMarker)chosenMarker.setPopupContent('Recommendation #'+site.rank+' · '+site.lat.toFixed(5)+', '+site.lon.toFixed(5)+' · '+(choice?.screened_path_count??0)+' theoretical screened paths at '+gain+' dBi (unverified)');
+   if(!paths.length){const p=document.createElement('p');p.textContent='No existing repeaters within the search radius.';$('siteBackhaulResults').append(p)}
+   for(const p of paths){
+    const kind=pathKind(p,choice);
+    const color=kind==='clear'?'#00E599':kind==='blocked'?'#EF4444':'#64748B';
+    // Map lines are rendered from the full cached result by drawBackhaulPaths().
+    const row=document.createElement('div');row.className='c3-path';const head=document.createElement('strong');head.textContent=(p.name||'Unnamed repeater')+' · '+kind;
+    const detail=document.createElement('small');const rf=(choice?.paths||[]).find(x=>x.public_key===p.public_key&&x.terrain_status===p.terrain_status);
+    detail.textContent=(Number.isFinite(p.distance_km)?p.distance_km.toFixed(2)+' km · ':'')+'terrain '+p.terrain_status+' · Fresnel '+(p.fresnel_status||'unknown')+' · '+(rf?.minimum_margin_db!=null?'minimum bidirectional margin '+rf.minimum_margin_db.toFixed(1)+' dB':'RF margin unavailable')+' · evidence '+(p.repeater_evidence_tier||'unknown')+' · '+(p.location_source==='user_confirmed'?'user-confirmed position, estimated '+p.height_range_m.join('–')+' m':'published position, assumed height')+(p.height_range_assessment?' · both height bounds '+(p.height_range_assessment.both_terrain_clear&&p.height_range_assessment.both_fresnel_sufficient?'terrain/Fresnel pass':'not both passing'):'')+' · unverified';
+    row.append(head,detail);$('siteBackhaulResults').append(row);
+   }
+   const alternatives=document.createElement('p');alternatives.className='hint';alternatives.textContent=(data.antenna_options||[]).map(x=>x.gain_dbi+' dBi: '+x.screened_path_count+' theoretical screened paths'+(data.confirmed_locations_applied?' ('+x.robust_height_range_path_count+' confirmed paths pass both height bounds)':'')).join(' · ')+' · '+(data.confirmed_locations_applied?'User-confirmed positions and estimated height bounds used for assessed paths; other repeaters retain published positions.':'Published repeater positions and assumed height used.')+' · Existing antenna gain assumed '+UK_RADIO.existing_gain_dbi+' dBi. RF connectivity unverified.';$('siteBackhaulResults').append(alternatives);
+  }catch(error){if(version===inspectionId){statusNode.textContent='Backhaul assessment unavailable: '+error.message;lastBackhaul=null;connectionPathsLayer.clearLayers()}}
+ }
+ async function selectSite(site){
+  const version=++inspectionId;
+   selectedSite=site;renderCompareRepeaterList();drawCompareWardrive();document.querySelectorAll('.c3-site').forEach(x=>x.setAttribute('aria-pressed',String(Number(x.dataset.rank)===site.rank)));
+  labMap.setView([site.lat,site.lon],Math.max(labMap.getZoom(),12));
+  // Each inspection uses the selected site's own height and C3 rank.
+  inspect(site);inspectBackhaul(site,version);
+ }
+  async function inspect(site){
+   const version=++coverageVersion;selectedSite=site;lastCoverageResult=null;clearCompareLayers();
+   inspectionNote('Assessing conditional RF coverage at '+site.height_m+' m…');$('compareStatus').textContent='Calculating RF coverage…';
+   try{
+     if(!$('showSiteCoverage').checked){inspectionNote('Coverage overlay hidden.');return}
+     const {area,cellSize}=compareBoundary(site);
+     const payload=buildAssessment(area,[site.lat,site.lon],site.height_m);
+     payload.cell_size_m=cellSize;
+     if(compareSelected.size){
+       payload.active_repeater_ids=[...compareSelected].sort();
+       payload.existing_antenna_height_m=UK_RADIO.existing_height_m;
+       payload.existing_radio_profiles=Object.fromEntries(payload.active_repeater_ids.map(id=>[id,radio(UK_RADIO.existing_gain_dbi)]));
+     }
+     const response=await fetch('/api/lab/coverage-assessment',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+     const result=await response.json();if(version!==coverageVersion)return;
+     if(!response.ok)throw Error(result.detail||result.error||'RF inspection failed');
+     lastCoverageResult=result;drawCompareCoverage(result);
+   }catch(err){if(version===coverageVersion){$('compareStatus').textContent='Comparison unavailable: '+err.message;inspectionNote('RF inspection unavailable: '+err.message,true)}}
+ }
+  $('showSiteCoverage').onchange=()=>{++inspectionId;clearCompareLayers();updateCompareVisibility();if(selectedSite){const site=selectedSite;inspect(site);inspectBackhaul(site,inspectionId)}else inspectionNote('Coverage overlay hidden.');};
+ $('planButton').onclick=async()=>{
+  if(!bounds||running)return;
+  const version=++runId;running=true;$('planButton').disabled=true;clearResults();const current=runId;
+  try{
+   const area={...bounds};const center=[(area.south+area.north)/2,(area.west+area.east)/2];
+   const payload={planning:planning(area),assessment:buildAssessment(area,center,num('maxCandidateHeight'))};
+   await loadPlannerDirectory();drawExistingRepeaters();
+   note('Calculating terrain and RF assessments across the selected area…');status('Finding repeater locations…');
+   const response=await fetch('/api/lab/plan/c3',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+   const report=await response.json();if(current!==runId)return;
+   if(!response.ok)throw Error(report.detail||report.error||'Planner HTTP '+response.status);
+   const sites=Array.isArray(report.recommendations)?report.recommendations:[];
+   const summary=report.assessment_summary||{};
+   const evidenceWarning=(report.reception_context_summary?.sampled?' · D4 nearby evidence is sampled and incomplete.':'')+(report.reception_context_summary?.status==='unavailable'?' · D4 nearby evidence unavailable.':'')+(report.observation_sampling?.sampled?' · Partial wardriving sample; unsampled areas are unknown.':'')+(report.current_evidence?.stale_cells?' · '+report.current_evidence.stale_cells+' stale survey cells excluded.':'')+(report.current_evidence?.insufficient_recent_cells?' · '+report.current_evidence.insufficient_recent_cells+' cells have insufficient recent evidence.':'');
+   const weighted=sites.reduce((s,x)=>s+(Number(x.weighted_marginal_area_m2_equivalent)||0),0);
+   note(sites.length+' recommended sites · '+km2(weighted)+'-equivalent evidence-weighted modelled coverage · screening grid '+(report.screening_cell_size_m||1000)+' m · '+(summary.incomplete?.length||0)+' incomplete, '+(summary.skipped?.length||0)+' skipped options. Final 1 km inspection is local to each selected site.'+evidenceWarning);
+   for(const site of sites){
+    const pin=L.marker([site.lat,site.lon],{icon:L.divIcon({className:'',html:'<div class="c3-ranked-pin">'+Number(site.rank)+'</div>',iconSize:[26,26],iconAnchor:[13,13]})}).bindPopup('Recommendation #'+site.rank+' · '+site.lat.toFixed(5)+', '+site.lon.toFixed(5)+' · '+d4ContextText(site)+' · select to inspect RF and backhaul').addTo(pins);
+    siteMarkers.set(Number(site.rank),pin);
+    pin.on('click',()=>selectSite(site));
+    const row=document.createElement('button');row.type='button';row.className='c3-site';row.dataset.rank=String(site.rank);row.setAttribute('aria-pressed','false');const title=document.createElement('strong');title.textContent='#'+site.rank+' · '+site.lat.toFixed(5)+', '+site.lon.toFixed(5);
+    const detail=document.createElement('small');detail.textContent=site.height_m+' m · '+km2(site.marginal_modelled_local_area_m2)+' distinct local RF pass · '+km2(site.weighted_marginal_area_m2_equivalent)+'-equivalent weighted gain · '+d4ContextText(site)+' · select to screen backhaul';
+    row.append(title,detail);row.onclick=()=>{pin.openPopup();selectSite(site)};$('c3PlannerSites').append(row);
+   }
+   if(sites.length){
+    labMap.fitBounds(L.latLngBounds(sites.map(s=>[s.lat,s.lon])).pad(.18),{maxZoom:13});
+    status(sites.length+' ranked recommendations ready. Select a numbered site to inspect RF and backhaul.');
+   }else{
+    const complete=Number(summary.assessed_complete_options||0);
+    const unfinished=(summary.incomplete||[]).length;
+    const skipped=(summary.skipped||[]).length;
+    const sample=(summary.incomplete||[]).find(x=>x.computation_limits||x.status);
+    const reason=sample ? ' First incomplete: '+String(sample.status||'unknown')+
+      ' / '+String(sample.computation_limits?.status||'unknown')+'.' : '';
+    const explanation=complete===0
+      ? 'No complete RF site-height assessments; no locations can be ranked.'
+      : 'RF assessment completed, but no site produced positive additional modelled coverage.';
+    note(explanation+' '+complete+' complete, '+unfinished+' incomplete, '+skipped+
+      ' skipped. Screening grid: '+(report.screening_cell_size_m||'unknown')+' m.'+reason,true);
+    status('No recommendations available; see the assessment explanation below.',true);
+   }
+  }catch(err){if(current===runId){note('Planning unavailable: '+err.message,true);status('Planning unavailable.',true)}}
+  finally{running=false;if(bounds)$('planButton').disabled=false}
+ };
+ function activate(planner){if(planner)loadPlannerDirectory();$('mapView').hidden=planner;$('labView').hidden=!planner;$('mapTab').classList.toggle('active',!planner);$('labTab').classList.toggle('active',planner);if(planner)requestAnimationFrame(()=>{labMap.invalidateSize();drawExistingRepeaters()});else requestAnimationFrame(()=>map.invalidateSize())}
+ $('mapTab').onclick=()=>activate(false);$('labTab').onclick=()=>activate(true);window.addEventListener('resize',()=>{if(!$('labView').hidden)labMap.invalidateSize()});
+})();
+
+// D2-dev.3: heard-repeaters on the Reception Map; no automatic authenticated scans.
+// The token exists only in the visible password input, never browser storage or URL.
+(function(){
+ 'use strict';
+ const el=id=>document.getElementById(id);
+ const state={rows:new Map(),loaded:false,selectedKey:null,picking:false,scanStatus:'not_checked'};
+ const preview=L.layerGroup().addTo(map);
+ const msg=text=>{el('d2Message').textContent=text};
+ const validPoint=(lat,lon)=>typeof lat==='number'&&Number.isFinite(lat)&&lat>=-90&&lat<=90&&typeof lon==='number'&&Number.isFinite(lon)&&lon>=-180&&lon<=180&&!(lat===0&&lon===0);
+ const evidence=key=>state.rows.get(key);
+ const heardRecord=key=>heard.find(r=>r.public_key===key);
+ const selectedRecord=()=>evidence(state.selectedKey)||heardRecord(state.selectedKey);
+ const showPanel=()=>{el('d2MapPanel').hidden=false;el('d2Open').setAttribute('aria-expanded','true')};
+ const closePanel=()=>{el('d2MapPanel').hidden=true;el('d2Open').setAttribute('aria-expanded','false')};
+ const cancelPick=()=>{state.picking=false;el('d2PickNotice').hidden=true;preview.clearLayers()};
+ const refreshSelection=()=>{
+  const r=selectedRecord(),e=evidence(state.selectedKey),confirmed=e?.confirmed_location;
+  el('d2Selected').hidden=!r;
+  if(!r)return;
+  el('d2Name').textContent=r.name||state.selectedKey.slice(0,12);
+  const count=e?.likely_packet_count??r.likely_count??0;
+  el('d2Evidence').textContent=!state.loaded
+   ? `${count} likely receptions shown · eligibility not checked`
+   : e?`${e.independent_d1_survey_count} independent D1 surveys · ${e.likely_packet_count} likely packets · ${e.eligibility_state}`
+   :'Historical heard evidence · no qualifying D1 survey evidence';
+  const publishedLat=e?.published_lat??r.lat,publishedLon=e?.published_lon??r.lon;
+  el('d2Published').textContent=`Published directory position: ${publishedLat??'unknown'}, ${publishedLon??'unknown'} (approximate)`;
+  el('d2LocationStatus').textContent=confirmed?'Location confirmed by user; RF link not verified.':'Physical location not confirmed.';
+  el('d2Lat').value=confirmed?.lat??'';
+  el('d2Lon').value=confirmed?.lon??'';
+  el('d2HeightMin').value=confirmed?.height_min_m??5;
+  el('d2HeightMax').value=confirmed?.height_max_m??8;
+  const eligible=Boolean(e?.eligible_for_location_confirmation);
+  el('d2Pick').disabled=!eligible;
+  el('d2Save').disabled=!eligible;
+  el('d2Withdraw').disabled=!confirmed;
+ };
+ const choose=key=>{state.selectedKey=key;cancelPick();refreshSelection();showPanel();if(!state.loaded)msg('Enter the upload token and check eligibility before confirming a location.')};
+ const post=async(path,body)=>{
+  const token=el('d2Token').value.trim();if(!token)throw Error('Enter the existing upload token first');
+  const res=await fetch(path,{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},body:JSON.stringify(body)});
+  let data;try{data=await res.json()}catch{throw Error('Unexpected server response (HTTP '+res.status+')')}
+  if(!res.ok)throw Error(data.error||'HTTP '+res.status);return data;
+ };
+ const reload=async()=>{
+  const data=await post('/api/d2/location-candidates',{});
+  state.rows=new Map((data.repeaters||[]).map(r=>[r.public_key,r]));
+  state.loaded=true;state.scanStatus=data.status;
+  render();refreshSelection();
+  const count=state.rows.size;
+  msg(`${data.summary.eligible_repeaters} eligible · ${count} observed/confirmed records · ${data.status} scan.${data.status==='partial'?' Missing evidence is undetermined.':''}`);
+ };
+ const popupFor=(r,e)=>{
+  const node=document.createElement('div');node.className='d2-popup';
+  const title=document.createElement('strong');title.textContent=r.name||r.public_key.slice(0,12);node.append(title);
+  const status=document.createElement('p');status.textContent=e?.confirmed_location?'✓ Location confirmed':e?.eligible_for_location_confirmation?'Eligible to confirm':e?'Observed · not eligible':'Heard · eligibility not checked';node.append(status);
+  const count=document.createElement('p');count.textContent=(e?.likely_packet_count??r.likely_count??0)+' likely packet matches';node.append(count);
+  const disclaimer=document.createElement('p');disclaimer.textContent='Likely last-hop ≠ direct RF verification';node.append(disclaimer);
+  const button=document.createElement('button');button.type='button';button.textContent=e?.eligible_for_location_confirmation?'Confirm / edit location':'View evidence / location';
+  button.addEventListener('click',()=>{map.closePopup();choose(r.public_key)});node.append(button);
+  return node;
+ };
+ const renderMarkers=(layer,heardRows,selectedKeys)=>{
+  if(!el('d2HeardLayer').checked)return;
+  const shown=new Map();
+  for(const r of heardRows){if(selectedKeys.size&&!selectedKeys.has(r.public_key))continue;shown.set(r.public_key,r)}
+  // D2-only heard repeaters may be absent from the bounded reception heatmap.
+  // Never show directory-only or confirmed-only records without packet evidence.
+  if(!selectedKeys.size&&!el('session').value&&state.loaded){
+   for(const e of state.rows.values()){
+    if(e.likely_packet_count>0&&!shown.has(e.public_key))shown.set(e.public_key,{public_key:e.public_key,name:e.name,lat:e.published_lat,lon:e.published_lon,likely_count:e.likely_packet_count});
+   }
+  }
+  for(const r of shown.values()){
+   const e=evidence(r.public_key),confirmed=e?.confirmed_location;
+   const lat=confirmed?.lat??r.lat,lon=confirmed?.lon??r.lon;
+   if(!validPoint(lat,lon))continue;
+   const tint=confirmed?'#F59E0B':e?.eligible_for_location_confirmation?'#F59E0B':e?'#F59E0B':'#F59E0B';
+   let marker;
+   if(confirmed){marker=L.marker([lat,lon],{icon:L.divIcon({className:'',html:'<span class="d2-pin" aria-label="Location confirmed">✓</span>',iconSize:[24,24],iconAnchor:[12,12]})})}
+   else marker=L.circleMarker([lat,lon],{radius:e?.eligible_for_location_confirmation?9:7,color:'#fff',fillColor:tint,fillOpacity:.9,weight:2});
+   marker.bindPopup(popupFor(r,e)).addTo(layer);
+   if(confirmed&&validPoint(r.lat,r.lon)&&(r.lat!==lat||r.lon!==lon)){
+    L.polyline([[r.lat,r.lon],[lat,lon]],{color:'#F59E0B',dashArray:'4 5',weight:2,opacity:.7}).addTo(layer);
+   }
+  }
+ };
+ el('d2Open').addEventListener('click',()=>{if(el('d2MapPanel').hidden)showPanel();else closePanel()});
+ el('d2Close').addEventListener('click',()=>{cancelPick();closePanel()});
+ el('d2HeardLayer').addEventListener('change',render);
+ el('d2Load').addEventListener('click',async()=>{
+  el('d2Load').disabled=true;msg('Scanning passive evidence…');
+  try{await reload()}catch(error){msg(error.message)}finally{el('d2Load').disabled=false}
+ });
+ el('d2Pick').addEventListener('click',()=>{
+  if(!evidence(state.selectedKey)?.eligible_for_location_confirmation)return;
+  state.picking=true;closePanel();el('d2PickNotice').hidden=false;map.closePopup();
+ });
+ el('d2CancelPick').addEventListener('click',()=>{cancelPick();showPanel()});
+ map.on('click',event=>{
+  if(!state.picking)return;
+  const {lat,lng}=event.latlng;
+  if(!validPoint(lat,lng))return;
+  state.picking=false;el('d2PickNotice').hidden=true;
+  el('d2Lat').value=lat.toFixed(6);el('d2Lon').value=lng.toFixed(6);
+  preview.clearLayers();L.circleMarker([lat,lng],{radius:9,color:'#fff',fillColor:'#F59E0B',fillOpacity:.85,weight:2}).addTo(preview);
+  showPanel();msg('Position selected. Review coordinates and estimated antenna heights, then confirm.');
+ });
+ el('d2Save').addEventListener('click',async()=>{
+  const e=evidence(state.selectedKey);if(!e?.eligible_for_location_confirmation)return;
+  const fields=['d2Lat','d2Lon','d2HeightMin','d2HeightMax'];
+  if(fields.some(id=>el(id).value.trim()===''||!el(id).checkValidity())){msg('Enter valid coordinates and height range.');return}
+  const obj={public_key:e.public_key,lat:Number(el('d2Lat').value),lon:Number(el('d2Lon').value),height_min_m:Number(el('d2HeightMin').value),height_max_m:Number(el('d2HeightMax').value)};
+  if(obj.height_min_m>obj.height_max_m){msg('Minimum antenna height must not exceed maximum.');return}
+  el('d2Save').disabled=true;
+  try{await post('/api/d2/locations/confirm',obj);cancelPick();await reload();msg('Location confirmed. RF connectivity remains unverified.')}
+  catch(error){msg(error.message);refreshSelection()}
+ });
+ el('d2Withdraw').addEventListener('click',async()=>{
+  const e=evidence(state.selectedKey);if(!e?.confirmed_location)return;
+  if(!window.confirm('Withdraw this location confirmation? The directory position will remain unchanged.'))return;
+  el('d2Withdraw').disabled=true;
+  try{await post('/api/d2/locations/withdraw',{public_key:e.public_key});cancelPick();await reload();msg('Location confirmation withdrawn.')}
+  catch(error){msg(error.message);refreshSelection()}
+ });
+ // Never persist the token or expose confirmed coordinates in unauthenticated API responses.
+ L.DomEvent.disableClickPropagation(el('d2MapPanel'));
+ L.DomEvent.disableScrollPropagation(el('d2MapPanel'));
+ L.DomEvent.disableClickPropagation(el('d2PickNotice'));
+ window.d2MapUI={renderMarkers};
+ render();
+})();

@@ -1,4 +1,6 @@
 """Protect the D3 map UI from accidental Jinja and Leaflet scope errors."""
+
+from frontend_contract_source import combined_source
 from pathlib import Path
 from jinja2 import Environment
 
@@ -6,7 +8,7 @@ HTML = Path(__file__).resolve().parents[1] / 'templates' / 'index.html'
 
 
 def test_template_renders_and_d3_controls_are_reception_only():
-    html = HTML.read_text(encoding='utf-8')
+    html = combined_source()
     Environment().parse(html)
     assert html.count('id="d3ConfidenceControls"') == 1
     assert html.count('id="d3ConfidenceMessage"') == 1

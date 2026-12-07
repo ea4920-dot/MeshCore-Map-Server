@@ -1,4 +1,6 @@
 """C3-P simplified settings and wider-area guardrails."""
+
+from frontend_contract_source import combined_source
 from pathlib import Path
 from jinja2 import Environment
 import pytest
@@ -9,11 +11,11 @@ HTML = Path(__file__).resolve().parents[1] / 'templates' / 'index.html'
 
 
 def test_jinja_template_renders():
-    Environment().from_string(HTML.read_text()).render()
+    Environment().from_string(combined_source()).render()
 
 
 def test_only_two_public_radio_controls():
-    html = HTML.read_text()
+    html = combined_source()
     for field in ('candidateGain', 'maxCandidateHeight'):
         assert html.count(f'id="{field}"') == 1
     for field in ('txPower', 'frequency', 'systemLoss', 'rxSensitivity', 'searchRadius',
@@ -22,7 +24,7 @@ def test_only_two_public_radio_controls():
 
 
 def test_heights_and_gains_are_bounded_choices():
-    html = HTML.read_text()
+    html = combined_source()
     for v in (3, 5, 8, 10, 12):
         assert f'<option value="{v}"' in html
     assert '<option value="6">6 dBi omni</option>' in html
@@ -31,7 +33,7 @@ def test_heights_and_gains_are_bounded_choices():
 
 
 def test_coarse_screening_and_1km_inspection_are_disclosed():
-    html = HTML.read_text()
+    html = combined_source()
     service = (HTML.parents[1] / 'stage_c3_assessment_service.py').read_text()
     assert 'report.screening_cell_size_m' in html
     assert 'inspectionBounds(site)' in html
@@ -52,7 +54,7 @@ def test_large_area_is_c3_only():
 
 
 def test_recommendation_rank_and_backhaul_preserved():
-    html = HTML.read_text()
+    html = combined_source()
     for token in ('c3-ranked-pin', 'fetch(\'/api/lab/plan/c3\'',
                   'fetch(\'/api/lab/c3/backhaul\'', 'drawExistingRepeaters()',
                   'selectSite(site)', 'Math.min(first.lat,e.latlng.lat)'):

@@ -3,6 +3,8 @@
 These replace retired Stage B / early Stage C *presentation* contracts only.
 Backend tests remain unchanged. Static checks are complemented by Playwright tests.
 """
+
+from frontend_contract_source import combined_source
 from html.parser import HTMLParser
 from pathlib import Path
 import re
@@ -14,7 +16,7 @@ TEMPLATE = ROOT / 'templates' / 'index.html'
 
 
 def source():
-    return TEMPLATE.read_text(encoding='utf-8')
+    return combined_source()
 
 
 class _IDs(HTMLParser):

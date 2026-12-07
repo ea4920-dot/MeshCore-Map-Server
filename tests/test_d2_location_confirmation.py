@@ -1,4 +1,6 @@
 """D2-dev.2 synthetic tests; never touch live data or transmit radio packets."""
+
+from frontend_contract_source import combined_source
 import sqlite3
 from datetime import datetime, timezone
 
@@ -138,7 +140,7 @@ def test_ambiguous_and_legacy_evidence_cannot_confirm(server):
 
 def test_ui_contract_has_no_unprompted_evidence_scan():
     from pathlib import Path
-    html = (Path(__file__).resolve().parents[1] / 'templates/index.html').read_text()
+    html = combined_source()
     assert 'id="d2LocationsPanel"' not in html
     assert 'id="d2MapPanel"' in html
     assert 'id="d2HeardLayer"' in html

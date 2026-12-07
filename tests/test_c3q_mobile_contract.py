@@ -1,4 +1,6 @@
 """Static checks for the viewport-based Tactical Workbench mobile layout."""
+
+from frontend_contract_source import combined_source
 from pathlib import Path
 from jinja2 import Environment
 
@@ -7,7 +9,7 @@ TEMPLATE = ROOT / 'templates' / 'index.html'
 
 
 def test_mobile_patch_and_template_parse():
-    html = TEMPLATE.read_text(encoding='utf-8')
+    html = combined_source()
     Environment().parse(html)
     assert '@media (max-width: 900px)' in html
     assert '@media (max-width: 520px)' in html
@@ -18,7 +20,7 @@ def test_mobile_patch_and_template_parse():
 
 
 def test_docked_mobile_controls_preserve_map_and_layers():
-    html = TEMPLATE.read_text(encoding='utf-8')
+    html = combined_source()
     for token in (
         '#plannerMapPanel {', '#plannerToolbar {', '#plannerStatus {',
         '#plannerLayers {', '#mapLegend {', '#map, #labMap {',
@@ -32,7 +34,7 @@ def test_docked_mobile_controls_preserve_map_and_layers():
 
 
 def test_planner_logic_and_settings_still_present():
-    html = TEMPLATE.read_text(encoding='utf-8')
+    html = combined_source()
     for token in (
         "fetch('/api/lab/plan/c3'", "fetch('/api/lab/c3/backhaul'",
         "fetch('/api/lab/coverage-assessment'",

@@ -1,4 +1,6 @@
 """The public page has one C3-powered planning workflow, not hidden legacy planners."""
+
+from frontend_contract_source import combined_source
 from html.parser import HTMLParser
 from collections import Counter
 from pathlib import Path
@@ -18,7 +20,7 @@ class _IDs(HTMLParser):
 
 
 def test_public_planner_is_single_c3_workflow():
-    text = HTML.read_text()
+    text = combined_source()
     assert "fetch('/api/lab/plan/c3'" in text
     assert "fetch('/api/lab/stage-b/" not in text
     assert "fetch('/api/lab/plan'" not in text
@@ -30,7 +32,7 @@ def test_public_planner_is_single_c3_workflow():
 
 
 def test_reception_map_and_planning_map_are_both_present():
-    text = HTML.read_text()
+    text = combined_source()
     parser = _IDs()
     parser.feed(text)
     assert not [name for name, count in Counter(parser.ids).items() if count > 1]
@@ -42,7 +44,7 @@ def test_reception_map_and_planning_map_are_both_present():
 
 
 def test_antenna_choices_and_screening_uncertainty_are_explicit():
-    text = HTML.read_text()
+    text = combined_source()
     assert '<option value="3" selected>3 dBi omni</option>' in text
     assert '<option value="6">6 dBi omni</option>' in text
     assert "fetch('/api/lab/coverage-assessment'" in text
@@ -52,7 +54,7 @@ def test_antenna_choices_and_screening_uncertainty_are_explicit():
 
 
 def test_failed_requests_and_stale_responses_are_handled():
-    text = HTML.read_text()
+    text = combined_source()
     assert 'current!==runId' in text
     assert 'version!==inspectionId' in text
     assert 'if(!response.ok)throw Error' in text

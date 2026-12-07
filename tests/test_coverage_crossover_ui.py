@@ -1,4 +1,6 @@
 """Coverage crossover UI contracts (no RF model changes)."""
+
+from frontend_contract_source import combined_source
 from html.parser import HTMLParser
 from pathlib import Path
 import re
@@ -19,7 +21,7 @@ class Ids(HTMLParser):
 
 
 def test_controls_and_ids_unique():
-    html = TEMPLATE.read_text()
+    html = combined_source()
     ids = Ids()
     ids.feed(html)
     assert len(ids.ids) == len(set(ids.ids))
@@ -34,7 +36,7 @@ def test_controls_and_ids_unique():
 
 
 def test_api_payload_and_limits():
-    html = TEMPLATE.read_text()
+    html = combined_source()
     assert 'active_repeater_ids:null' in html  # unchanged C3 ranking
     assert 'payload.active_repeater_ids=[...compareSelected].sort()' in html
     assert 'payload.existing_antenna_height_m=UK_RADIO.existing_height_m' in html
@@ -51,7 +53,7 @@ def test_api_payload_and_limits():
 
 def test_jinja_and_javascript_syntax():
     from jinja2 import Environment
-    html = TEMPLATE.read_text()
+    html = combined_source()
     Environment().parse(html)
     if not shutil.which('node'):
         import pytest
@@ -66,7 +68,7 @@ def test_comparison_classification_executable():
     if not shutil.which('node'):
         import pytest
         pytest.skip('Node.js unavailable')
-    html = TEMPLATE.read_text()
+    html = combined_source()
     start = html.index('  function compareClassify(cell){')
     end = html.index('\n  function updateCompareVisibility()', start)
     js = html[start:end]

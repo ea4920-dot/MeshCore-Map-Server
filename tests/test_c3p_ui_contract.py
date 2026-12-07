@@ -1,9 +1,11 @@
 """Source-level guardrail for the C3-only primary UI transition."""
+
+from frontend_contract_source import combined_source
 from pathlib import Path
 
 
 def test_primary_plan_button_calls_only_c3():
-    text = Path('templates/index.html').read_text()
+    text = combined_source()
     main = text.split(" $('planButton').onclick=async()=>{",1)[1].split('\n})();\n</script>',1)[0]
     assert "fetch('/api/lab/plan/c3'" in main
     assert "fetch('/api/lab/plan'" not in main

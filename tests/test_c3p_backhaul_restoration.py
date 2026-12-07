@@ -1,4 +1,6 @@
 """C3 selected-site backhaul: preserve evidence, coordinates and uncertainty."""
+
+from frontend_contract_source import combined_source
 import sqlite3
 from pathlib import Path
 
@@ -79,7 +81,7 @@ def test_route_rejects_bad_json_and_preserves_readonly_runner():
 
 def test_single_planner_with_numbered_paths_and_jinja_render():
     template=Path(__file__).resolve().parents[1] / 'templates' / 'index.html'
-    src=template.read_text()
+    src=combined_source()
     Environment().parse(src)
     assert 'c3-ranked-pin' in src
     assert "fetch('/api/lab/c3/backhaul'" in src
