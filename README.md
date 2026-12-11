@@ -379,4 +379,3 @@ Predicted coverage and backhaul are conditional modelling
 results, not verified communication outcomes. Building and
 vegetation losses are not yet explicitly modelled. The 10 dB
 reliability reserve is experimental.
-

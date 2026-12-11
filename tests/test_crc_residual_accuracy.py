@@ -31,5 +31,5 @@ def test_calibration_bounded_and_ambiguous_excluded(monkeypatch):
     assert diagnostic[key]['excess_loss_db']==7.5
     assert diagnostic[key]['basis']=='terrain_residual'
     assert adjusted[key]['transmit_system_loss_db']==8
-    assert calibrate_existing_profiles(rows,directory,[key],settings,bounds,now=1000,terrain_loss=lambda *a: None)[1][key]['status']=='insufficient_evidence' 
+    assert calibrate_existing_profiles(rows,directory,[key],settings,bounds,now=1000,terrain_loss=lambda *a: None)[1][key]['status']=='insufficient_evidence'
     assert calibrate_existing_profiles(rows[:4],directory,[key],settings,bounds,now=1000)[1][key]['status']=='insufficient_evidence'

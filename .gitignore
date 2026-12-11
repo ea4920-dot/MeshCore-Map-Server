@@ -25,3 +25,7 @@ wardriver-local-test-upload.json
 *.stage*-new
 benchmarks/h6-results/
 *.prof
+
+# CRC-Covlib compiled libraries
+/vendor/crc1812/*.so
+/vendor/crc1812/*.dylib
