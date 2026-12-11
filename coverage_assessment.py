@@ -5,6 +5,7 @@ coverage, repeater activity, backhaul, or packet-delivery outcomes.
 """
 
 import math
+import os
 import time
 from collections import Counter
 from collections.abc import Iterable, Mapping, MutableMapping
@@ -425,10 +426,15 @@ def assess_geographical_coverage(
             stop_for(terrain_reason)
         return result
 
+    crc_mode = os.environ.get("RF_PROPAGATION_MODEL") == "crc_p1812"
+    existing_margins = {}
+
     def existing_cell_state(cell_id, sample_coordinates):
         nonlocal existing_state_cache_hits
         if baseline_state_cache is not None and cell_id in baseline_state_cache:
             cached_state = baseline_state_cache[cell_id]
+            if crc_mode and isinstance(cached_state, tuple):
+                cached_state, existing_margins[cell_id] = cached_state
             if cached_state not in _STATES:
                 raise ValueError("existing_state_cache contains an invalid cell state")
             existing_state_cache_hits += 1
@@ -441,6 +447,7 @@ def assess_geographical_coverage(
             state = "fail"
         else:
             states = []
+            margins = []
             for repeater in selected_repeaters:
                 result = evaluate_path(
                     "existing_to_cell",
@@ -453,7 +460,10 @@ def assess_geographical_coverage(
                     state = "unassessed"
                     break
                 states.append(result["state"])
-                if result["state"] == "pass":
+                margin = result.get("minimum_link_margin_db")
+                if result["state"] == "pass" and isinstance(margin, (int, float)) and math.isfinite(margin):
+                    margins.append(margin)
+                if result["state"] == "pass" and not crc_mode:
                     state = "pass"
                     break
                 if computation_limit_status is not None:
@@ -461,17 +471,20 @@ def assess_geographical_coverage(
                     break
             else:
                 state = _classify_paths(states)
+                if crc_mode and margins and all(x in ("pass", "fail") for x in states):
+                    existing_margins[cell_id] = max(margins)
         if (
             baseline_state_cache is not None
             and computation_limit_status == initial_computation_limit_status
         ):
-            baseline_state_cache[cell_id] = state
+            baseline_state_cache[cell_id] = (state, existing_margins.get(cell_id)) if crc_mode else state
         return state
 
     grid_cells = grid["cells"]
     cells = [None] * len(grid_cells)
     for cell_index in _spatially_balanced_cell_order(grid_cells):
         grid_cell = grid_cells[cell_index]
+        proposed_margin = None
         if computation_limit_status is not None:
             if active_ids is None:
                 existing_state = "unknown"
@@ -509,6 +522,7 @@ def assess_geographical_coverage(
                     assessment_reason_counts[computation_limit_status] += 1
                 else:
                     local_state = result["state"]
+                    proposed_margin = result.get("minimum_link_margin_db")
                     if computation_limit_status is not None:
                         assessment_reason_counts[computation_limit_status] += 1
         cells[cell_index] = {
@@ -518,6 +532,8 @@ def assess_geographical_coverage(
             "geometry": grid_cell["geometry"],
             "existing_state": existing_state,
             "proposed_local_state": local_state,
+            "proposed_minimum_link_margin_db": proposed_margin,
+            "existing_best_link_margin_db": existing_margins.get(grid_cell["cell_id"]),
         }
 
     preferred_backhaul_id = None
@@ -567,6 +583,18 @@ def assess_geographical_coverage(
             cell["proposed_local_state"], backhaul_state
         )
 
+    # Keep physical overlap separate from useful signal improvement.
+    for cell in cells:
+        old = cell["existing_best_link_margin_db"]
+        new = cell["proposed_minimum_link_margin_db"]
+        delta = None
+        if crc_mode and cell["existing_state"] == "pass" and cell["proposed_local_state"] == "pass" and old is not None and new is not None:
+            delta = new - old
+        cell["predicted_margin_improvement_db"] = delta
+    improvement_area = math.fsum(c["area_m2"] for c in cells
+        if c["predicted_margin_improvement_db"] is not None
+        and c["predicted_margin_improvement_db"] >= 3)
+
     local_gain = aggregate_coverage_gain(
         _mapping_for_gain(cells, "proposed_local_state")
     )
@@ -610,6 +638,8 @@ def assess_geographical_coverage(
     return {
         "status": "partial" if computation_limit_status is not None else "available",
         "result_type": "conditional_modelled_screening_estimate",
+        "signal_improvement_overlap_area_m2": improvement_area if crc_mode else None,
+        "signal_improvement_min_db": 3 if crc_mode else None,
         "total_assessment_area_m2": grid["grid_area_m2"],
         "grid_boundary_area_m2": grid["boundary_area_m2"],
         "grid_area_conservation_error_m2": grid[

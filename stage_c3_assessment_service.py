@@ -56,11 +56,12 @@ def network_scenario(observations, directory, nearby, bounds, settings, now=None
     eligible = [r['public_key'] for r in nearby if r['public_key'] in supported
                 and re.fullmatch('[0-9a-f]{64}', r['public_key'])
                 and (explicit is None or r['public_key'] in explicit)]
-    ids = eligible[:5]
+    limit = 8 if os.environ.get("RF_PROPAGATION_MODEL") == "crc_p1812" else 5
+    ids = eligible[:limit]
     return ids, {'policy': 'recent_repeated_probabilistic_last_hop',
                  'eligible_count': len(eligible), 'selected_ids': ids,
                  'ambiguous_observations': summary['ambiguous_observations'],
-                 'coverage_scope': 'up to five evidence-supported nearby repeaters',
+                 'coverage_scope': f'up to {limit} evidence-supported nearby repeaters',
                  'verified_connectivity': False,
                  'selected_repeaters': [{'public_key': k, 'name': supported[k]['name']} for k in ids]}
 
@@ -187,14 +188,21 @@ def calibrate_existing_profiles(observations, directory, ids, settings, bounds, 
         loss = 0.0
         profile = profiles[key]
         applied = len(surveys)>=2 and len(cells)>=4 and len(groups)>=6 and bool(profile)
+        raw_residual = None
+        residual_mad = None
         if applied:
-            loss = round(max(0.0, min(30.0, median([median([median(v) for (s,c),v in groups.items() if s==survey]) for survey in surveys]))), 2)
+            survey_residuals = [median([median(v) for (s,c),v in groups.items() if s==survey]) for survey in surveys]
+            raw_residual = median(survey_residuals)
+            residual_mad = median([abs(v - raw_residual) for v in survey_residuals])
+            loss = round(max(0.0, min(30.0, raw_residual)), 2)
             profile = dict(profile)
             # Treat the residual as reciprocal excess loss, not measured antenna gain.
             for field in ('transmit_system_loss_db','receive_system_loss_db'):
                 profile[field] = min(200.0, profile[field]+loss)
             profiles[key] = profile
         report[key] = {'status':'estimated' if applied else 'insufficient_evidence', 'excess_loss_db':loss,
+                       'raw_median_residual_db': raw_residual, 'survey_residual_mad_db': residual_mad, 'loss_ceiling_db': 30.0,
+                       'loss_ceiling_reached': raw_residual is not None and raw_residual >= 30.0,
                        'survey_count':len(surveys), 'spatial_bin_count':len(cells), 'sample_count':sum(map(len,groups.values())), 'basis': 'terrain_residual' if terrain_loss is not None else 'free_space_residual'}
     return profiles, report
 
@@ -404,7 +412,9 @@ def assess_fixed_pool(config, db_path, *, validate_assessment_request, open_terr
             if network_mode:
                 network_options[(site['id'], height)] = ([(c['cell_id'], c['area_m2'], c['existing_state'], c['proposed_local_state']) for c in cells], result.get('candidate_backhaul', {}))
             options.append({'site_id':site['id'],'lat':site['lat'],'lon':site['lon'],
-                            'height_m':height,'cells':mapping})
+                            'height_m':height,'cells':mapping,
+                            'existing_margins': {c['cell_id']: c.get('existing_best_link_margin_db') for c in cells},
+                            'cell_margins': {c['cell_id']: c.get('proposed_minimum_link_margin_db') for c in cells} if network_mode and os.environ.get('RF_PROPAGATION_MODEL') == 'crc_p1812' else {}})
     weights, diagnostics = assign_evidence_weights(reference_cells or [], evidence['targets'])
     if network_mode:
         for option in options:
@@ -413,6 +423,25 @@ def assess_fixed_pool(config, db_path, *, validate_assessment_request, open_terr
             option['network_backhaul'] = backhaul
             option['network_priority'] = 0 if backhaul.get('state') == 'pass' else (2 if backhaul.get('state') == 'fail' else 1)
             option['coverage_basis'] = 'conditional_gap_gain'
+            if os.environ.get('RF_PROPAGATION_MODEL') == 'crc_p1812' and backhaul.get('state') == 'pass':
+                # A bounded planning utility, not a probability of reception.
+                # New coverage receives full credit; overlap requires a measured
+                # model-margin improvement, with weak survey cells prioritised.
+                utility = {}
+                for cid, area, existing, proposed in cells:
+                    new = option['cell_margins'].get(cid)
+                    old = option['existing_margins'].get(cid)
+                    if proposed != 'pass':
+                        continue
+                    if existing == 'fail':
+                        utility[cid] = 1.0
+                    elif existing == 'pass' and isinstance(new, (int, float)) and isinstance(old, (int, float)):
+                        delta = new - old
+                        if delta >= 3:
+                            utility[cid] = min(1.0, delta / 20.0)
+                option['cell_utility'] = utility
+                option['cells'] = {cid: [area, 'pass' if cid in utility else 'fail'] for cid, area, _, _ in cells}
+
             if option['network_priority'] or not network['selected_ids']:
                 # Unknown existing coverage is not an established gap. Retain local
                 # RF alternatives, explicitly separate from connected gain.
@@ -426,7 +455,8 @@ def assess_fixed_pool(config, db_path, *, validate_assessment_request, open_terr
         network['complete_options'] = len(options)
         network['weak_reception_cells'] = [list(cid) for cid, weight in weights.items() if weight > 1]
         network['weak_reception_grid_m'] = resolution
-        network['coverage_confidence'] = 'uncalibrated_or_partial' if any(c['status'] != 'estimated' for c in calibration.values()) or not calibration else 'calibrated_predictions_only'
+        network['weak_reception_grid_center'] = grid_probe['projection_center']
+        network['coverage_confidence'] = 'uncalibrated_or_partial' if any(c['status'] != 'estimated' or c.get('loss_ceiling_reached', False) or (c.get('survey_residual_mad_db') or 0) > 10 for c in calibration.values()) or not calibration else 'calibrated_predictions_only'
     if evaluation_sink is not None:
         if not callable(evaluation_sink):
             raise ValueError("evaluation_sink must be callable")

@@ -24,11 +24,12 @@ def _dataset(values, *, transform_value=None, nodata=None):
         nodata=nodata,
     )
     ds.write(values.astype("float32"), 1)
-    return mem, ds
+    ds.close()
+    return mem, mem.open()
 
 
 def _positions(ds, cells):
-    points = [ds.transform * (c + 0.5, r + 0.5) for r, c in cells]
+    points = [ds.transform @ (c + 0.5, r + 0.5) for r, c in cells]
     lons, lats = transform(ds.crs, "EPSG:4326", [p[0] for p in points], [p[1] for p in points])
     return list(zip(lats, lons))
 

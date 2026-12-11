@@ -1325,6 +1325,43 @@ def _terrain_los_status(visible, failure_reason=None):
     return "terrain_unavailable"
 
 
+def _crc_connection_diagnostics(first, second, first_height, second_height,
+                                key, configuration, analysis, budget, deadline):
+    from coverage_screening import screen_radio_path
+    def profile(entry):
+        if not entry or entry['missing_parameters']:
+            return None
+        v = entry['values']
+        return dict(transmit_power_dbm=v['transmit_power_dbm'],
+                    transmit_antenna_gain_dbi=v['antenna_gain_dbi'],
+                    receive_antenna_gain_dbi=v['antenna_gain_dbi'],
+                    transmit_system_loss_db=v['system_loss_db'],
+                    receive_system_loss_db=v['system_loss_db'],
+                    receiver_sensitivity_dbm=v['receiver_sensitivity_dbm'])
+    config = configuration or {}
+    candidate = config.get('candidate')
+    existing = config.get('existing_repeaters', {}).get(key)
+    result = screen_radio_path(first, second, first_height, second_height,
+        radio_frequency_mhz=config.get('frequency_mhz'),
+        transmitter_radio_profile=profile(candidate), receiver_radio_profile=profile(existing),
+        required_link_margin_db=0, fresnel_clearance_fraction=0.6,
+        network_assumptions_available=True, budget=budget, deadline=deadline,
+        terrain_evaluator=lambda **kwargs: analysis)
+    rf = dict(propagation_model='crc_p1812', screening_state=result['state'],
+              required_link_margin_db=result['required_link_margin_db'],
+              basic_transmission_loss_db=result.get('basic_transmission_loss_db'),
+              minimum_bidirectional_margin_db=result['minimum_link_margin_db'],
+              status='unassessed', reason='; '.join(result['unassessed_reasons'] + result['unknown_reasons']),
+              radio_parameters={'candidate': (candidate or {}).get('values', {}),
+                                'existing_repeater': (existing or {}).get('values', {})})
+    if result['state'] in ('pass', 'fail') and result.get('basic_transmission_loss_db') is not None and result['minimum_link_margin_db'] is not None:
+        rf['status'] = 'calculated'
+        for target, source in [('candidate_to_repeater','transmitter_to_receiver'), ('repeater_to_candidate','receiver_to_transmitter')]:
+            d = result['directional_results'][source]
+            rf[target] = dict(link_margin_db=d['link_margin_db'], received_signal_power_dbm=d['predicted_received_power_dbm'], receiver_sensitivity_dbm=d['receiver_sensitivity_dbm'])
+    return rf
+
+
 def _rf_path_diagnostics(
     distance_m,
     repeater_public_key,
@@ -1623,17 +1660,24 @@ def assess_candidate_connections(candidate, directory, request, dem_dir=None):
                         detail="Required DEM elevation is missing at an endpoint or along the path.",
                     )
             visible = analysis["geometric_los"]
-            connection["rf_diagnostics"] = _rf_path_diagnostics(
-                repeater["distance_km"] * 1000,
-                repeater["_public_key"],
-                request["rf_configuration"],
-                _terrain_los_status(
-                    visible, analysis["terrain_failure_reason"]
-                ),
-                analysis["fresnel_status"],
-                terrain_failure_reason=analysis["terrain_failure_reason"],
-                deadline=deadline,
-            )
+            import os
+            if os.environ.get('RF_PROPAGATION_MODEL') == 'crc_p1812':
+                connection['rf_diagnostics'] = _crc_connection_diagnostics(
+                    (candidate['lat'], candidate['lon']), (repeater['lat'], repeater['lon']),
+                    request['candidate_height_m'], repeater['_existing_height_m'],
+                    repeater['_public_key'], request['rf_configuration'], analysis, work_budget, deadline)
+            else:
+                connection["rf_diagnostics"] = _rf_path_diagnostics(
+                    repeater["distance_km"] * 1000,
+                    repeater["_public_key"],
+                    request["rf_configuration"],
+                    _terrain_los_status(
+                        visible, analysis["terrain_failure_reason"]
+                    ),
+                    analysis["fresnel_status"],
+                    terrain_failure_reason=analysis["terrain_failure_reason"],
+                    deadline=deadline,
+                )
             connection.update(
                 fresnel_status=analysis["fresnel_status"],
                 minimum_fresnel_clearance_m=analysis["minimum_fresnel_clearance_m"],

@@ -1,9 +1,10 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MeshCore Coverage Map - Repeater Planner</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Ccircle cx=%2732%27 cy=%2732%27 r=%2731%27 fill=%27%23f59e0b%27/%3E%3Cg fill=%27white%27%3E%3Ccircle cx=%2732%27 cy=%2732%27 r=%275%27/%3E%3Cpath id=%27b%27 d=%27M25 20L19 9A26 26 0 0 1 45 9L39 20A14 14 0 0 0 25 20Z%27/%3E%3Cuse href=%27%23b%27 transform=%27rotate(120 32 32)%27/%3E%3Cuse href=%27%23b%27 transform=%27rotate(240 32 32)%27/%3E%3C/g%3E%3C/svg%3E">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<link rel="stylesheet" href="/static/css/tactical-workbench.css?v=consolidation-p4"></head><body>
+<link rel="stylesheet" href="/static/css/tactical-workbench.css?v=network-crc-v03-palette1"></head><body>
 <header class="command-bar">
-  <div class="brand"><span class="brand-mark" aria-hidden="true"></span><strong class="brand-title">MeshCore Coverage Map</strong><span class="version-badge">STAGE D</span></div>
+  <div class="brand"><span class="brand-mark" aria-hidden="true"></span><strong class="brand-title">MeshCore Coverage Map</strong><span class="version-badge">CRC v0.3</span></div>
   <nav class="tabs" aria-label="Application views"><button id="mapTab" type="button" class="active">Coverage Map</button><button id="labTab" type="button">Repeater Planner</button></nav>
   <div class="command-status"><span class="status-light" aria-hidden="true"></span><select id="session" aria-label="Session"><option value="">All sessions</option></select><span id="status">Loading...</span></div>
 </header>
@@ -69,9 +70,12 @@
       <span><i class="mk-area" aria-hidden="true"></i>Planning area</span>
       <span><i class="mk-site" aria-hidden="true">1</i>Ranked new site</span>
       <span><i class="mk-repeater" aria-hidden="true"></i>Existing repeater</span>
-       <span><i class="mk-coverage" aria-hidden="true"></i>Modelled RF coverage (proposed pass)</span>
-       <span><i style="background:#38BDF8" aria-hidden="true"></i>Existing RF pass</span>
-       <span><i style="background:#A855F7" aria-hidden="true"></i>Modelled crossover</span>
+       <span><i style="background:#008F55" aria-hidden="true"></i>New modelled coverage</span>
+       <span><i style="background:#EAB308" aria-hidden="true"></i>Improved reception (3 dB+ or potential if dashed)</span>
+       <span><i style="background:#64748B" aria-hidden="true"></i>Unresolved coverage</span>
+       <span><i style="background:#9333EA;border:2px dashed #475569" aria-hidden="true"></i>Dashed border: uncertain prediction</span>
+       <span><i style="background:#2563EB" aria-hidden="true"></i>Existing RF pass</span>
+       <span><i style="background:#9333EA" aria-hidden="true"></i>Overlap without identified improvement</span>
       <span><i class="mk-pass" aria-hidden="true"></i>Screened path pass</span>
       <span><i class="mk-fail" aria-hidden="true"></i>Screened path fail</span>
       <span><i class="mk-unknown" aria-hidden="true"></i>Unknown path</span>
@@ -107,7 +111,7 @@
    </section>
    <section class="panel inspector-panel" id="c3PlannerResults" role="tabpanel" data-inspector-panel="candidates" aria-labelledby="inspectorTabCandidates" hidden>
      <h2>Recommended repeater locations</h2>
-     <p>Network-aware ranking prioritises modelled backhaul and additional or weak-area coverage. Local-only alternatives are unverified. Strict legacy mode ranks local coverage. Dashed green indicates a potential weak-reception improvement; dashed purple indicates uncertain predicted overlap.</p>
+     <p>Network-aware ranking prioritises modelled backhaul and additional or weak-area coverage. Local-only alternatives are unverified. Strict legacy mode ranks local coverage. Dashed yellow indicates a potential weak-reception improvement; dashed purple indicates uncertain predicted overlap.</p>
      <p id="c3PlannerMessage" role="status" aria-live="polite">Select an area and choose Find best locations.</p>
      <div id="c3PlannerSites"></div>
    </section>
@@ -115,25 +119,26 @@
      <h2>Coverage &amp; compare</h2>
      <p>Selected candidate: theoretical RF inspection only. Nearby receptions are receiver observations, not proof of the proposed site's performance.</p>
       <div class="compare-controls" aria-label="Existing network comparison">
-        <p class="hint">Network-aware planning selects up to five repeaters with recent reception evidence automatically. Manual selection overrides the comparison only, not ranking. Published coordinates and 10 m antenna height remain assumptions; onward connectivity is unverified.</p>
+        <p class="hint">Network-aware planning selects up to eight repeaters in CRC mode (five in strict mode) with recent reception evidence automatically. Manual selection overrides the comparison only, not ranking. Published coordinates and 10 m antenna height remain assumptions; onward connectivity is unverified.</p>
         <label for="compareRepeaterSearch">Existing repeater search</label>
         <input id="compareRepeaterSearch" type="search" placeholder="Search name or public key" autocomplete="off">
         <div class="compare-row"><button id="compareNearest" type="button">Use nearest 3 (assumed active)</button><button id="compareEvidence" type="button">Restore evidence selection</button><button id="compareClear" type="button">Clear selection</button></div>
         <div id="compareRepeaterList" class="compare-repeater-list" role="group" aria-label="Existing repeater selection"></div>
         <p id="compareSelectionStatus" class="hint" role="status">No active-network scenario selected. Existing coverage remains unknown.</p>
         <label for="compareScope">Assessment extent</label>
-        <select id="compareScope"><option value="local">Local site (20 × 20 km maximum, 1 km cells)</option><option value="area">Full planning boundary (adaptive grid)</option></select>
+        <select id="compareScope"><option value="local">Local site (20 × 20 km maximum, 1 km cells)</option><option value="area" selected>Full planning boundary (adaptive grid)</option></select>
         <div class="compare-key" aria-label="Coverage classification legend">
-          <span><i style="background:#38BDF8"></i>Existing pass</span><span><i style="background:#00E599"></i>Proposed pass*</span>
-          <span><i style="background:#A855F7"></i>Overlap</span><span><i style="background:#64748B"></i>Unresolved</span>
+          <span><i style="background:#2563EB"></i>Existing pass</span><span><i style="background:#008F55"></i>New coverage</span>
+          <span><i style="background:#EAB308"></i>Improved reception</span><span><i style="background:#9333EA"></i>Overlap</span><span><i style="background:#64748B"></i>Unresolved</span>
         </div>
-        <p class="hint">* Green is definite additional coverage only where existing coverage is a modelled fail. Dashed borders mean the existing state is unresolved.</p>
-        <div class="compare-row"><label><input id="compareShowExisting" type="checkbox" checked> Existing</label><label><input id="compareShowProposed" type="checkbox" checked> Proposed</label><label><input id="compareShowOverlap" type="checkbox" checked> Crossover</label><label><input id="compareShowUnknown" type="checkbox"> Unresolved</label></div>
+        <p class="hint">Green: proposed pass where existing coverage is a modelled fail. Yellow: predicted improvement of at least 3 dB, or potential improvement in weak reception when the margin is unknown. Dashed borders indicate uncertainty; grey indicates unresolved coverage.</p>
+        <div class="compare-row"><label><input id="compareShowExisting" type="checkbox" checked> Existing</label><label><input id="compareShowProposed" type="checkbox" checked> New / improved</label><label><input id="compareShowOverlap" type="checkbox" checked> Crossover</label><label><input id="compareShowUnknown" type="checkbox"> Unresolved</label></div>
         <div class="compare-row"><label><input id="compareShowWardrive" type="checkbox"> WarDriven reception points (sampled)</label></div>
         <div class="compare-totals" aria-label="Modelled area totals">
           <div class="compare-total"><span>Existing pass</span><output id="compareExistingArea">—</output></div>
           <div class="compare-total"><span>Proposed pass</span><output id="compareProposedArea">—</output></div>
           <div class="compare-total"><span>Crossover</span><output id="compareOverlapArea">—</output></div>
+          <div class="compare-total"><span>Signal improvement within overlap (3 dB+)</span><output id="compareImprovementArea">—</output></div>
           <div class="compare-total"><span>Definite additional</span><output id="compareAdditionalArea">—</output></div>
         </div>
         <p id="compareStatus" class="hint" role="status" aria-live="polite">Select a candidate and existing repeaters to compare modelled RF coverage.</p>
@@ -149,7 +154,7 @@
  </div>
 </section>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="/static/js/reception-map.js?v=consolidation-p4"></script>
-<script src="/static/js/repeater-planner.js?v=consolidation-p4"></script>
-<script src="/static/js/tactical-inspector.js?v=consolidation-p4"></script>
+<script src="/static/js/reception-map.js?v=network-crc-v03-palette1"></script>
+<script src="/static/js/repeater-planner.js?v=network-crc-v03-palette1"></script>
+<script src="/static/js/tactical-inspector.js?v=network-crc-v03-palette1"></script>
 </body></html>

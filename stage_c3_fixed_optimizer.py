@@ -14,6 +14,27 @@ def valid_cell_id(value):
         return all(type(part) is int for part in value)
     return False
 
+def margin_quality(option, cells, areas, weights):
+    """Area-weighted bounded margin tie-break, not a probability estimate."""
+    margins = option.get('cell_margins', {})
+    return sum(areas[c] * weights.get(c, 1) * max(0, min(40, margins[c]))
+               for c in cells if type(margins.get(c)) in (int, float) and isfinite(margins[c]))
+
+
+def marginal_utility(option, passed, covered, achieved, areas, weights):
+    if 'cell_utility' not in option:
+        fresh = passed - covered
+        return fresh, sum(areas[c] * weights.get(c, 1) for c in fresh)
+    gains = {c: max(0.0, option['cell_utility'].get(c, 0) - achieved.get(c, 0)) for c in passed}
+    fresh = {c for c, gain in gains.items() if gain > 0}
+    return fresh, sum(areas[c] * weights.get(c, 1) * gains[c] for c in fresh)
+
+
+def record_utility(option, passed, achieved):
+    for c in passed:
+        achieved[c] = max(achieved.get(c, 0), option.get('cell_utility', {}).get(c, 1))
+
+
 def choose_installations(options, weights, *, top_n=5, max_height_m=15, min_gain_m2=0):
     """Choose at most one height per site, maximising new weighted pass cells.
 
@@ -71,6 +92,7 @@ def choose_installations(options, weights, *, top_n=5, max_height_m=15, min_gain
     if set(weights) - set(baseline):
         raise ValueError('priority references unknown RF cell')
     covered = set()
+    achieved = {}
     used_sites = set()
     selected = []
     while len(selected) < top_n:
@@ -78,16 +100,15 @@ def choose_installations(options, weights, *, top_n=5, max_height_m=15, min_gain
         for option, passed in prepared:
             if option['site_id'] in used_sites or option['height_m'] > max_height_m:
                 continue
-            new = passed - covered
-            weighted = sum(baseline[c] * weights.get(c, 1.0) for c in new)
-            area = sum(baseline[c] for c in new)
+            new, weighted = marginal_utility(option, passed, covered, achieved, baseline, weights)
+            area = sum(baseline[c] for c in new - covered)
             # Prefer lower height for identical gain, then deterministic site ID.
             if weighted <= min_gain_m2: continue
-            ranked.append((option.get('network_priority', 0), -weighted, -area, option['height_m'], option['site_id'], option, passed))
+            ranked.append((option.get('network_priority', 0), -weighted, -area, -margin_quality(option, new, baseline, weights), option['height_m'], option['site_id'], option, passed))
         if not ranked:
             break
-        ranked.sort(key=lambda x: x[:5])
-        _, neg_weighted, neg_area, _, _, chosen, passed = ranked[0]
+        ranked.sort(key=lambda x: x[:6])
+        _, neg_weighted, neg_area, _, _, _, chosen, passed = ranked[0]
         if -neg_weighted <= min_gain_m2:
             break
         selected.append({
@@ -99,11 +120,12 @@ def choose_installations(options, weights, *, top_n=5, max_height_m=15, min_gain
             'backhaul_state': 'not_assessed_in_optimizer',
         })
         covered.update(passed)
+        record_utility(chosen, passed, achieved)
         used_sites.add(chosen['site_id'])
     return {
         'status': 'experimental_only', 'selected': selected,
         'total_distinct_modelled_area_m2': sum(baseline[c] for c in covered),
-        'total_weighted_area_m2_equivalent': sum(baseline[c] * weights.get(c, 1.0) for c in covered),
+        'total_weighted_area_m2_equivalent': sum(baseline[c] * weights.get(c, 1.0) * achieved[c] for c in covered),
         'eligible_options': sum(o['height_m'] <= max_height_m for o, _ in prepared),
         'note': 'Greedy modelled coverage; no verified network connectivity or field reception.',
     }

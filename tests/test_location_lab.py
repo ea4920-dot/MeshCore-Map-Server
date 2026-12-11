@@ -253,7 +253,7 @@ class LocationLabTests(unittest.TestCase):
         self.assertNotIn("estimated_location", failed_data)
         template = self.client.get("/").get_data(as_text=True)
         self.assertIn('id="planButton"', template)
-        self.assertIn('src="/static/js/repeater-planner.js?v=consolidation-p4"', template)
+        self.assertIn('src="/static/js/repeater-planner.js?v=', template)
         planner_js = self.client.get('/static/js/repeater-planner.js').get_data(as_text=True)
         self.assertIn("fetch('/api/lab/plan/c3'", planner_js)
         self.assertIn("Partial wardriving sample; unsampled areas are unknown.", planner_js)

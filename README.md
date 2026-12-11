@@ -393,3 +393,27 @@ reliability reserve is experimental.
 No database schema changes or additional Docker environment
 variables are required. Production calibration effectiveness
 remains under evaluation.
+
+### Network-aware CRC v0.3
+
+- Unified CRC-Covlib P.1812 coverage and C3 backhaul assessment.
+- Signal-margin-based candidate ranking.
+- Sequential optimisation of multiple repeater locations.
+- Reduced duplication of predicted coverage improvements.
+- Expanded evidence-supported repeater selection.
+- Improved wardriving calibration and uncertainty diagnostics.
+- Separate new coverage and signal improvement classifications.
+- Improved map colours, coverage legend and radiation favicon.
+- Version-independent frontend regression contracts.
+- Pinned NumPy and Affine dependencies.
+
+Validation:
+- 773 regression tests passed.
+- 169 subtests passed.
+- Runtime dependency audit passed.
+- Dependency compatibility check passed.
+- Deprecation warnings reduced from 3758 to 47.
+
+Remaining warnings originate within Rasterio.
+Production RF accuracy and performance remain experimental.
+

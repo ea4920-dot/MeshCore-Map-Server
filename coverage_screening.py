@@ -546,6 +546,9 @@ def screen_radio_path(
     if crc_mode:
         basic = terrain.get("basic_transmission_loss_db")
         if basic is None or path_loss is None:
+            failure_reasons = [r for r in failure_reasons if not r.endswith("_link_margin_below_threshold")]
+            for result in directional_results.values():
+                result.update(predicted_received_power_dbm=None, link_margin_db=None, margin_satisfied=None)
             unassessed_reasons.append("crc_profile_unavailable")
         else:
             failure_reasons = [r for r in failure_reasons if not r.endswith("_link_margin_below_threshold")]
