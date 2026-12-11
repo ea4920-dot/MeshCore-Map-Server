@@ -6,7 +6,10 @@ def test_d4_context_visible_without_altering_rank_display():
     html = combined_source()
     assert "function d4ContextText(site)" in html
     assert "NOT proposed-site RF proof" in html
-    assert "d4ContextText(site)+' · select to screen backhaul'" in html
+    assert "evidence.textContent=d4ContextText(site)" in html
+    assert "Nearby reception evidence" in html
+    assert "details.append(summary,evidence)" in html
+    assert "popup.append(details)" in html
     assert "site.rank" in html
     assert "D4 nearby evidence is sampled and incomplete" in html
 

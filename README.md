@@ -417,3 +417,17 @@ Validation:
 Remaining warnings originate within Rasterio.
 Production RF accuracy and performance remain experimental.
 
+
+### Network-aware CRC v0.3.2
+
+- Simplified plain-English coverage and improvement descriptions.
+- Compact repeater and coverage popups.
+- Improved popup positioning and mobile readability.
+- Consistent map key and coverage terminology.
+- Less intrusive planning status banner.
+- Expandable technical measurements and nearby reception evidence.
+- Updated version badge and frontend cache tags.
+
+Frontend-only release. RF propagation, candidate ranking,
+calibration and resource limits remain unchanged.
+

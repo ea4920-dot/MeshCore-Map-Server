@@ -327,3 +327,8 @@ p { margin: 0 0 12px; }
 #coverageEvidenceSummary { grid-column:1 / -1; color:var(--cyan); font:500 11px/1.4 var(--font-mono); overflow-wrap:anywhere; }
 #mapView .coverage-evidence-toolbar .hint { grid-column:1 / -1; margin:0; }
 #mapView .choice .swatch, #mapView .chip .swatch { border:1px solid #0B0D10; box-shadow:0 0 0 1px #64748B; }
+
+/* Compact planner popups; reception map unaffected. */
+#labMap .leaflet-popup-content { margin: 10px 24px 10px 12px; font-size: 12px; line-height: 1.35; overflow-wrap: anywhere; }
+#labMap .leaflet-popup-content p { margin: 4px 0; }
+#plannerStatus[hidden] { display: none !important; }

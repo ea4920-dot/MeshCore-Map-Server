@@ -101,11 +101,11 @@ CONTRACTS = {
       'id="showSiteCoverage"', 'id="mapLegend"'), ()),
  'legend': (
      ('<details id="mapLegend" aria-label="Map key">',
-      '<summary>Map key</summary>', 'New modelled coverage', 'Improved reception',
-      'Existing RF pass', 'Unresolved coverage',
-      'Overlap without identified improvement',
+      '<summary>Map key</summary>', 'New coverage', 'Improved reception',
+      'Existing coverage', 'Unresolved coverage',
+      'Little or no improvement',
       'Dashed border: uncertain prediction',
-      'Screened path pass', 'Screened path fail', 'Unknown path',
+      'Likely connection', 'Unlikely connection', 'Uncertain connection',
       'Predictions are not confirmed reception or connectivity.'), ()),
  'legend_colors': (
      ('--signal: #00E599;', '--blocked: #EF4444;', '--unassessed: #64748B;',
