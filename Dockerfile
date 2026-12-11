@@ -16,6 +16,7 @@ COPY app.py .
 COPY coverage.py .
 COPY location_lab.py .
 COPY repeater_planner.py .
+COPY terrain_window_sampler.py .
 COPY repeater_sync.py .
 COPY coverage_analysis.py .
 COPY rf_link_budget.py .

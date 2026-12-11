@@ -7,6 +7,8 @@ from collections.abc import Mapping
 from datetime import datetime
 from itertools import islice
 
+from terrain_window_sampler import sample_missed_cells
+
 from location_lab import (
     EARTH_RADIUS_M,
     _finite_number,
@@ -954,11 +956,11 @@ def _sample_path_elevations(datasets, points, *, budget=None, deadline=None):
                     misses.setdefault(key, (x, y, []))[2].append(index)
             for (key, (_, _, indices)), sample in zip(
                 misses.items(),
-                dataset.sample((x, y) for x, y, _ in misses.values()),
+                sample_missed_cells(dataset, misses, active_budget),
             ):
                 if not active_budget.check_deadline(deadline):
                     return elevations
-                value = _finite_number(sample[0])
+                value = _finite_number(sample)
                 if value is None or (
                     dataset.nodata is not None and value == dataset.nodata
                 ):
