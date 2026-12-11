@@ -123,7 +123,11 @@
     coverage.clearLayers();compareExistingLayer.clearLayers();compareOverlapLayer.clearLayers();compareUnknownLayer.clearLayers();
   }
   function compareClassify(cell){
+    const weak=cell.weak_reception===true;
+    const uncertain=cell.coverage_uncertain===true;
     const e=cell.existing_state,p=cell.proposed_local_state;
+    if(e==='pass'&&p==='pass'&&weak)return {kind:'proposed',unresolved:true,label:'Observed weak reception; proposed RF pass (potential improvement, not proven gain)'};
+    if(e==='pass'&&p==='pass'&&uncertain)return {kind:'overlap',unresolved:true,label:'Uncalibrated predicted overlap; usable coverage uncertain'};
     if(e==='pass'&&p==='pass')return {kind:'overlap',label:'Existing + proposed modelled pass'};
     if(e==='pass')return {kind:'existing',label:p==='fail'?'Existing only (proposed fail)':'Existing pass; proposed '+p};
     if(p==='pass'&&e==='fail')return {kind:'proposed',label:'Proposed only (existing fail)'};
@@ -149,7 +153,10 @@
       const styles={existing:['#38BDF8',compareExistingLayer],proposed:['#00E599',coverage],overlap:['#A855F7',compareOverlapLayer],unknown:['#64748B',compareUnknownLayer]};
       for(const cell of result.cells||[]){
         if(!cell.geometry)continue;
-        const classification=compareClassify(cell);if(classification.kind==='none')continue;
+        const sameGrid=$('compareScope').value==='area'&&networkReport?.weak_reception_grid_m===result.grid?.cell_size_m;
+        const weak=!compareOverride&&sameGrid&&networkReport?.weak_reception_cells?.some(id=>JSON.stringify(id)===JSON.stringify(cell.cell_id));
+        const uncertain=!compareOverride&&networkReport?.coverage_confidence==='uncalibrated_or_partial';
+        const classification=compareClassify({...cell,weak_reception:!!weak,coverage_uncertain:!!uncertain});if(classification.kind==='none')continue;
         const [color,layer]=styles[classification.kind];
         L.geoJSON({type:'Feature',geometry:cell.geometry,properties:{}},{style:{color:classification.unresolved?'#64748B':color,weight:1,dashArray:classification.unresolved?'4 4':undefined,fillColor:color,fillOpacity:classification.kind==='unknown'?.12:classification.unresolved?.22:.38},onEachFeature:(_,shape)=>{
           const popup=document.createElement('div');const head=document.createElement('strong');head.textContent=classification.label;

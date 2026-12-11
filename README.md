@@ -379,3 +379,17 @@ Predicted coverage and backhaul are conditional modelling
 results, not verified communication outcomes. Building and
 vegetation losses are not yet explicitly modelled. The 10 dB
 reliability reserve is experimental.
+
+### Network-aware CRC v0.2
+
+- Dedicated packet-only wardriving calibration sampling.
+- Improved geographical and survey sampling balance.
+- Bounded terrain calibration workload.
+- Weak reception highlighted as potential coverage improvement.
+- Uncalibrated predicted overlap distinguished visually.
+- Corrected candidate ranking description.
+- Existing CRC-Covlib and Rust acceleration retained.
+
+No database schema changes or additional Docker environment
+variables are required. Production calibration effectiveness
+remains under evaluation.

@@ -21,7 +21,7 @@ from coverage_screening import create_terrain_work_budget
 from coverage_grid import generate_coverage_grid
 from repeater_planner import (validate_plan_request, collect_planning_evidence,
                               _valid_directory_positions, MAX_PLANNING_ROWS)
-from stage_c3_current_evidence import load_bounded_observations, filter_current_evidence  # C3R1_CURRENT_EVIDENCE
+from stage_c3_current_evidence import load_bounded_observations, filter_current_evidence, _observation_query_source  # C3R1_CURRENT_EVIDENCE
 from stage_c3_candidate_pool import propose_candidate_pool
 from stage_b_evidence_weights import assign_evidence_weights
 from stage_c3_fixed_optimizer import choose_installations
@@ -63,6 +63,68 @@ def network_scenario(observations, directory, nearby, bounds, settings, now=None
                  'coverage_scope': 'up to five evidence-supported nearby repeaters',
                  'verified_connectivity': False,
                  'selected_repeaters': [{'public_key': k, 'name': supported[k]['name']} for k in ids]}
+
+
+def load_calibration_packets(db, bounds, directory, ids, limit=20000):
+    """Separate bounded packet-only scan, balanced by repeater and survey/bin.
+
+    Decode against the full directory: never resolve a collision by filtering IDs.
+    SQLite scan time is bounded by a progress handler on this dedicated connection.
+    """
+    columns, source, id_col, lat_col, lon_col = _observation_query_source(db)
+    if 'survey_id AS survey_id' not in columns or 'NULL AS gps_accuracy_m' in columns:
+        return [], {'status': 'missing_metadata', 'scanned': 0}
+    index = build_index(directory)
+    groups = {key: {} for key in ids}
+    deadline = time.monotonic() + 0.5
+    scanned = 0
+    status = 'complete'
+    db.set_progress_handler(lambda: int(time.monotonic() >= deadline), 1000)
+    try:
+        query = (f'SELECT {columns} FROM {source} WHERE {lat_col} BETWEEN ? AND ? '
+                 f"AND {lon_col} BETWEEN ? AND ? AND o.kind='packet' "
+                 f'AND o.rssi IS NOT NULL AND o.accuracy > 0 AND o.accuracy <= 50 '
+                 f'AND s.survey_id IS NOT NULL ORDER BY {id_col} DESC LIMIT ?')
+        for raw in db.execute(query, (bounds['south'], bounds['north'], bounds['west'], bounds['east'], limit)):
+            scanned += 1
+            if time.monotonic() >= deadline:
+                status = 'deadline'; break
+            row = dict(raw)
+            key = classify(row.get('payload_hex'), index).get('repeater_key')
+            if key not in groups or not row.get('survey_id'):
+                continue
+            stamp = _parse_time(row.get('ts'))
+            if stamp is None or not time.time()-CURRENT_DAYS*86400 <= stamp <= time.time():
+                continue
+            if not -160 <= row['rssi'] <= 0:
+                continue
+            bucket = (row['survey_id'], math.floor(row['lat']*444), math.floor(row['lon']*444*math.cos(math.radians(row['lat']))))
+            if len(groups[key]) < 128 or bucket in groups[key]:
+                groups[key].setdefault(bucket, row)
+        if scanned >= limit:
+            status = 'row_cap'
+    except sqlite3.OperationalError as exc:
+        if 'interrupted' not in str(exc):
+            raise
+        status = 'deadline'
+    finally:
+        db.set_progress_handler(None, 0)
+    # Round robin across repeaters; reserve equal shares of the 80 terrain calls.
+    rows = []
+    quota = max(1, 80 // max(1, len(ids)))
+    for key in ids:
+        by_survey = {}
+        for row in groups[key].values():
+            by_survey.setdefault(row['survey_id'], []).append(row)
+        chosen = []
+        while by_survey and len(chosen) < quota:
+            for survey in list(by_survey):
+                chosen.append(by_survey[survey].pop(0))
+                if not by_survey[survey]: del by_survey[survey]
+                if len(chosen) >= quota: break
+        rows.append(chosen)
+    balanced = [group[i] for i in range(quota) for group in rows if i < len(group)]
+    return balanced, {'status': status, 'scanned': scanned, 'selected': len(balanced)}
 
 
 def calibrate_existing_profiles(observations, directory, ids, settings, bounds, now=None, terrain_loss=None):
@@ -214,7 +276,10 @@ def assess_fixed_pool(config, db_path, *, validate_assessment_request, open_terr
             from repeater_planner import _los_analysis
             cap = min(100000, max(1, total_work // 10))
             budget = create_terrain_work_budget(maximum=cap)
-            deadline = calibration_start + min(0.5, total_seconds / 10)
+            with closing(sqlite3.connect(f'file:{db_path.resolve()}?mode=ro', uri=True)) as calibration_db:
+                calibration_db.row_factory = sqlite3.Row
+                calibration_rows, network['calibration_sampling'] = load_calibration_packets(calibration_db, bounds, directory, ids)
+            deadline = min(calibration_start + min(1.5, total_seconds / 10), time.monotonic() + 1.0)
             with ExitStack() as calibration_stack:
                 datasets, _, _ = open_terrain(terrain_directory())
                 for ds in datasets:
@@ -228,7 +293,7 @@ def assess_fixed_pool(config, db_path, *, validate_assessment_request, open_terr
                         radio_frequency_mhz=settings['radio_frequency_mhz'],
                         budget=budget, deadline=deadline)
                     return result.get('basic_transmission_loss_db')
-                profiles, calibration = calibrate_existing_profiles(observations, directory, ids, settings, bounds, terrain_loss=terrain_loss)
+                profiles, calibration = calibrate_existing_profiles(calibration_rows, directory, ids, settings, bounds, terrain_loss=terrain_loss)
             calibration_work = cap - budget.remaining
         elif os.environ.get('RF_PROPAGATION_MODEL') == 'bullington':
             profiles = settings['existing_radio_profiles']
@@ -359,6 +424,9 @@ def assess_fixed_pool(config, db_path, *, validate_assessment_request, open_terr
         network['complete_options_with_modelled_backhaul'] = sum(
             o['network_backhaul'].get('state') == 'pass' for o in options)
         network['complete_options'] = len(options)
+        network['weak_reception_cells'] = [list(cid) for cid, weight in weights.items() if weight > 1]
+        network['weak_reception_grid_m'] = resolution
+        network['coverage_confidence'] = 'uncalibrated_or_partial' if any(c['status'] != 'estimated' for c in calibration.values()) or not calibration else 'calibrated_predictions_only'
     if evaluation_sink is not None:
         if not callable(evaluation_sink):
             raise ValueError("evaluation_sink must be callable")
