@@ -1111,6 +1111,16 @@ def _los_analysis(
     distance_m = distance_km(first[0], first[1], second[0], second[1]) * 1000
     first_elevation, second_elevation = elevations[0], elevations[-1]
     curvature_radius = EARTH_EFFECTIVE_RADIUS_M
+    # Stage 2: optional native numerical kernel. The default remains the
+    # reference Python implementation until equivalence and Docker validation.
+    from rf_native import native_los_profile
+    native_result = native_los_profile(
+        fractions, elevations, distance_m, first_height, second_height,
+        radio_frequency_mhz, fresnel_clearance_fraction, calculate_fresnel,
+        curvature_radius, active_budget, deadline,
+    )
+    if native_result is not None:
+        return native_result
     minimum_clearance_m = None
     minimum_clearance_ratio = None
     for fraction, terrain in zip(fractions[1:-1], elevations[1:-1]):
