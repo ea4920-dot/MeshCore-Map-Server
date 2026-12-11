@@ -520,6 +520,7 @@ def assess_geographical_coverage(
             "proposed_local_state": local_state,
         }
 
+    preferred_backhaul_id = None
     backhaul_reasons = Counter()
     if active_ids is None:
         backhaul_state = "unknown"
@@ -553,6 +554,7 @@ def assess_geographical_coverage(
             if reason_key is not None:
                 backhaul_reasons.update(result[reason_key])
             if result["state"] == "pass":
+                preferred_backhaul_id = repeater["repeater_id"]
                 break
             if computation_limit_status is not None:
                 backhaul_states.append("unassessed")
@@ -642,6 +644,7 @@ def assess_geographical_coverage(
         ],
         "candidate_backhaul": {
             "state": backhaul_state,
+            "preferred_repeater_id": preferred_backhaul_id,
             "target_count": len(selected_repeaters),
             "screened_target_count": path_evaluations_by_role[
                 "candidate_backhaul"

@@ -1032,6 +1032,36 @@ def _evaluate_sampled_los_profile(
     distance_m = distance_km(first[0], first[1], second[0], second[1]) * 1000
     first_elevation, second_elevation = elevations[0], elevations[-1]
     curvature_radius = EARTH_EFFECTIVE_RADIUS_M
+    import os
+    if os.environ.get("RF_PROPAGATION_MODEL") == "crc_p1812" and calculate_fresnel:
+        from crc_propagation import basic_loss
+        if not active_budget.check_deadline(deadline):
+            return _unassessed_los_analysis(active_budget)
+        result = _bullington_profile(fractions, elevations, distance_m, first_height,
+                                    second_height, radio_frequency_mhz,
+                                    fresnel_clearance_fraction, curvature_radius) if distance_m > 0 else {}
+        loss = basic_loss(first, second, fractions, elevations, distance_m,
+                          first_height, second_height, radio_frequency_mhz)
+        if not active_budget.check_deadline(deadline):
+            return _unassessed_los_analysis(active_budget)
+        result.pop("diffraction_loss_db", None)
+        if loss is None:
+            return dict(geometric_los=None, fresnel_status="unassessed",
+                        minimum_fresnel_clearance_m=None, minimum_fresnel_clearance_ratio=None,
+                        terrain_failure_reason="crc_profile_outside_supported_range")
+        result["basic_transmission_loss_db"] = loss
+        return result
+    # Opt-in basic Bullington diffraction (ITU-R P.526), not delta-Bullington.
+    import os
+    if os.environ.get("RF_PROPAGATION_MODEL") == "bullington" and calculate_fresnel and distance_m > 0:
+        if not active_budget.check_deadline(deadline):
+            return _unassessed_los_analysis(active_budget)
+        result = _bullington_profile(fractions, elevations, distance_m, first_height,
+                                    second_height, radio_frequency_mhz,
+                                    fresnel_clearance_fraction, curvature_radius)
+        if not active_budget.check_deadline(deadline):
+            return _unassessed_los_analysis(active_budget)
+        return result
     # Stage 2: optional native numerical kernel. The default remains the
     # reference Python implementation until equivalence and Docker validation.
     from rf_native import native_los_profile
@@ -2622,3 +2652,46 @@ def plan_repeater_sites(
             else {}
         ),
     }
+
+
+def _bullington_profile(fractions, elevations, distance_m, first_height,
+                        second_height, frequency_mhz, clearance_fraction, radius):
+    """Basic Bullington construction on curvature-adjusted terrain, P.526.
+
+    Distances in metres; Bullington empirical correction uses kilometres.
+    Not the complete delta-Bullington or P.1812 model.
+    """
+    ht, hr = elevations[0]+first_height, elevations[-1]+second_height
+    d = distance_m
+    wavelength = 299792458.0/(frequency_mhz*1e6)
+    points = [(f*d, h+d*d*f*(1-f)/(2*radius))
+              for f,h in zip(fractions[1:-1], elevations[1:-1]) if 0 < f < 1]
+    if not points:
+        return dict(geometric_los=None, fresnel_status="unassessed",
+                    minimum_fresnel_clearance_m=None, minimum_fresnel_clearance_ratio=None,
+                    terrain_failure_reason="diffraction_profile_unavailable")
+    slope = (hr-ht)/d
+    st = max((h-ht)/x for x,h in points)
+    clearances = [(ht+slope*x-h, math.sqrt(wavelength*x*(d-x)/d)) for x,h in points]
+    ratio = min(c/r for c,r in clearances)
+    clearance = min(c for c,r in clearances)
+    if st < slope:
+        nu = -math.sqrt(2)*ratio
+    else:
+        sr = max((h-hr)/(d-x) for x,h in points)
+        denom = st+sr
+        if denom <= 0:
+            nu = -math.sqrt(2)*ratio
+        else:
+            x = (hr-ht+sr*d)/denom
+            if not 0 < x < d:
+                nu = -math.sqrt(2)*ratio
+            else:
+                nu = (ht+st*x-(ht+slope*x))*math.sqrt(2*d/(wavelength*x*(d-x)))
+    j = 0.0 if nu <= -0.78 else 6.9+20*math.log10(math.sqrt((nu-0.1)**2+1)+nu-0.1)
+    loss = j+(1-math.exp(-j/6))*(10+0.02*d/1000)
+    return dict(geometric_los=clearance>=0,
+                fresnel_status=("geometric_los_blocked" if clearance<0 else
+                    "sufficient_fresnel_clearance" if ratio>=clearance_fraction else "insufficient_fresnel_clearance"),
+                minimum_fresnel_clearance_m=clearance, minimum_fresnel_clearance_ratio=ratio,
+                terrain_failure_reason=None, diffraction_loss_db=loss)

@@ -71,7 +71,7 @@
       <span><i class="mk-repeater" aria-hidden="true"></i>Existing repeater</span>
        <span><i class="mk-coverage" aria-hidden="true"></i>Modelled RF coverage (proposed pass)</span>
        <span><i style="background:#38BDF8" aria-hidden="true"></i>Existing RF pass</span>
-       <span><i style="background:#F59E0B" aria-hidden="true"></i>Modelled crossover</span>
+       <span><i style="background:#A855F7" aria-hidden="true"></i>Modelled crossover</span>
       <span><i class="mk-pass" aria-hidden="true"></i>Screened path pass</span>
       <span><i class="mk-fail" aria-hidden="true"></i>Screened path fail</span>
       <span><i class="mk-unknown" aria-hidden="true"></i>Unknown path</span>
@@ -115,17 +115,17 @@
      <h2>Coverage &amp; compare</h2>
      <p>Selected candidate: theoretical RF inspection only. Nearby receptions are receiver observations, not proof of the proposed site's performance.</p>
       <div class="compare-controls" aria-label="Existing network comparison">
-        <p class="hint">Choose directory repeaters to model as <strong>assumed active</strong>. Published coordinates and 10 m antenna height are assumptions, not confirmed activity or connectivity. Select up to five.</p>
+        <p class="hint">Network-aware planning selects up to five repeaters with recent reception evidence automatically. Manual selection overrides the comparison only, not ranking. Published coordinates and 10 m antenna height remain assumptions; onward connectivity is unverified.</p>
         <label for="compareRepeaterSearch">Existing repeater search</label>
         <input id="compareRepeaterSearch" type="search" placeholder="Search name or public key" autocomplete="off">
-        <div class="compare-row"><button id="compareNearest" type="button">Use nearest 3 (assumed active)</button><button id="compareClear" type="button">Clear selection</button></div>
+        <div class="compare-row"><button id="compareNearest" type="button">Use nearest 3 (assumed active)</button><button id="compareEvidence" type="button">Restore evidence selection</button><button id="compareClear" type="button">Clear selection</button></div>
         <div id="compareRepeaterList" class="compare-repeater-list" role="group" aria-label="Existing repeater selection"></div>
         <p id="compareSelectionStatus" class="hint" role="status">No active-network scenario selected. Existing coverage remains unknown.</p>
         <label for="compareScope">Assessment extent</label>
         <select id="compareScope"><option value="local">Local site (20 × 20 km maximum, 1 km cells)</option><option value="area">Full planning boundary (adaptive grid)</option></select>
         <div class="compare-key" aria-label="Coverage classification legend">
           <span><i style="background:#38BDF8"></i>Existing pass</span><span><i style="background:#00E599"></i>Proposed pass*</span>
-          <span><i style="background:#F59E0B"></i>Overlap</span><span><i style="background:#64748B"></i>Unresolved</span>
+          <span><i style="background:#A855F7"></i>Overlap</span><span><i style="background:#64748B"></i>Unresolved</span>
         </div>
         <p class="hint">* Green is definite additional coverage only where existing coverage is a modelled fail. Dashed borders mean the existing state is unresolved.</p>
         <div class="compare-row"><label><input id="compareShowExisting" type="checkbox" checked> Existing</label><label><input id="compareShowProposed" type="checkbox" checked> Proposed</label><label><input id="compareShowOverlap" type="checkbox" checked> Crossover</label><label><input id="compareShowUnknown" type="checkbox"> Unresolved</label></div>

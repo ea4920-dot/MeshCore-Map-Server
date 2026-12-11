@@ -62,6 +62,10 @@ def run(config, database, *, pool_size=6, heights=(5, 8, 12), max_height=12,
             'Only completed RF assessments contribute to the optimiser; resource budgets can bias results.',
             'Wide-area planning may use a coarser screening grid; separate site inspection remains 1 km.',
             'Access, permission, cost and mast feasibility are not established.']}
+    if 'network_aware' in assessed:
+        report['network_aware'] = assessed['network_aware']
+        report['limitations'] = [x for x in report['limitations'] if not x.startswith('Backhaul, where enabled')]
+        report['limitations'].append('Ranking prioritises modelled evidence-supported backhaul; alternatives are local potential only, not connected gain. No verified onward connectivity.')
     for rank, selected in enumerate(practical['selected'], 1):
         report['recommendations'].append({
             'rank': rank, 'site_id': selected['site_id'], 'lat': selected['lat'],
@@ -71,6 +75,13 @@ def run(config, database, *, pool_size=6, heights=(5, 8, 12), max_height=12,
             'height_retained_fraction': selected['height_retained_fraction'],
             'backhaul_state': 'not_assessed', 'antenna_gain_assessment': 'not_assessed'})
 
+    if 'network_aware' in assessed:
+        by_option = {(o['site_id'], o['height_m']): o for o in options}
+        for site in report['recommendations']:
+            site['network_backhaul'] = by_option[(site['site_id'], site['height_m'])]['network_backhaul']
+            state = site['network_backhaul'].get('state')
+            site['backhaul_state'] = {'pass': 'modelled_pass_unverified', 'fail': 'modelled_fail_requires_relay'}.get(state, 'unknown_unverified')
+            site['coverage_basis'] = by_option[(site['site_id'], site['height_m'])]['coverage_basis']
     if with_backhaul and report['recommendations']:
         from benchmark_c3h2 import run as assess_backhaul
         assessed_sites = []

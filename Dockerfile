@@ -9,6 +9,8 @@ WORKDIR /build
 COPY rust/meshcore_rf_native/Cargo.toml rust/meshcore_rf_native/Cargo.lock rust/meshcore_rf_native/pyproject.toml ./
 COPY rust/meshcore_rf_native/src ./src
 RUN maturin build --release --locked --interpreter python --out /wheels
+COPY vendor/crc1812 /build/crc1812
+RUN sh /build/crc1812/build.sh
 
 FROM python:3.12-slim-bookworm
 
@@ -26,6 +28,9 @@ RUN apt-get update \
 COPY --from=native-builder /wheels /wheels
 RUN pip install --no-cache-dir /wheels/*.whl && rm -rf /wheels
 
+COPY crc_propagation.py .
+COPY --from=native-builder /build/crc1812/libmeshcore_p1812.so ./vendor/crc1812/
+COPY vendor/crc1812/LICENSE.txt vendor/crc1812/LICENSE-3RD-PARTY.txt vendor/crc1812/NOTICE.txt ./vendor/crc1812/
 COPY app.py .
 COPY coverage.py .
 COPY location_lab.py .

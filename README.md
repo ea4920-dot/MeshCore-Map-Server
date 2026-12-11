@@ -332,3 +332,51 @@ coordinates and test both endpoints of estimated antenna-height ranges. Public
 requests continue using published directory coordinates. See
 [README_D2_RF_INTEGRATION.md](README_D2_RF_INTEGRATION.md). This does not
 verify a working radio link or change site ranking.
+
+## Experimental network-aware planning — CRC-Covlib v0.1
+
+The repeater planner now supports CRC-Covlib's native ITU-R
+P.1812-7 propagation model alongside the existing strict
+terrain and Fresnel screening model.
+
+### Features
+
+- Evidence-supported selection of existing repeaters.
+- Network-aware candidate ranking and backhaul assessment.
+- Terrain-aware propagation loss calculations.
+- Bidirectional RF link budgets.
+- Terrain-adjusted wardriving RSSI calibration.
+- Configurable minimum RF reliability margin.
+- Existing, overlapping and additional coverage comparison.
+- Retained Rust acceleration and terrain profile caching.
+
+### Experimental Docker configuration
+
+| Environment variable | Value |
+|---|---|
+| RF_PROPAGATION_MODEL | crc_p1812 |
+| RF_CRC_MIN_MARGIN_DB | 10 |
+| RF_C3_NETWORK_AWARE | 1 |
+| RF_C3_PROFILE_CACHE | 1 |
+| RF_NATIVE_GEOMETRY | 1 |
+| RF_NUMERIC_ENGINE | rust |
+| RF_GEOMETRY_SIMD | 0 |
+| RF_C3_WORKERS | 1 |
+| COVERAGE_TERRAIN_WORK_UNITS | 800000 |
+
+Recommended container limits: two CPU cores and 1 GiB RAM.
+
+The legacy propagation model remains available through
+RF_PROPAGATION_MODEL=strict.
+
+### Validation and limitations
+
+The strict-mode regression suite and dedicated CRC propagation
+tests have passed locally. Real-world propagation accuracy and
+production resource consumption remain under evaluation.
+
+Predicted coverage and backhaul are conditional modelling
+results, not verified communication outcomes. Building and
+vegetation losses are not yet explicitly modelled. The 10 dB
+reliability reserve is experimental.
+

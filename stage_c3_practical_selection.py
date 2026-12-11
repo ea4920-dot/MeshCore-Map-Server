@@ -55,13 +55,17 @@ def select_practical_installations(options, weights, *, top_n=5, max_height_m=15
             by_site.setdefault(sid,[]).append((weighted,area,h,option,passed))
         choices=[]
         for sid, variants in by_site.items():
+            variants = [v for v in variants if v[0] > 0]
+            if not variants: continue
+            priority = min(v[3].get("network_priority", 0) for v in variants)
+            variants = [v for v in variants if v[3].get("network_priority", 0) == priority]
             best = max(v[0] for v in variants)
             if best<=0: continue
             eligible=[v for v in variants if v[0] >= retain_fraction*best]
             chosen=min(eligible,key=lambda v:(v[2],-v[0],sid))
             choices.append((chosen[0],chosen[1],sid,chosen,best))
         if not choices: break
-        _,_,sid,(gain,area,h,option,passed),best = sorted(choices,key=lambda v:(-v[0],-v[1],v[2]))[0]
+        _,_,sid,(gain,area,h,option,passed),best = sorted(choices,key=lambda v:(v[3][3].get("network_priority", 0),-v[0],-v[1],v[2]))[0]
         selected.append({'site_id':sid,'lat':option['lat'],'lon':option['lon'],'height_m':h,
                          'marginal_modelled_local_area_m2':area,
                          'weighted_marginal_area_m2_equivalent':gain,

@@ -7,12 +7,29 @@ import sqlite3
 from stage_c3_planner_policy import public_planner_budget
 
 
+def backhaul_assessment_status(report):
+    if 'network_aware' not in report:
+        return 'not_assessed_in_web_request'
+    selected = set(report['network_aware'].get('selected_ids') or ())
+    if not selected:
+        return 'insufficient_evidence'
+    paths = [site.get('network_backhaul') or {} for site in report.get('recommendations', [])]
+    if any(path.get('state') == 'pass' and path.get('preferred_repeater_id') in selected
+           for path in paths):
+        return 'modelled_evidence_supported'
+    if paths and all(path.get('state') == 'fail' and
+                     path.get('screened_target_count', 0) >= len(selected)
+                     for path in paths):
+        return 'no_viable_backhaul'
+    return 'insufficient_evidence'
+
+
 def prepare_public_report(report, *, area_limit_km2, frequency_mhz, tx_power_dbm):
     """Remove experimental payload and annotate bounded, unverified results."""
     report.pop('experiment', None)
     report['status'] = 'modelled_not_verified'
     report['planner_engine'] = 'C3'
-    report['backhaul_assessment'] = 'not_assessed_in_web_request'
+    report['backhaul_assessment'] = backhaul_assessment_status(report)
     report['recommendation_status'] = 'modelled_not_verified'
     report['area_limit_km2'] = area_limit_km2
     report['resource_policy'] = public_planner_budget()

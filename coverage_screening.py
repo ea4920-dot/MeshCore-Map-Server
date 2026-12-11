@@ -5,6 +5,7 @@ repeater is active or that packets will be delivered.
 """
 
 import math
+import os
 from collections.abc import Mapping
 
 from coverage_analysis import geographical_distance_m
@@ -306,6 +307,8 @@ def _terrain_result(
         "minimum_fresnel_clearance_m": minimum_clearance,
         "minimum_fresnel_clearance_ratio": minimum_ratio,
         "terrain_failure_reason": failure_reason,
+        "diffraction_loss_db": result.get("diffraction_loss_db"),
+        "basic_transmission_loss_db": result.get("basic_transmission_loss_db"),
     }
 
 
@@ -385,6 +388,13 @@ def screen_radio_path(
         margin_threshold = _finite_number(
             "required_link_margin_db", required_link_margin_db
         )
+
+    # Explicit reliability reserve, not an empirical clutter correction.
+    if os.environ.get("RF_PROPAGATION_MODEL") == "crc_p1812" and margin_threshold is not None:
+        reserve = float(os.environ.get("RF_CRC_MIN_MARGIN_DB", "10"))
+        if not math.isfinite(reserve) or not 0 <= reserve <= 40:
+            raise ValueError("RF_CRC_MIN_MARGIN_DB must be between 0 and 40")
+        margin_threshold = max(margin_threshold, reserve)
 
     fresnel_fraction = None
     if fresnel_clearance_fraction is not None:
@@ -530,14 +540,49 @@ def screen_radio_path(
             active_budget,
             deadline,
         )
-    if terrain["geometric_los"] is False:
-        failure_reasons.append("geometric_los_blocked")
-    if (
-        fresnel_fraction is not None
-        and frequency is not None
-        and terrain["fresnel_status"] == "insufficient_fresnel_clearance"
-    ):
-        failure_reasons.append("insufficient_fresnel_clearance")
+    crc_mode = os.environ.get("RF_PROPAGATION_MODEL") == "crc_p1812"
+    diffraction_mode = os.environ.get("RF_PROPAGATION_MODEL") == "bullington"
+    loss = terrain.get("diffraction_loss_db")
+    if crc_mode:
+        basic = terrain.get("basic_transmission_loss_db")
+        if basic is None or path_loss is None:
+            unassessed_reasons.append("crc_profile_unavailable")
+        else:
+            failure_reasons = [r for r in failure_reasons if not r.endswith("_link_margin_below_threshold")]
+            for name, result in directional_results.items():
+                if result["link_margin_db"] is not None:
+                    adjustment = basic - path_loss
+                    result["predicted_received_power_dbm"] -= adjustment
+                    result["link_margin_db"] -= adjustment
+                    result["basic_transmission_loss_db"] = basic
+                    if margin_threshold is not None:
+                        result["margin_satisfied"] = result["link_margin_db"] >= margin_threshold
+                        if not result["margin_satisfied"]:
+                            failure_reasons.append(f"{name}_link_margin_below_threshold")
+    elif diffraction_mode and loss is not None:
+        loss = _finite_number("diffraction_loss_db", loss)
+        if loss < 0:
+            raise ValueError("negative diffraction loss")
+        for name, result in directional_results.items():
+            if result["link_margin_db"] is not None:
+                result["predicted_received_power_dbm"] -= loss
+                result["link_margin_db"] -= loss
+                result["diffraction_loss_db"] = loss
+                if margin_threshold is not None:
+                    result["margin_satisfied"] = result["link_margin_db"] >= margin_threshold
+                    if not result["margin_satisfied"]:
+                        failure_reasons.append(f"{name}_link_margin_below_threshold")
+    elif diffraction_mode:
+        unassessed_reasons.append("diffraction_profile_unavailable")
+    else:
+        if terrain["geometric_los"] is False:
+            failure_reasons.append("geometric_los_blocked")
+        if (
+            fresnel_fraction is not None
+            and frequency is not None
+            and terrain["fresnel_status"] == "insufficient_fresnel_clearance"
+        ):
+            failure_reasons.append("insufficient_fresnel_clearance")
     if terrain["terrain_failure_reason"] is not None:
         unassessed_reasons.append(terrain["terrain_failure_reason"])
     elif terrain["geometric_los"] is None:
@@ -651,5 +696,11 @@ def _result(
         "terrain_failure_reason": terrain["terrain_failure_reason"],
         "terrain_work_remaining": budget.remaining,
         "communication_outcome_confirmed": False,
-        "assumptions": (*RF_MODEL_ASSUMPTIONS, *_SCREENING_ASSUMPTIONS),
+        "assumptions": (("CRC-Covlib P.1812-7; inland terrain only; 50% time/location; assumed DN=40, N0=320; terrain-only; configured minimum reliability reserve; endpoint losses may include residual calibration.",) if os.environ.get("RF_PROPAGATION_MODEL") == "crc_p1812" else (*RF_MODEL_ASSUMPTIONS, *_SCREENING_ASSUMPTIONS) if os.environ.get("RF_PROPAGATION_MODEL") != "bullington" else (
+            "Basic ITU-R P.526 Bullington diffraction; k=1; not delta-Bullington.",
+            "Fresnel clearance is diagnostic; diffraction-adjusted margin determines viability.",
+            "Clutter, fading and interference are not modelled; field verification required.")),
+        **({"basic_transmission_loss_db": terrain.get("basic_transmission_loss_db"), "propagation_model": "crc_p1812"} if os.environ.get("RF_PROPAGATION_MODEL") == "crc_p1812" else {}),
+        **({"diffraction_loss_db": terrain.get("diffraction_loss_db"), "propagation_model": "bullington"}
+           if os.environ.get("RF_PROPAGATION_MODEL") == "bullington" else {}),
     }

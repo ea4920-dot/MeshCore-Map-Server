@@ -82,11 +82,12 @@ def choose_installations(options, weights, *, top_n=5, max_height_m=15, min_gain
             weighted = sum(baseline[c] * weights.get(c, 1.0) for c in new)
             area = sum(baseline[c] for c in new)
             # Prefer lower height for identical gain, then deterministic site ID.
-            ranked.append((-weighted, -area, option['height_m'], option['site_id'], option, passed))
+            if weighted <= min_gain_m2: continue
+            ranked.append((option.get('network_priority', 0), -weighted, -area, option['height_m'], option['site_id'], option, passed))
         if not ranked:
             break
-        ranked.sort(key=lambda x: x[:4])
-        neg_weighted, neg_area, _, _, chosen, passed = ranked[0]
+        ranked.sort(key=lambda x: x[:5])
+        _, neg_weighted, neg_area, _, _, chosen, passed = ranked[0]
         if -neg_weighted <= min_gain_m2:
             break
         selected.append({

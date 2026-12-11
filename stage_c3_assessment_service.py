@@ -10,6 +10,11 @@ import math
 import os
 import sqlite3
 import time
+import re
+from statistics import median
+from coverage import build_index, classify
+from location_lab import distance_km
+from rf_link_budget import free_space_path_loss_db
 from pathlib import Path
 
 from coverage_screening import create_terrain_work_budget
@@ -20,6 +25,9 @@ from stage_c3_current_evidence import load_bounded_observations, filter_current_
 from stage_c3_candidate_pool import propose_candidate_pool
 from stage_b_evidence_weights import assign_evidence_weights
 from stage_c3_fixed_optimizer import choose_installations
+from stage_c3_backhaul_evidence import classify_directory_evidence
+from repeater_planner import summarize_observed_repeaters, _parse_time
+from stage_c3_current_evidence import _survey_key, CURRENT_DAYS
 from stage_c3_screening_policy import target_screening_cells, screening_policy_name
 
 
@@ -28,6 +36,112 @@ class _RequestProfileCache(dict):
     def __init__(self):
         super().__init__()
         self.sample_count = 0
+
+
+def network_scenario(observations, directory, nearby, bounds, settings, now=None):
+    """Bounded recent probabilistic matches; never infer verified connectivity."""
+    now = time.time() if now is None else now
+    rows = []
+    for row in observations:
+        stamp = _parse_time(row.get('ts'))
+        survey = _survey_key(row)
+        if stamp is None or not now-CURRENT_DAYS*86400 <= stamp <= now or survey is None:
+            continue
+        rows.append(dict(row, session_id=repr(survey)))
+    summary = summarize_observed_repeaters(rows, directory, bounds)
+    classified = classify_directory_evidence(directory, summary)['repeaters']
+    supported = {r['public_key']: r for r in classified
+                 if r['evidence_tier'] == 'repeated_probabilistic_last_hop_evidence'}
+    explicit = settings.get('active_repeater_ids')
+    eligible = [r['public_key'] for r in nearby if r['public_key'] in supported
+                and re.fullmatch('[0-9a-f]{64}', r['public_key'])
+                and (explicit is None or r['public_key'] in explicit)]
+    ids = eligible[:5]
+    return ids, {'policy': 'recent_repeated_probabilistic_last_hop',
+                 'eligible_count': len(eligible), 'selected_ids': ids,
+                 'ambiguous_observations': summary['ambiguous_observations'],
+                 'coverage_scope': 'up to five evidence-supported nearby repeaters',
+                 'verified_connectivity': False,
+                 'selected_repeaters': [{'public_key': k, 'name': supported[k]['name']} for k in ids]}
+
+
+def calibrate_existing_profiles(observations, directory, ids, settings, bounds, now=None, terrain_loss=None):
+    """Conservative excess-loss estimate from positive probabilistic receptions.
+
+    Equal weight per survey and 250 m spatial bin; no inference from silence.
+    This is a free-space residual, not a fitted terrain propagation model.
+    """
+    now = time.time() if now is None else now
+    receiver = settings.get('receiver_radio_profile') or {}
+    profiles = {key: settings.get('existing_radio_profiles', {}).get(key, receiver) for key in ids}
+    records = {r['public_key']: r for r in directory if r['public_key'] in ids}
+    index = build_index(directory)
+    bins = {key: {} for key in ids}
+    terrain_cache = {}
+    for row in observations:
+        if row.get('kind') != 'packet' or not row.get('survey_id'):
+            continue
+        stamp = _parse_time(row.get('ts'))
+        if stamp is None or not now-CURRENT_DAYS*86400 <= stamp <= now:
+            continue
+        key = classify(row.get('payload_hex'), index).get('repeater_key')
+        if key not in bins:
+            continue
+        try:
+            lat, lon, rssi, accuracy = (float(row[k]) for k in ('lat','lon','rssi','gps_accuracy_m'))
+            if not all(map(math.isfinite, (lat,lon,rssi,accuracy))) or not 0 < accuracy <= 50 or not -160 <= rssi <= 0:
+                continue
+            if not bounds['south'] <= lat <= bounds['north'] or not bounds['west'] <= lon <= bounds['east']:
+                continue
+            rec = records[key]
+            distance = distance_km(lat, lon, float(rec['lat']), float(rec['lon'])) * 1000
+            if not 250 <= distance <= 60000:
+                continue
+            profile = profiles[key]
+            cell = (math.floor(lat*444), math.floor(lon*444*math.cos(math.radians((bounds['south']+bounds['north'])/2))))
+            if terrain_loss is None:
+                path_loss = free_space_path_loss_db(distance, settings['radio_frequency_mhz']*1e6)
+            else:
+                cache_key = (key, lat, lon)
+                if cache_key not in terrain_cache:
+                    if len(terrain_cache) >= 80:
+                        continue
+                    path_loss = terrain_loss(rec, lat, lon)
+                    terrain_cache[cache_key] = path_loss
+                path_loss = terrain_cache[cache_key]
+                if path_loss is None:
+                    continue
+            predicted = (profile['transmit_power_dbm'] + profile['transmit_antenna_gain_dbi']
+                         - profile['transmit_system_loss_db'] + receiver['receive_antenna_gain_dbi']
+                         - receiver['receive_system_loss_db'] - path_loss)
+            bins[key].setdefault((row['survey_id'], cell), []).append(predicted-rssi)
+        except (KeyError, TypeError, ValueError, OverflowError):
+            continue
+    report = {}
+    for key in ids:
+        groups = bins[key]
+        surveys = {s for s,c in groups}
+        cells = {c for s,c in groups}
+        loss = 0.0
+        profile = profiles[key]
+        applied = len(surveys)>=2 and len(cells)>=4 and len(groups)>=6 and bool(profile)
+        if applied:
+            loss = round(max(0.0, min(30.0, median([median([median(v) for (s,c),v in groups.items() if s==survey]) for survey in surveys]))), 2)
+            profile = dict(profile)
+            # Treat the residual as reciprocal excess loss, not measured antenna gain.
+            for field in ('transmit_system_loss_db','receive_system_loss_db'):
+                profile[field] = min(200.0, profile[field]+loss)
+            profiles[key] = profile
+        report[key] = {'status':'estimated' if applied else 'insufficient_evidence', 'excess_loss_db':loss,
+                       'survey_count':len(surveys), 'spatial_bin_count':len(cells), 'sample_count':sum(map(len,groups.values())), 'basis': 'terrain_residual' if terrain_loss is not None else 'free_space_residual'}
+    return profiles, report
+
+def connected_cells(cells, backhaul, weights):
+    """Reward modelled gaps and observed weak cells, never unresolved cells alone."""
+    return {c['cell_id']: [c['area_m2'], 'pass' if backhaul == 'pass'
+            and c['proposed_local_state'] == 'pass'
+            and (c['existing_state'] == 'fail' or (c['existing_state'] == 'pass' and weights.get(c['cell_id'], 1) > 1))
+            else 'fail'] for c in cells}
 
 
 def assess_fixed_pool(config, db_path, *, validate_assessment_request, open_terrain,
@@ -86,12 +200,57 @@ def assess_fixed_pool(config, db_path, *, validate_assessment_request, open_terr
     evidence = dict(evidence, targets=[t for t in evidence['targets']
                                       if t.get('category') != 'uncertain_survey'])
     repeaters = _valid_directory_positions(directory, bounds, planning['max_radius_km'])
+    network_mode = os.environ.get('RF_C3_NETWORK_AWARE') == '1'
+    network = None
+    calibration_work = 0
+    calibration_start = time.monotonic()
+    if network_mode:
+        ids, network = network_scenario(observations, directory, repeaters, bounds, settings)
+        settings = dict(settings, active_repeater_ids=ids or None,
+                        existing_antenna_height_m=planning.get('existing_height_m', 10.0),
+                        existing_radio_profiles={key: settings.get('existing_radio_profiles', {}).get(key,
+                            settings.get('receiver_radio_profile')) for key in ids}, direction='bidirectional')
+        if os.environ.get('RF_PROPAGATION_MODEL') == 'crc_p1812':
+            from repeater_planner import _los_analysis
+            cap = min(100000, max(1, total_work // 10))
+            budget = create_terrain_work_budget(maximum=cap)
+            deadline = calibration_start + min(0.5, total_seconds / 10)
+            with ExitStack() as calibration_stack:
+                datasets, _, _ = open_terrain(terrain_directory())
+                for ds in datasets:
+                    calibration_stack.callback(ds.close)
+                def terrain_loss(rec, lat, lon):
+                    if not budget.check_deadline(deadline):
+                        return None
+                    result = _los_analysis(datasets, (float(rec['lat']), float(rec['lon'])),
+                        (lat, lon), settings['existing_antenna_height_m'],
+                        settings['receiver_antenna_height_m'],
+                        radio_frequency_mhz=settings['radio_frequency_mhz'],
+                        budget=budget, deadline=deadline)
+                    return result.get('basic_transmission_loss_db')
+                profiles, calibration = calibrate_existing_profiles(observations, directory, ids, settings, bounds, terrain_loss=terrain_loss)
+            calibration_work = cap - budget.remaining
+        elif os.environ.get('RF_PROPAGATION_MODEL') == 'bullington':
+            profiles = settings['existing_radio_profiles']
+            calibration = {key: {'status': 'deferred_diffraction_residual', 'excess_loss_db': 0.0} for key in ids}
+        else:
+            profiles, calibration = calibrate_existing_profiles(observations, directory, ids, settings, bounds)
+        settings['existing_radio_profiles'] = profiles
+        network['coverage_calibration'] = calibration
+        network['existing_radio_profiles'] = profiles
+        network['calibration_note'] = 'Conservative free-space RSSI residual; positive receptions only; reciprocal excess loss assumed; terrain screening unchanged.'
+        if os.environ.get('RF_PROPAGATION_MODEL') == 'crc_p1812':
+            network['calibration_note'] = 'Bounded P.1812 RSSI residual; positive receptions only; reciprocal excess loss assumed; insufficient samples remain uncalibrated.'
+            network['calibration_work_units'] = calibration_work
+        elif os.environ.get('RF_PROPAGATION_MODEL') == 'bullington':
+            network['calibration_note'] = 'Free-space calibration disabled to avoid double counting diffraction; terrain-residual calibration pending.'
     fixed_pool = propose_candidate_pool(planning, evidence['targets'], repeaters, pool_size=pool_size)['candidate_pool']
     options, incomplete, skipped = [], [], []
-    spent = 0
-    start = time.monotonic()
+    spent = calibration_work
+    start = calibration_start if network_mode and os.environ.get("RF_PROPAGATION_MODEL") == "crc_p1812" else time.monotonic()
     profile_cache = (_RequestProfileCache()
                      if os.environ.get("RF_C3_PROFILE_CACHE") == "1" else None)
+    network_options = {}
     reference = None
     reference_cells = None
     parallel = os.environ.get("RF_C3_WORKERS") == "2"
@@ -103,11 +262,11 @@ def assess_fixed_pool(config, db_path, *, validate_assessment_request, open_terr
                 stack.callback(ds.close)
             cache = profile_cache if lane == 0 else (
                 _RequestProfileCache() if profile_cache is not None else None)
-            lanes.append((datasets, terrain_status, terrain_warning, cache))
+            lanes.append((datasets, terrain_status, terrain_warning, cache, {}))
         executor = stack.enter_context(ThreadPoolExecutor(max_workers=2)) if parallel else None
 
         def evaluate(site, height, cap, deadline, lane):
-            datasets, terrain_status, terrain_warning, cache = lanes[lane]
+            datasets, terrain_status, terrain_warning, cache, existing_cache = lanes[lane]
             request = deepcopy(settings)
             request['proposed_repeater']['coordinates'] = [site['lat'], site['lon']]
             request['proposed_repeater']['antenna_height_m'] = height
@@ -118,7 +277,7 @@ def assess_fixed_pool(config, db_path, *, validate_assessment_request, open_terr
             result = assess_coverage(
                 request, directory_rows=directory, datasets=datasets,
                 terrain_status=terrain_status, terrain_warning=terrain_warning,
-                budget=budget, deadline=deadline, existing_state_cache={})
+                budget=budget, deadline=deadline, existing_state_cache=existing_cache if network_mode else {})
             return result, cap - budget.remaining
 
         def assessments():
@@ -177,9 +336,29 @@ def assess_fixed_pool(config, db_path, *, validate_assessment_request, open_terr
                 reference, reference_cells = baseline, cells
             elif reference != baseline:
                 raise ValueError('RF grid or existing network scenario differs between heights or sites')
+            if network_mode:
+                network_options[(site['id'], height)] = ([(c['cell_id'], c['area_m2'], c['existing_state'], c['proposed_local_state']) for c in cells], result.get('candidate_backhaul', {}))
             options.append({'site_id':site['id'],'lat':site['lat'],'lon':site['lon'],
                             'height_m':height,'cells':mapping})
     weights, diagnostics = assign_evidence_weights(reference_cells or [], evidence['targets'])
+    if network_mode:
+        for option in options:
+            cells, backhaul = network_options[(option['site_id'], option['height_m'])]
+            option['cells'] = connected_cells([dict(zip(('cell_id','area_m2','existing_state','proposed_local_state'), c)) for c in cells], backhaul.get('state'), weights)
+            option['network_backhaul'] = backhaul
+            option['network_priority'] = 0 if backhaul.get('state') == 'pass' else (2 if backhaul.get('state') == 'fail' else 1)
+            option['coverage_basis'] = 'conditional_gap_gain'
+            if option['network_priority'] or not network['selected_ids']:
+                # Unknown existing coverage is not an established gap. Retain local
+                # RF alternatives, explicitly separate from connected gain.
+                option['cells'] = {cid: [area, 'pass' if proposed == 'pass' and
+                    (existing != 'pass' or weights.get(cid, 1) > 1) else 'fail']
+                    for cid, area, existing, proposed in cells}
+                option['coverage_basis'] = 'local_potential_unverified'
+
+        network['complete_options_with_modelled_backhaul'] = sum(
+            o['network_backhaul'].get('state') == 'pass' for o in options)
+        network['complete_options'] = len(options)
     if evaluation_sink is not None:
         if not callable(evaluation_sink):
             raise ValueError("evaluation_sink must be callable")
@@ -199,9 +378,10 @@ def assess_fixed_pool(config, db_path, *, validate_assessment_request, open_terr
             'screening_grid_policy':screening_policy_name(approx_area_km2),
             'evidence_diagnostics':diagnostics,'observation_sampling':sampling,
             'current_evidence':current_diagnostics,'optimization':optimized,
+            **({'network_aware':network} if network_mode else {}),
             'limitations':['Historical rows are never proof of current weak reception; recent evidence needs independent repeated sessions.',
                            'Spatial and historical sampling is incomplete when observation cap is reached.',
-                           'No backhaul-based selection; assess chosen sites separately with C3-H2.',
+                           ('Backhaul screened against recent probabilistic matches; onward connectivity unverified.' if network_mode else 'No backhaul-based selection; assess chosen sites separately with C3-H2.'),
                            'No verified live repeater activity, RF reception or network connectivity.',
                            'Wide-area initial ranking uses budget-aware coarse RF screening; numerical results depend on grid resolution. Selected-site inspection is separate at 1 km.',
                            'Heuristic priority weights are not reception probabilities.',
