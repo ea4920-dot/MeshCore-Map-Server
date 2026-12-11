@@ -1,7 +1,10 @@
 services:
   meshmap:
     build: .
-    image: meshcore-map-server:0.2
+    image: meshcore-map-server:h7-local
+    cpus: 2.0
+    mem_limit: 1g
+    memswap_limit: 1g
     restart: unless-stopped
     ports:
       - "127.0.0.1:8080:8080"
@@ -9,6 +12,11 @@ services:
       UPLOAD_TOKEN: ${UPLOAD_TOKEN:?Set UPLOAD_TOKEN in .env}
       ALLOWED_ORIGIN: https://ea4920-dot.github.io
       DATA_DIR: /data
+      RF_C3_PROFILE_CACHE: "1"
+      RF_NATIVE_GEOMETRY: "1"
+      RF_NUMERIC_ENGINE: "rust"
+      RF_GEOMETRY_SIMD: "0"
+      RF_C3_WORKERS: "1"
     volumes:
       - ./data:/data
     healthcheck:

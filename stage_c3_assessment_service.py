@@ -3,9 +3,11 @@
 No Flask application imports, routes, writes, or implicit /data access.
 Callbacks must implement the existing application assessment contracts.
 """
-from contextlib import closing
+from contextlib import closing, ExitStack
+from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 import math
+import os
 import sqlite3
 import time
 from pathlib import Path
@@ -19,6 +21,13 @@ from stage_c3_candidate_pool import propose_candidate_pool
 from stage_b_evidence_weights import assign_evidence_weights
 from stage_c3_fixed_optimizer import choose_installations
 from stage_c3_screening_policy import target_screening_cells, screening_policy_name
+
+
+class _RequestProfileCache(dict):
+    """Bounded ground-profile reuse across options, never across requests."""
+    def __init__(self):
+        super().__init__()
+        self.sample_count = 0
 
 
 def assess_fixed_pool(config, db_path, *, validate_assessment_request, open_terrain,
@@ -81,56 +90,95 @@ def assess_fixed_pool(config, db_path, *, validate_assessment_request, open_terr
     options, incomplete, skipped = [], [], []
     spent = 0
     start = time.monotonic()
+    profile_cache = (_RequestProfileCache()
+                     if os.environ.get("RF_C3_PROFILE_CACHE") == "1" else None)
     reference = None
     reference_cells = None
-    datasets, terrain_status, terrain_warning = open_terrain(terrain_directory())
-    try:
-        # Give each site an initial assessment before spending work on lower heights.
-        for height in sorted(heights, reverse=True):
-            for site in fixed_pool:
-                remaining = total_work - spent
-                seconds = total_seconds - (time.monotonic() - start)
-                if remaining <= 0 or seconds <= 0:
-                    skipped.append({'site_id':site['id'],'height_m':height,'reason':'total_budget_exhausted'})
-                    continue
-                request = deepcopy(settings)
-                request['proposed_repeater'] = deepcopy(settings['proposed_repeater'])
-                request['proposed_repeater']['coordinates'] = [site['lat'],site['lon']]
-                request['proposed_repeater']['antenna_height_m'] = height
-                request['max_path_evaluations'] = 10000
-                cap = min(per_option_work, remaining)
-                budget = create_terrain_work_budget(maximum=cap)
-                result = assess_coverage(
-                    request, directory_rows=directory, datasets=datasets,
-                    terrain_status=terrain_status, terrain_warning=terrain_warning,
-                    budget=budget, deadline=time.monotonic()+min(seconds,10),
-                    existing_state_cache={})
-                spent += cap - budget.remaining
-                cells = result.get('cells')
-                complete = (result.get('status') == 'available' and
-                            (result.get('computation_limits') or {}).get('status') == 'not_reached' and
-                            isinstance(cells,list) and bool(cells))
-                if not complete:
-                    incomplete.append({'site_id':site['id'],'height_m':height,
-                                       'status':result.get('status'),
-                                       'computation_limits':result.get('computation_limits')})
-                    continue
-                mapping = {}
-                for cell in cells:
-                    cid = cell['cell_id']
-                    if cid in mapping:
-                        raise ValueError('duplicate RF cell ID')
-                    mapping[cid] = [cell['area_m2'],cell['proposed_local_state']]
-                baseline = {c['cell_id']:(c['area_m2'],c['existing_state']) for c in cells}
-                if reference is None:
-                    reference, reference_cells = baseline, cells
-                elif reference != baseline:
-                    raise ValueError('RF grid or existing network scenario differs between heights or sites')
-                options.append({'site_id':site['id'],'lat':site['lat'],'lon':site['lon'],
-                                'height_m':height,'cells':mapping})
-    finally:
-        for ds in datasets:
-            ds.close()
+    parallel = os.environ.get("RF_C3_WORKERS") == "2"
+    with ExitStack() as stack:
+        lanes = []
+        for lane in range(2 if parallel else 1):
+            datasets, terrain_status, terrain_warning = open_terrain(terrain_directory())
+            for ds in datasets:
+                stack.callback(ds.close)
+            cache = profile_cache if lane == 0 else (
+                _RequestProfileCache() if profile_cache is not None else None)
+            lanes.append((datasets, terrain_status, terrain_warning, cache))
+        executor = stack.enter_context(ThreadPoolExecutor(max_workers=2)) if parallel else None
+
+        def evaluate(site, height, cap, deadline, lane):
+            datasets, terrain_status, terrain_warning, cache = lanes[lane]
+            request = deepcopy(settings)
+            request['proposed_repeater']['coordinates'] = [site['lat'], site['lon']]
+            request['proposed_repeater']['antenna_height_m'] = height
+            request['max_path_evaluations'] = 10000
+            budget = create_terrain_work_budget(maximum=cap)
+            if cache is not None:
+                budget.c3_profile_cache = cache
+            result = assess_coverage(
+                request, directory_rows=directory, datasets=datasets,
+                terrain_status=terrain_status, terrain_warning=terrain_warning,
+                budget=budget, deadline=deadline, existing_state_cache={})
+            return result, cap - budget.remaining
+
+        def assessments():
+            nonlocal spent
+            for height in sorted(heights, reverse=True):
+                index = 0
+                while index < len(fixed_pool):
+                    site = fixed_pool[index]
+                    remaining = total_work - spent
+                    seconds = total_seconds - (time.monotonic() - start)
+                    if remaining <= 0 or seconds <= 0:
+                        skipped.append({'site_id':site['id'],'height_m':height,'reason':'total_budget_exhausted'})
+                        index += 1
+                        continue
+                    # Reserve two full caps before dispatch; neither worker can
+                    # consume the other's allowance. Near deadlines or the tail
+                    # of the budget, retain sequential admission.
+                    if (executor is not None and index + 1 < len(fixed_pool)
+                            and remaining >= 2 * per_option_work and seconds >= 10):
+                        pair = fixed_pool[index:index+2]
+                        deadline = time.monotonic() + 10
+                        futures = [executor.submit(evaluate, item, height,
+                                   per_option_work, deadline, (index+j)%2)
+                                   for j, item in enumerate(pair)]
+                        for item, future in zip(pair, futures):
+                            result, used = future.result()
+                            spent += used
+                            yield item, height, result
+                        index += 2
+                    else:
+                        cap = min(per_option_work, remaining)
+                        result, used = evaluate(site, height, cap,
+                            time.monotonic()+min(seconds,10), index%len(lanes))
+                        spent += used
+                        yield site, height, result
+                        index += 1
+
+        for site, height, result in assessments():
+            cells = result.get('cells')
+            complete = (result.get('status') == 'available' and
+                        (result.get('computation_limits') or {}).get('status') == 'not_reached' and
+                        isinstance(cells,list) and bool(cells))
+            if not complete:
+                incomplete.append({'site_id':site['id'],'height_m':height,
+                                   'status':result.get('status'),
+                                   'computation_limits':result.get('computation_limits')})
+                continue
+            mapping = {}
+            for cell in cells:
+                cid = cell['cell_id']
+                if cid in mapping:
+                    raise ValueError('duplicate RF cell ID')
+                mapping[cid] = [cell['area_m2'],cell['proposed_local_state']]
+            baseline = {c['cell_id']:(c['area_m2'],c['existing_state']) for c in cells}
+            if reference is None:
+                reference, reference_cells = baseline, cells
+            elif reference != baseline:
+                raise ValueError('RF grid or existing network scenario differs between heights or sites')
+            options.append({'site_id':site['id'],'lat':site['lat'],'lon':site['lon'],
+                            'height_m':height,'cells':mapping})
     weights, diagnostics = assign_evidence_weights(reference_cells or [], evidence['targets'])
     if evaluation_sink is not None:
         if not callable(evaluation_sink):

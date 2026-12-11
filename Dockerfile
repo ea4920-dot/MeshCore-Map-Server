@@ -1,5 +1,16 @@
+FROM rust:bookworm AS rust-toolchain
+FROM python:3.12-slim-bookworm AS native-builder
+COPY --from=rust-toolchain /usr/local/cargo /usr/local/cargo
+COPY --from=rust-toolchain /usr/local/rustup /usr/local/rustup
+ENV PATH=/usr/local/cargo/bin:$PATH RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo CARGO_BUILD_JOBS=2
+RUN apt-get update && apt-get install -y --no-install-recommends build-essential && rm -rf /var/lib/apt/lists/*
+RUN pip install --no-cache-dir maturin==1.16.0
+WORKDIR /build
+COPY rust/meshcore_rf_native/Cargo.toml rust/meshcore_rf_native/Cargo.lock rust/meshcore_rf_native/pyproject.toml ./
+COPY rust/meshcore_rf_native/src ./src
+RUN maturin build --release --locked --interpreter python --out /wheels
 
-FROM python:3.12-slim
+FROM python:3.12-slim-bookworm
 
 WORKDIR /app
 ENV PYTHONPATH=/app
@@ -11,6 +22,9 @@ RUN apt-get update \
     && pip install --no-cache-dir --only-binary=:all: -r requirements.txt \
     && useradd -u 10001 -m appuser \
     && rm -rf /var/lib/apt/lists/*
+
+COPY --from=native-builder /wheels /wheels
+RUN pip install --no-cache-dir /wheels/*.whl && rm -rf /wheels
 
 COPY app.py .
 COPY coverage.py .

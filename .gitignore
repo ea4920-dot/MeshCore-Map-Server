@@ -19,3 +19,9 @@ compose.synthetic.yaml
 meshcore-synthetic-*
 wardriver-local-test-upload.json
 .aider*
+
+**/target/
+*.stage*-backup
+*.stage*-new
+benchmarks/h6-results/
+*.prof

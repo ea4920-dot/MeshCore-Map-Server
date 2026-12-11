@@ -63,7 +63,7 @@ jobs:
         run: |
           docker build -t meshcore-map-server:coverage-analysis-smoke .
           docker run --rm --entrypoint python meshcore-map-server:coverage-analysis-smoke \
-            -c "import app; import coverage_analysis; print('Docker imports OK')"
+            -c "import app; import coverage_analysis; import _meshcore_rf_native as rf; print('Docker imports OK', rf.cpu_geometry_features())"
 
       - name: Smoke test container HTTP health and frontend assets
         run: |

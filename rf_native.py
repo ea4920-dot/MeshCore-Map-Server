@@ -77,3 +77,17 @@ def native_los_profile(
         'minimum_fresnel_clearance_ratio': min_ratio,
         'terrain_failure_reason': None,
     }
+
+
+def geometry_pixels(inverse, xs, ys):
+    """Opt-in native affine batch; preserve portable reference fallback."""
+    if os.environ.get('RF_NATIVE_GEOMETRY') == '1' and len(xs) <= 2048:
+        try:
+            native = importlib.import_module('_meshcore_rf_native')
+            fn = native.affine_pixels
+        except (ImportError, AttributeError):
+            pass
+        else:
+            return fn(xs, ys, inverse.a, inverse.b, inverse.c,
+                      inverse.d, inverse.e, inverse.f)
+    return [inverse @ (x, y) for x, y in zip(xs, ys)]

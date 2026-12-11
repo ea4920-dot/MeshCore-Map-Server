@@ -25,3 +25,10 @@ README*
 index.html
 .github/
 *.zip
+
+**/target/
+benchmarks/
+*.prof
+
+*.stage*-backup
+*.stage*-new
