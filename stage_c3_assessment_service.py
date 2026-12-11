@@ -415,7 +415,13 @@ def assess_fixed_pool(config, db_path, *, validate_assessment_request, open_terr
                             'height_m':height,'cells':mapping,
                             'existing_margins': {c['cell_id']: c.get('existing_best_link_margin_db') for c in cells},
                             'cell_margins': {c['cell_id']: c.get('proposed_minimum_link_margin_db') for c in cells} if network_mode and os.environ.get('RF_PROPAGATION_MODEL') == 'crc_p1812' else {}})
-    weights, diagnostics = assign_evidence_weights(reference_cells or [], evidence['targets'])
+    weights, diagnostics = assign_evidence_weights(
+        reference_cells or generate_coverage_grid(
+            settings['boundary'], resolution,
+            max_cells=1000, include_geometry=True
+        )['cells'],
+        evidence['targets']
+    )
     if network_mode:
         for option in options:
             cells, backhaul = network_options[(option['site_id'], option['height_m'])]

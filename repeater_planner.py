@@ -1122,6 +1122,9 @@ def _evaluate_sampled_los_profile(
     }
 
 
+import os
+
+
 def _los_analysis(
     datasets,
     first,
@@ -1197,10 +1200,17 @@ def _los_analysis(
         fractions, elevations, cost = cached
         # Replay the original logical work charge. If insufficient, execute
         # the original path so partial charges and failure reasons stay intact.
-        if cost <= active_budget.remaining:
+        # CRC mode reuses sampled terrain without repeating raster work.
+        # Retain a bounded charge for processing the cached profile.
+        cached_cost = (
+            len(fractions)
+            if os.environ.get("RF_PROPAGATION_MODEL") == "crc_p1812"
+            else cost
+        )
+        if cached_cost <= active_budget.remaining:
             if not active_budget.check_deadline(deadline):
                 return _unassessed_los_analysis(active_budget)
-            active_budget.charge(cost)
+            active_budget.charge(cached_cost)
             return _evaluate_sampled_los_profile(
                 first, second, fractions, elevations, first_height, second_height,
                 radio_frequency_mhz, fresnel_clearance_fraction, calculate_fresnel,
