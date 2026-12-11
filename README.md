@@ -2,6 +2,50 @@
 
 A compatible update to the original WarDriver map server. It keeps the existing `/api/sessions` upload contract, session IDs, SQLite tables, and persistent `./data` directory.
 
+## C3 performance release candidate — `c3-performance-v1.0`
+
+This update accelerates the C3 area-based repeater recommendation endpoint (`POST /api/lab/plan/c3`). A bounded, request-local terrain profile cache reuses ground geometry across antenna-height assessments while retaining height-specific LOS/Fresnel evaluation and logical terrain work accounting. The optional Rust extension provides native RF calculations and affine geometry, with portable execution and optional runtime-selected AVX2 (x86-64) or NEON (ARM64). No GPU is required. Python execution remains available.
+
+### Measured performance
+
+The Swindon reference request uses an 11 × 11 candidate grid, 1 km screening cells, a 35 km maximum radius and five requested recommendations. Seven runs per configuration in ARM64 Linux Docker on an Apple Silicon Mac, with a two-CPU quota and 1 GiB memory limit, produced these median endpoint times:
+
+| Configuration | Median |
+| --- | ---: |
+| Baseline (optimisations disabled) | 2.940 s |
+| Terrain profile cache | 0.973 s |
+| Cache and native Rust | 0.838 s |
+| Native Rust with explicit SIMD | 0.874 s |
+| SIMD and two coverage workers | 0.839 s |
+
+The recommended native configuration was 3.51× faster (71.5% less time). Benchmark outputs were equivalent apart from elapsed-time metadata. Maximum reported process RSS across configurations was approximately 102 MiB; container peak accounting differed and is not used as a definitive peak measurement. Local regression testing reported 753 passing tests and 169 passing subtests (browser tests excluded). These are fixture-specific results, not a guarantee for other datasets, deadline-limited requests or Intel hardware. The original server request took 18.17 s; actual performance after deployment has not yet been measured.
+
+### Recommended container settings
+
+Merge these settings into the existing service; retain its authentication, ports, data volume and DEM configuration:
+
+```yaml
+environment:
+  RF_C3_PROFILE_CACHE: "1"
+  RF_NATIVE_GEOMETRY: "1"
+  RF_NUMERIC_ENGINE: "rust"
+  RF_GEOMETRY_SIMD: "0"
+  RF_C3_WORKERS: "1"
+cpus: 2.0
+mem_limit: 1g
+memswap_limit: 1g
+```
+
+The CPU quota limits aggregate CPU time to two CPU equivalents, not affinity to two specific physical cores. Docker `1g` is 1 GiB (1,073,741,824 bytes); the matching swap limit disallows additional swap where supported. Explicit SIMD and two coverage workers remain opt-in (`RF_GEOMETRY_SIMD=1`, `RF_C3_WORKERS=2`); neither demonstrated a compelling additional benefit on the tested Mac. The Intel Core i7-6700K supports AVX2, but container feature exposure and actual performance must be verified on that host. To disable the optimisations, set the cache, native geometry and SIMD flags to `0`, select `RF_NUMERIC_ENGINE=python`, and use one worker.
+
+### Build, publish and upgrade
+
+The Dockerfile builds the native extension from the locked Cargo dependencies and installs its Linux wheel into the Python 3.12 runtime. GitHub Actions **Publish Docker Image** publishes AMD64 and ARM64 images to `ghcr.io/ea4920-dot/meshcore-map-server`. After regression and image validation, run the workflow on the intended source branch with a unique image tag (proposed: `c3-performance-v1.0`). Wait for successful publication before changing Dockge. The proposed tag is not a claim that the image has already been published.
+
+For an existing Dockge deployment, back up the persistent data volume consistently with the application stopped, retain the existing upload token and volume mappings, and update only the image tag and intended environment/resource settings. Check `/health` and repeat a representative C3 request. Do not delete the persistent volume. If needed, restore the previous image tag and previous environment settings; restore the backup if an incompatible data change prevents rollback. For the existing deployment the previous image tag is `coverage-evidence-v1.1`.
+
+The existing RF modelling limitations, terrain budgets and cooperative deadlines still apply. Predicted coverage is not proof of connectivity. Native acceleration and caching do not change that distinction.
+
 ## Stage D4 development checkpoint (unreleased)
 
 Stage D4 adds read-only, bounded nearby-reception annotations to existing C3 site recommendations. These explain packet counts, D1 survey identities, GPS uncertainty, age and incomplete scans **without changing C3 rankings or treating receiver observations as proof of candidate-site RF coverage**. See `README_D4_PLANNER_EVIDENCE.md`. The published Stage D-RC2 image remains unchanged.
