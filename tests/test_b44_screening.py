@@ -44,8 +44,5 @@ def test_pass_area_counted_even_with_unknown_baseline():
 
 
 def test_exploration_renderer_renders_screening_without_replacing_existing_metrics():
-    html = (Path(__file__).resolve().parents[1] / 'templates' / 'index.html').read_text()
-    assert 'diagnosticById.get(item.id)?.screening' in html
-    assert 'No sampled RF cells passed' in html
-    assert 'item.local_pass_area_m2' in html
-    assert 'item.weighted_local_pass_area_m2' in html
+    from c3r1_ui_contracts import assert_contract
+    assert_contract("local_coverage")

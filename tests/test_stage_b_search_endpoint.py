@@ -111,10 +111,20 @@ class StageB3EndpointTests(unittest.TestCase):
         args, kwargs = self.calls[0]
         self.assertIsNone(args[3]['active_repeater_ids'])
 
-    def test_install_guard(self):
-        installer = (MODULE.parent / 'install_stage_b3_checkpoint3.py').read_text()
-        self.assertIn("source.count(marker) != 1", installer)
-        self.assertIn("'register_stage_b_search(' in source", installer)
+    def test_duplicate_registration_rejected(self):
+        with self.assertRaisesRegex(RuntimeError, 'already registered'):
+            self.module.register_stage_b_search(
+                self.app,
+                connect_readonly=lambda: self.db,
+                validate_coverage_assessment_request=lambda x: x,
+                run_coverage_assessment=lambda *a, **kw: {},
+                open_dem=lambda _: ([], 'available', None),
+                dem_directory=lambda: '/dem',
+                create_terrain_work_budget=lambda maximum: maximum,
+                terrain_work_units=800000,
+                time_limit_seconds=10,
+                max_total_paths=10000,
+            )
 
 
 if __name__ == '__main__':

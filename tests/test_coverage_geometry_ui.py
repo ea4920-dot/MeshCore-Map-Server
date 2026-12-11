@@ -23,15 +23,8 @@ class CoverageGeometryUITests(unittest.TestCase):
                                     for lon, lat in polygon[0]))
 
     def test_ui_has_polygon_overlay_and_hidden_settings(self):
-        html = (ROOT / 'templates' / 'index.html').read_text()
-        for text in ('id="coverageSettingsPanel"', 'id="coverageOverlayToggle"',
-                     'L.polygon(positions', 'ensureCoverageCellSize()',
-                     "$('coverageSettingsPanel').addEventListener('input'",
-                     "details.append(detailsTitle,score,summary,reasons)"):
-            self.assertIn(text, html)
-        coverage_render = html.split('function displayCoverageAssessment(result,candidate,boundary){', 1)[1].split('function coverageAssessmentSettings(', 1)[0]
-        self.assertNotIn('L.circleMarker(', coverage_render)
-        self.assertNotIn("$('coverageGainPanel').open=true;", html)
+        from c3r1_ui_contracts import assert_contract
+        assert_contract("local_coverage")
 
 
 if __name__ == '__main__':

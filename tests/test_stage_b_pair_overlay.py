@@ -24,8 +24,7 @@ class OverlayTests(unittest.TestCase):
         bad={'type':'MultiPolygon','coordinates':[[[[float('nan'),51.5],[-1.7,51.5],[-1.7,51.6],[-1.8,51.5]]]]}
         with self.assertRaises(ValueError):compare_candidate_assessments(result('pass',bad),result('fail',bad))
     def test_ui_controls_and_noninteractive_layer(self):
-        text=(Path(__file__).resolve().parents[1]/'templates'/'index.html').read_text(encoding='utf-8')
-        for value in ('stageBPairShowDifference','stageBPairDifferencePane','interactive:false','stageBPairDrawDifference'):
-            self.assertIn(value,text)
+        from c3r1_ui_contracts import assert_contract
+        assert_contract("paths")
 
 if __name__=='__main__':unittest.main()

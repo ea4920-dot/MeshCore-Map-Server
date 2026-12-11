@@ -1,4 +1,4 @@
-import os, json, sqlite3, hmac, math, time
+import os, json, sqlite3, hmac, math, time, re, unicodedata
 import tempfile
 from contextlib import closing
 from datetime import datetime, timezone
@@ -12,6 +12,13 @@ from coverage import (
     diagnose_route,
     normalize_directory,
 )
+from coverage_grid import generate_coverage_grid
+from stage_c3_current_evidence import load_bounded_observations
+from stage_d3_spatial_evidence import assess_spatial_coverage
+from stage_d2_locations import (ensure_schema as ensure_d2_location_schema,
+    validate_confirmation as validate_d2_confirmation, validate_key as validate_d2_key,
+    list_confirmations as list_d2_confirmations, save_confirmation as save_d2_confirmation,
+    withdraw_confirmation as withdraw_d2_confirmation)
 from repeater_sync import SOURCE_URL
 from location_lab import (
     MAX_ESTIMATE_OBSERVATIONS,
@@ -121,6 +128,20 @@ def init():
         CREATE INDEX IF NOT EXISTS obs_kind ON observations(kind);
         CREATE TABLE IF NOT EXISTS repeaters(public_key TEXT PRIMARY KEY,name TEXT NOT NULL,lat REAL,lon REAL);
         ''')
+        # D1: additive, idempotent migration. Existing session IDs and observations
+        # remain unchanged. Legacy rows retain NULL survey metadata.
+        existing = {row['name'] for row in c.execute('PRAGMA table_info(sessions)')}
+        for column, definition in (
+            ('survey_id', 'TEXT'),
+            ('segment_index', 'INTEGER'),
+            ('antenna_gain_dbi', 'REAL'),
+        ):
+            if column not in existing:
+                c.execute(f'ALTER TABLE sessions ADD COLUMN {column} {definition}')
+        ensure_d2_location_schema(c)
+        c.execute('''CREATE UNIQUE INDEX IF NOT EXISTS sessions_survey_segment
+                     ON sessions(survey_id, segment_index)
+                     WHERE survey_id IS NOT NULL AND segment_index IS NOT NULL''')
 init()
 
 @app.after_request
@@ -827,6 +848,44 @@ def terrain_status():
     return jsonify(available=False, filename=None)
 
 
+def validate_survey_metadata(obj, sid):
+    """Optional D1 upload extension; legacy payloads remain valid unchanged.
+
+    A survey is one Start Recording action, possibly split across uploads.
+    The survey_id equals the first segment's existing session ID. The nominal
+    antenna gain is self-reported equipment metadata, not measured RF evidence.
+    """
+    has_survey = 'survey_id' in obj
+    has_index = 'segment_index' in obj
+    if has_survey != has_index:
+        raise ValueError('survey_id and segment_index must be supplied together')
+    survey_id, segment_index = None, None
+    if has_survey:
+        survey_id = obj['survey_id']
+        segment_index = obj['segment_index']
+        # Receiver names may contain Unicode. Match the existing session-ID
+        # contract, but reject control/format characters and surrounding space.
+        # No regex ASCII-only restriction: IDs are always SQL parameters.
+        if (not isinstance(survey_id, str) or not 1 <= len(survey_id) <= 120
+                or survey_id != survey_id.strip() or not survey_id.isprintable()
+                or any(unicodedata.category(ch).startswith('C') for ch in survey_id)):
+            raise ValueError('Invalid survey_id')
+        if type(segment_index) is not int or not 0 <= segment_index <= 100000:
+            raise ValueError('Invalid segment_index')
+        if segment_index == 0 and sid != survey_id:
+            raise ValueError('The first segment session_id must equal survey_id')
+        if segment_index > 0 and sid == survey_id:
+            raise ValueError('The survey_id is reserved for segment zero')
+    gain = obj.get('antenna_gain_dbi')
+    if 'antenna_gain_dbi' in obj:
+        if not has_survey or type(gain) not in (int, float):
+            raise ValueError('Invalid antenna_gain_dbi')
+        if not math.isfinite(gain) or not -20 <= gain <= 30:
+            raise ValueError('Invalid antenna_gain_dbi')
+        gain = float(gain)
+    return survey_id, segment_index, gain
+
+
 @app.route('/api/sessions', methods=['POST', 'OPTIONS'])
 def upload():
     if request.method == 'OPTIONS': return Response(status=204)
@@ -838,6 +897,10 @@ def upload():
     if not isinstance(sid, str) or not 1 <= len(sid) <= 120 or not isinstance(packets, list) or not isinstance(track, list):
         return jsonify(error='Required: session_id string, packets array, track array'), 400
     if len(packets) + len(track) > 100000: return jsonify(error='Too many observations'), 413
+    try:
+        survey_id, segment_index, antenna_gain_dbi = validate_survey_metadata(obj, sid)
+    except ValueError as error:
+        return jsonify(error=str(error)), 400
     rows = []
     for kind, items in [('packet', packets), ('track', track)]:
         for item in items:
@@ -855,12 +918,89 @@ def upload():
                 return jsonify(error='payload_hex exceeds the supported text size'), 413
             node = str(item.get('node_id'))[:128] if item.get('node_id') else None
             rows.append((sid, kind, ts, lat, lon, rssi, snr, acc, payload, node))
-    with connect() as c:
-        if c.execute('SELECT id FROM sessions WHERE id=?', (sid,)).fetchone():
-            return jsonify(status='already_exists', session_id=sid), 200
-        c.execute('INSERT INTO sessions VALUES(?,?,?,?,?)', (sid, datetime.now(timezone.utc).isoformat(), str(obj.get('source', 'WarDriver'))[:100], len(packets), len(track)))
-        c.executemany('INSERT INTO observations(session_id,kind,ts,lat,lon,rssi,snr,accuracy,payload_hex,node_id) VALUES(?,?,?,?,?,?,?,?,?,?)', rows)
+    try:
+        with connect() as c:
+            if c.execute('SELECT id FROM sessions WHERE id=?', (sid,)).fetchone():
+                return jsonify(status='already_exists', session_id=sid), 200
+            # Detect conflicting segment ownership before writing observations.
+            # Keep the session-ID idempotency contract unchanged.
+            if survey_id is not None:
+                taken = c.execute(
+                    'SELECT id FROM sessions WHERE survey_id=? AND segment_index=?',
+                    (survey_id, segment_index)).fetchone()
+                if taken:
+                    return jsonify(error='Survey segment index already belongs to another session'), 409
+            c.execute('''INSERT INTO sessions
+                         (id,created_at,source,packets,track,survey_id,segment_index,antenna_gain_dbi)
+                         VALUES(?,?,?,?,?,?,?,?)''',
+                      (sid, datetime.now(timezone.utc).isoformat(),
+                       str(obj.get('source', 'WarDriver'))[:100], len(packets), len(track),
+                       survey_id, segment_index, antenna_gain_dbi))
+            c.executemany('INSERT INTO observations(session_id,kind,ts,lat,lon,rssi,snr,accuracy,payload_hex,node_id) VALUES(?,?,?,?,?,?,?,?,?,?)', rows)
+    except sqlite3.IntegrityError:
+        return jsonify(error='Survey segment conflict'), 409
     return jsonify(status='saved', session_id=sid, packets=len(packets), track=len(track)), 201
+
+
+@app.route('/api/sessions/metadata', methods=['POST', 'OPTIONS'])
+def backfill_session_survey_metadata():
+    '''Attach D1 metadata to an already-uploaded session, without packet writes.
+
+    Intended for authenticated historical D1 uploads that were accepted by
+    C3-R1 before the survey-aware server was deployed. This is not an RF
+    verification endpoint. No metadata is inferred from session IDs.
+    '''
+    if request.method == 'OPTIONS':
+        return Response(status=204)
+    if not TOKEN:
+        return jsonify(error='Server upload token not configured'), 503
+    if not authorized():
+        return jsonify(error='Unauthorized'), 401
+    obj = request.get_json(silent=True)
+    if not isinstance(obj, dict):
+        return jsonify(error='Expected JSON object'), 400
+    if set(obj) - {'session_id', 'survey_id', 'segment_index', 'antenna_gain_dbi'}:
+        return jsonify(error='Unsupported metadata field'), 400
+    sid = obj.get('session_id')
+    if not isinstance(sid, str) or not 1 <= len(sid) <= 120:
+        return jsonify(error='Invalid session_id'), 400
+    if 'survey_id' not in obj or 'segment_index' not in obj:
+        return jsonify(error='survey_id and segment_index are required'), 400
+    try:
+        survey_id, segment_index, gain = validate_survey_metadata(obj, sid)
+    except ValueError as error:
+        return jsonify(error=str(error)), 400
+    try:
+        with connect() as c:
+            row = c.execute('''SELECT survey_id, segment_index, antenna_gain_dbi
+                               FROM sessions WHERE id=?''', (sid,)).fetchone()
+            if row is None:
+                return jsonify(error='Session not found'), 404
+            taken = c.execute('''SELECT id FROM sessions
+                                 WHERE survey_id=? AND segment_index=? AND id<>?''',
+                              (survey_id, segment_index, sid)).fetchone()
+            if taken is not None:
+                return jsonify(error='Survey segment index already belongs to another session'), 409
+            # Existing D1 assignments are immutable. A missing antenna gain
+            # may be filled in later, but an existing value is never replaced.
+            if row['survey_id'] is not None or row['segment_index'] is not None:
+                if row['survey_id'] != survey_id or row['segment_index'] != segment_index:
+                    return jsonify(error='Session already has different survey metadata'), 409
+                existing_gain = row['antenna_gain_dbi']
+                if gain is not None and existing_gain is not None and existing_gain != gain:
+                    return jsonify(error='Session already has different antenna metadata'), 409
+                if gain is not None and existing_gain is None:
+                    c.execute('''UPDATE sessions SET antenna_gain_dbi=?
+                                 WHERE id=? AND antenna_gain_dbi IS NULL''', (gain, sid))
+                    return jsonify(status='metadata_updated', session_id=sid), 200
+                return jsonify(status='already_exists', session_id=sid), 200
+            c.execute('''UPDATE sessions
+                         SET survey_id=?, segment_index=?, antenna_gain_dbi=?
+                         WHERE id=? AND survey_id IS NULL AND segment_index IS NULL''',
+                      (survey_id, segment_index, gain, sid))
+    except sqlite3.IntegrityError:
+        return jsonify(error='Survey segment conflict'), 409
+    return jsonify(status='metadata_updated', session_id=sid), 200
 
 @app.get('/api/sessions')
 def sessions():
@@ -891,6 +1031,92 @@ def import_repeaters():
         c.execute('DELETE FROM repeaters')
         c.executemany('INSERT INTO repeaters(public_key,name,lat,lon) VALUES(:public_key,:name,:lat,:lon)', repeaters)
     return jsonify(status='saved', repeaters=len(repeaters))
+
+
+# D2-dev.2: on-demand authenticated evidence and manual location confirmation.
+# No public coordinates, no RF commands, and no change to directory coordinates.
+@app.route('/api/d2/location-candidates', methods=['POST', 'OPTIONS'])
+def d2_location_candidates():
+    if request.method == 'OPTIONS': return Response(status=204)
+    if not TOKEN: return jsonify(error='Server upload token not configured'), 503
+    if not authorized(): return jsonify(error='Unauthorized'), 401
+    from stage_d2_repeater_evidence import assess_repeater_evidence
+    with connect_readonly() as c:
+        try:
+            report = assess_repeater_evidence(c)
+        except ValueError as error:
+            return jsonify(error=str(error)), 409
+        confirmed = list_d2_confirmations(c)
+        directory = {row['public_key']: dict(row) for row in c.execute(
+            'SELECT public_key,name,lat,lon FROM repeaters')}
+    evidence = {r['public_key']: r for r in report['repeaters']}
+    result = []
+    for key in sorted(set(evidence) | set(confirmed)):
+        if key not in directory:
+            continue
+        row = directory[key]
+        item = evidence.get(key, {})
+        result.append({
+            'public_key': key, 'name': row['name'],
+            'published_lat': row['lat'], 'published_lon': row['lon'],
+            'likely_packet_count': item.get('likely_packet_count', 0),
+            'independent_d1_survey_count': item.get('independent_d1_survey_count', 0),
+            'eligible_for_location_confirmation': item.get('eligible_for_location_confirmation', False),
+            'eligibility_state': item.get('eligibility_state',
+                                          'undetermined_partial_scan' if report['status']=='partial'
+                                          else 'insufficient_independent_surveys'),
+            'confirmed_location': confirmed.get(key),
+        })
+    return jsonify(status=report['status'], summary=report['summary'],
+                   scan=report['scan'], repeaters=result,
+                   caveat='Likely last-hop evidence is not direct reception or verified connectivity.'), 200
+
+
+@app.route('/api/d2/locations/confirm', methods=['POST', 'OPTIONS'])
+def d2_confirm_location():
+    if request.method == 'OPTIONS': return Response(status=204)
+    if not TOKEN: return jsonify(error='Server upload token not configured'), 503
+    if not authorized(): return jsonify(error='Unauthorized'), 401
+    try:
+        location = validate_d2_confirmation(request.get_json(silent=True))
+    except ValueError as error:
+        return jsonify(error=str(error)), 400
+    from stage_d2_repeater_evidence import assess_repeater_evidence
+    with connect_readonly() as c:
+        try:
+            report = assess_repeater_evidence(c)
+        except ValueError as error:
+            return jsonify(error=str(error)), 409
+    eligible = {r['public_key'] for r in report['repeaters']
+                if r['eligible_for_location_confirmation']}
+    if location['public_key'] not in eligible:
+        return jsonify(error='Not eligible: two independent recent D1 surveys with unique likely last-hop evidence required'), 409
+    with connect() as c:
+        exists = c.execute('SELECT 1 FROM repeaters WHERE public_key=?',
+                           (location['public_key'],)).fetchone()
+        if not exists:
+            return jsonify(error='Repeater no longer in directory'), 404
+        save_d2_confirmation(c, location)
+    return jsonify(status='location_confirmed', public_key=location['public_key'],
+                   caveat='User-confirmed location; radio connectivity remains unverified'), 200
+
+
+@app.route('/api/d2/locations/withdraw', methods=['POST', 'OPTIONS'])
+def d2_withdraw_location():
+    if request.method == 'OPTIONS': return Response(status=204)
+    if not TOKEN: return jsonify(error='Server upload token not configured'), 503
+    if not authorized(): return jsonify(error='Unauthorized'), 401
+    obj = request.get_json(silent=True)
+    try:
+        if not isinstance(obj, dict) or set(obj) != {'public_key'}:
+            raise ValueError('Expected public_key')
+        key = validate_d2_key(obj['public_key'])
+    except ValueError as error:
+        return jsonify(error=str(error)), 400
+    with connect() as c:
+        removed = withdraw_d2_confirmation(c, key)
+    if not removed: return jsonify(error='No confirmed location for this repeater'), 404
+    return jsonify(status='location_withdrawn', public_key=key), 200
 
 
 @app.get('/api/repeaters/directory')
@@ -949,19 +1175,77 @@ def repeater_sync_status():
     })
 
 
+# Map-only evidence view. Do not change C3/D1 planning inputs or delete legacy data.
+# D1-tagged here means an uploaded survey identity with a GPS-qualified packet;
+# it is NOT a claim of D1 planner eligibility or independent survey support.
+_COVERAGE_D1_SQL = ("s.survey_id IS NOT NULL AND length(trim(s.survey_id)) > 0 "
+                    "AND s.segment_index IS NOT NULL AND s.segment_index >= 0 "
+                    "AND o.accuracy > 0 AND o.accuracy <= 100000 "
+                    "AND julianday(o.ts) IS NOT NULL")
+
+
+def _coverage_map_parameters():
+    # Legacy clients without parameters retain the original lifetime/all scope.
+    allowed = {'session', 'limit', 'period', 'd1_only'}
+    if set(request.args) - allowed:
+        raise ValueError('Unsupported coverage map filter')
+    if any(len(request.args.getlist(key)) > 1 for key in allowed):
+        raise ValueError('Duplicate coverage map filter')
+    period = request.args.get('period', 'all')
+    if period not in ('7', '30', 'all'):
+        raise ValueError('period must be 7, 30 or all')
+    d1_only = request.args.get('d1_only', '0')
+    if d1_only not in ('0', '1'):
+        raise ValueError('d1_only must be 0 or 1')
+    raw_limit = request.args.get('limit', '50000')
+    if not raw_limit.isascii() or not raw_limit.isdecimal() or len(raw_limit) > 6:
+        raise ValueError('Invalid coverage limit')
+    limit = int(raw_limit)
+    if not 1 <= limit <= 100000:
+        raise ValueError('Coverage limit must be between 1 and 100000')
+    sid = request.args.get('session', '')
+    if len(sid) > 256 or any(ord(c) < 32 for c in sid):
+        raise ValueError('Invalid session filter')
+    return sid, limit, period, d1_only == '1'
+
+
 @app.get('/api/coverage')
 def coverage():
-    sid = request.args.get('session', '')
-    limit = min(max(int(request.args.get('limit', '50000')), 1), 100000)
-    with connect() as c:
+    try:
+        sid, limit, period, d1_only = _coverage_map_parameters()
+    except ValueError as error:
+        return jsonify(error='Invalid coverage map filter', detail=str(error)), 400
+    # SQLite julianday handles ISO timestamps with timezone offsets. Evaluate
+    # the cutoff server-side; never use a browser clock to decide eligibility.
+    base = ("o.kind='packet' AND o.lat BETWEEN -90 AND 90 "
+            "AND o.lon BETWEEN -180 AND 180 AND o.rssi IS NOT NULL")
+    params = []
+    if sid:
+        base += ' AND o.session_id=?'
+        params.append(sid)
+    if period != 'all':
+        base += ' AND julianday(o.ts) >= julianday(?, ?)'
+        params.extend([datetime.now(timezone.utc).isoformat(), '-' + period + ' days'])
+        base += ' AND julianday(o.ts) <= julianday(?, ?)'
+        params.extend([datetime.now(timezone.utc).isoformat(), '+1 day'])
+    source = 'observations o LEFT JOIN sessions s ON s.id=o.session_id'
+    with connect_readonly() as c:
         directory = [dict(r) for r in c.execute('SELECT * FROM repeaters')]
         index = build_index(directory)
-        where = "kind='packet' AND lat IS NOT NULL AND lon IS NOT NULL AND rssi IS NOT NULL"
-        params = []
-        if sid:
-            where += ' AND session_id=?'
-            params.append(sid)
-        rows = c.execute('SELECT id,session_id,ts,lat,lon,rssi,snr,accuracy,payload_hex FROM observations WHERE ' + where + ' ORDER BY id DESC LIMIT ?', (*params, limit)).fetchall()
+        summary = c.execute(
+            'SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN ' + _COVERAGE_D1_SQL +
+            ' THEN 1 ELSE 0 END),0) AS d1 FROM ' + source + ' WHERE ' + base,
+            params,
+        ).fetchone()
+        total = summary['total']
+        d1_total = summary['d1']
+        where = base + (' AND ' + _COVERAGE_D1_SQL if d1_only else '')
+        rows = c.execute(
+            'SELECT o.id,o.session_id,o.ts,o.lat,o.lon,o.rssi,o.snr,o.accuracy,'
+            'o.payload_hex,(' + _COVERAGE_D1_SQL + ') AS d1_tagged '
+            'FROM ' + source + ' WHERE ' + where + ' ORDER BY o.id DESC LIMIT ?',
+            (*params, limit),
+        ).fetchall()
     points = []
     counts = {}
     for row in rows:
@@ -969,10 +1253,30 @@ def coverage():
         key = evidence['repeater_key']
         if key:
             counts[key] = counts.get(key, 0) + 1
-        points.append({'lat':row['lat'],'lon':row['lon'],'rssi':row['rssi'],'snr':row['snr'],'ts':row['ts'], 'session':row['session_id'], 'evidence':evidence['evidence'],'repeater_key':key,'hash_width':evidence['width']})
-    heard = [{**r, 'likely_count': counts[r['public_key']]} for r in directory if counts.get(r['public_key'])]
+        points.append({
+            'lat':row['lat'],'lon':row['lon'],'rssi':row['rssi'],
+            'snr':row['snr'],'ts':row['ts'],'session':row['session_id'],
+            'evidence':evidence['evidence'],'repeater_key':key,
+            'hash_width':evidence['width'],'d1_tagged':bool(row['d1_tagged']),
+        })
+    heard = [{**r, 'likely_count': counts[r['public_key']]}
+             for r in directory if counts.get(r['public_key'])]
     heard.sort(key=lambda r:(r['name'].casefold(),r['public_key']))
-    return jsonify(points=points, heard_repeaters=heard, total_receptions=len(rows), shown=len(points), capped=len(rows)==limit, directory_count=len(directory))
+    selected_total = d1_total if d1_only else total
+    return jsonify(
+        points=points, heard_repeaters=heard, total_receptions=selected_total,
+        shown=len(points), capped=selected_total>limit,
+        directory_count=len(directory),
+        evidence_filter={
+            'period':period, 'd1_only':d1_only,
+            'd1_tagged_gps_receptions':d1_total,
+            'other_receptions':total-d1_total,
+            'total_in_period':total,
+            'returned':len(points), 'limited':selected_total>limit,
+            'definition':'D1 survey metadata + valid GPS accuracy; not necessarily planner-ranking evidence',
+            'planner_inputs_unchanged':True,
+        },
+    )
 
 
 def _coverage_v2_parameters():
@@ -1793,6 +2097,76 @@ def lab_coverage_assessment():
     return jsonify(result)
 
 
+# D3-dev.4: bounded, read-only, opt-in confidence inspection of a proposed
+# repeater scenario. No inference of RF absence from missing packet receptions.
+D3_UI_MAX_CELLS = 200
+D3_UI_OBSERVATION_LIMIT = 10000
+
+
+@app.post('/api/d3/coverage-confidence')
+def d3_coverage_confidence():
+    try:
+        document = request.get_json(silent=True)
+        settings = validate_coverage_assessment_request(document)
+        if settings['active_repeater_ids'] is not None:
+            raise ValueError('D3 map confidence supports only an unconnected proposed-site scenario')
+        if settings['cell_size_m'] != 1000:
+            raise ValueError('D3 map confidence uses a fixed 1000 m RF grid')
+        if settings['max_cells'] > D3_UI_MAX_CELLS or settings['max_path_evaluations'] > 400:
+            raise PlanningLimitError('D3 map confidence exceeds the bounded RF assessment limits')
+        boundary = settings['boundary']
+        if not isinstance(boundary, dict) or not all(k in boundary for k in ('south','north','west','east')):
+            raise ValueError('D3 map confidence requires a bounding box')
+        # Reconstruct the exact model grid. The D3 spatial helper validates
+        # its projection, cell IDs, boundary and clipped areas before joining.
+        grid = generate_coverage_grid(boundary, settings['cell_size_m'],
+                                      max_cells=D3_UI_MAX_CELLS)
+    except PlanningLimitError as error:
+        return jsonify(error='D3 limit exceeded', detail=str(error)), 413
+    except (TypeError, ValueError) as error:
+        return jsonify(error='Invalid D3 confidence request', detail=str(error)), 400
+
+    try:
+        model = run_coverage_assessment(settings)
+        if len(model['cells']) != grid['cell_count']:
+            raise ValueError('RF model cells do not match the requested grid')
+        with closing(connect_readonly()) as db:
+            rows, sample = load_bounded_observations(db, boundary,
+                                                     D3_UI_OBSERVATION_LIMIT)
+        # A complete database query only means no truncation *within the
+        # requested bounds*. It is not proof that packets were transmitted.
+        completeness = 'partial' if sample['sampled'] else 'complete'
+        result = assess_spatial_coverage(
+            grid, model['cells'], rows, boundary=boundary,
+            scan_completeness=completeness)
+    except (PlanningLimitError, ValueError) as error:
+        return jsonify(error='D3 assessment unavailable', detail=str(error)), 413
+    except OSError:
+        app.logger.exception('D3 confidence could not read terrain or observations')
+        return jsonify(error='D3 terrain or evidence unavailable'), 503
+
+    geometry = {f"{c['cell_id'][0]},{c['cell_id'][1]}": c['geometry']
+                for c in model['cells']}
+    for cell in result['cells']:
+        cell['geometry'] = geometry[cell['cell_id']]
+    result['model_status'] = model['status']
+    result['model_computation_limits'] = model.get('computation_limits', {}).get('status')
+    result['assessment'] = {
+        'cell_size_m': settings['cell_size_m'],
+        'proposed_height_m': settings['proposed_repeater']['antenna_height_m'],
+        'proposed_coordinates': settings['proposed_repeater']['coordinates'],
+        'scenario': 'hypothetical_proposed_site_not_verified',
+        'active_repeater_scenario': 'unknown',
+    }
+    result['summary']['observation_scan'] = {
+        'sampled': sample['sampled'], 'rows_used': sample['rows_used'],
+        'row_limit': sample['row_limit'], 'strategy': sample['strategy'],
+    }
+    result['limitations'].append(
+        'The displayed RF model is a hypothetical site at the selected map centre, not measured or authenticated repeater coverage.')
+    return jsonify(result)
+
+
 @app.get('/api/lab/coverage-assessment/repeaters')
 def lab_coverage_assessment_repeaters():
     with closing(connect_readonly()) as connection:
@@ -2109,6 +2483,23 @@ def lab_terrain_hillshade():
     finally:
         for dataset in datasets:
             dataset.close()
+
+# Primary C3 planning route; legacy assessment routes are retained as RF dependencies
+# during the controlled UI migration, not exposed as alternative planners.
+from stage_c3_planner_endpoint import register_c3_planner
+register_c3_planner(
+    app, database_path=DB,
+    validate_assessment=validate_coverage_assessment_request,
+    open_terrain=_open_dem, terrain_directory=dem_directory,
+    assess_coverage=run_coverage_assessment,
+)
+
+# Selected C3 sites reuse the existing bounded terrain/Fresnel/RF backhaul engine.
+from stage_c3_backhaul_endpoint import register_c3_backhaul
+register_c3_backhaul(
+    app, connect_readonly=connect_readonly, dem_directory=dem_directory,
+    authorized=authorized,
+)
 
 # Stage B3 opt-in search: independent of the legacy planning endpoint.
 from stage_b_search_endpoint import register_stage_b_search

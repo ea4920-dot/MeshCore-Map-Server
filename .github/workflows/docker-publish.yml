@@ -23,6 +23,36 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Set up Python for regression gate
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - name: Install regression dependencies
+        run: |
+          python -m pip install -r requirements.txt pytest
+
+      - name: Validate Python regression before publishing
+        run: |
+          TEST_DATA="$(mktemp -d)"
+          DATA_DIR="$TEST_DATA" python -m pytest -q --ignore=browser_tests --tb=short
+          python -m compileall -q .
+
+      - name: Verify external JavaScript syntax
+        run: |
+          node --check static/js/reception-map.js
+          node --check static/js/repeater-planner.js
+          node --check static/js/tactical-inspector.js
+
+      - name: Record bounded grid comparison (not an RF benchmark)
+        run: |
+          python scripts/phase6_grid_benchmark.py
+
+      - name: Verify runtime modules are shipped by Dockerfile
+        run: |
+          python scripts/audit_runtime_dependencies.py --check
+
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
 
@@ -34,6 +64,11 @@ jobs:
           docker build -t meshcore-map-server:coverage-analysis-smoke .
           docker run --rm --entrypoint python meshcore-map-server:coverage-analysis-smoke \
             -c "import app; import coverage_analysis; print('Docker imports OK')"
+
+      - name: Smoke test container HTTP health and frontend assets
+        run: |
+          docker run --rm -e COVERAGE_TERRAIN_WORK_UNITS=80000 \
+            --entrypoint python meshcore-map-server:coverage-analysis-smoke -c "from app import app; client=app.test_client(); assert client.get('/health').status_code == 200; assert client.get('/health').get_json() == {'status': 'ok'}; assert client.get('/').status_code == 200; assert client.get('/static/css/tactical-workbench.css').status_code == 200; assert client.get('/static/js/repeater-planner.js').status_code == 200; print('Container HTTP smoke OK')"
 
       - name: Login to GitHub Container Registry
         uses: docker/login-action@v3

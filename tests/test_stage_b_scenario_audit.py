@@ -14,11 +14,8 @@ class StageBScenarioAuditTests(unittest.TestCase):
         self.assertEqual(result['excluded'][0]['cell_count'], 0)
 
     def test_ui_uses_submitted_scenario(self):
-        source = (ROOT / 'templates/index.html').read_text(encoding='utf-8')
-        self.assertIn('stageBScenarioUsed=scenarioForRequest;', source)
-        self.assertIn('Network scenario used for this assessment', source)
-        self.assertIn('scanCapped', source)
-        self.assertIn('item.computation_limit_status', source)
+        from c3r1_ui_contracts import assert_contract
+        assert_contract("uncertainty")
 
 if __name__ == '__main__':
     unittest.main()

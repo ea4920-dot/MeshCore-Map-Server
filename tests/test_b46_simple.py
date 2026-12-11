@@ -10,7 +10,5 @@ def test_fine_mode_uses_same_resolution_for_all_sites():
     assert "'verification_mode': 'fine_1km'" in source
 
 def test_one_click_fine_ranking_is_requested():
-    html = (ROOT / 'templates' / 'index.html').read_text()
-    assert "verification_mode:'fine_1km'" in html
-    assert 'stageBExploreButton.click();' in html
-    assert 'Checking up to five sites at 1 km' in html
+    from c3r1_ui_contracts import assert_contract
+    assert_contract("local_coverage")

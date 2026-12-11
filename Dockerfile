@@ -40,7 +40,31 @@ COPY whole_area_experiment.py .
 COPY scripts/repeater_sync_loop.py ./scripts/
 COPY scripts/start_server.sh ./scripts/
 
+COPY stage_c3_antenna_gain.py .
+COPY stage_c3_assessment_service.py .
+COPY stage_c3_current_evidence.py .
+COPY stage_d3_coverage_confidence.py .
+COPY stage_d3_spatial_evidence.py .
+COPY stage_d4_planner_evidence.py .
+COPY stage_d2_repeater_evidence.py .
+COPY stage_d2_locations.py .
+COPY stage_c3_backhaul_evidence.py .
+COPY stage_c3_backhaul_integration.py .
+COPY stage_c3_candidate_pool.py .
+COPY stage_c3_evidence.py .
+COPY stage_c3_fixed_optimizer.py .
+COPY stage_c3_pipeline.py .
+COPY stage_c3_practical_selection.py .
+COPY stage_c3_planner_policy.py .
+COPY stage_c3_screening_policy.py .
+COPY stage_c3_planner_validation.py .
+COPY stage_c3_planner_response.py .
+COPY stage_c3_planner_endpoint.py .
+COPY benchmark_c3l.py .
+COPY stage_c3_backhaul_endpoint.py .
+
 COPY templates ./templates
+COPY static ./static
 
 RUN mkdir -p /data \
     && chown appuser:appuser /data
