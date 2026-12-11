@@ -18,6 +18,13 @@
 
     <div class="toolbar" id="selected" aria-label="Selected repeaters"><span class="muted">All receptions (no repeater filter)</span></div>
 
+    <div class="toolbar coverage-evidence-toolbar" aria-label="WarDriver evidence filters">
+      <label for="coveragePeriod">Period</label>
+      <select id="coveragePeriod" aria-label="Reception period"><option value="7">Last 7 days</option><option value="30" selected>Last 30 days</option><option value="all">Lifetime</option></select>
+      <label class="coverage-evidence-toggle"><input id="showOtherEvidence" type="checkbox"> Include other / legacy observations</label>
+      <div id="coverageEvidenceSummary" role="status" aria-live="polite">Loading D1 survey evidence…</div>
+      <p class="hint">D1-tagged GPS observations are shown by default; this is not the same as C3 ranking eligibility. Historical records are retained.</p>
+    </div>
     <div class="toolbar reception-layer-toolbar"><span class="layer-mode-label">Layer:</span><button data-layer="heatmap" class="active">Heatmap</button><button data-layer="dots">Dots</button><button data-layer="both">Both</button><label><input type="checkbox" id="overlap" checked> Highlight overlap</label><label><input type="checkbox" id="d2HeardLayer" checked> Heard repeaters</label><button id="d2Open" type="button" aria-expanded="false" aria-controls="d2MapPanel">Repeater locations</button><details id="d3ConfidenceControls"><summary>Coverage confidence</summary><div class="d3-options">
  <p class="hint">Assess a hypothetical repeater at the current map centre (10 km × 10 km, 1 km RF cells). This is not an existing repeater or verified coverage.</p>
  <label for="d3Height">Model antenna height (m) <input id="d3Height" type="number" min="1" max="30" step="1" value="12"></label>

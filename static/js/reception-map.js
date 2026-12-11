@@ -8,7 +8,7 @@ const d3ConfidenceLayer=L.layerGroup().addTo(map);
 const canvas=L.canvas({padding:.3});
 let allPoints=[],heard=[],layerMode='heatmap',requestVersion=0,firstLoad=true;
 const selected=new Set(),MAX_SELECTED=8;
-const palette=['#38BDF8','#F59E0B','#00E599','#A78BFA','#FACC15','#60A5FA','#FB923C','#CBD5E1'];
+const palette=['#00C98A','#38BDF8','#F59E0B','#A78BFA','#F472B6','#60A5FA','#FB923C','#EAB308'];
 const color=r=>r>=-90?'#00E599':r>=-110?'#F59E0B':r>=-120?'#FB923C':'#EF4444';
 function repeaterColor(key){const index=heard.findIndex(r=>r.public_key===key);return palette[(index<0?0:index)%palette.length]}
 function opacity(rssi){return Math.max(.18,Math.min(.9,.18+(Math.max(-130,Math.min(-75,rssi))+130)/55*.72))}
@@ -20,22 +20,22 @@ function render(){
  const cellDeg=cellSize(),cells=new Map();
  for(const p of points){
   const key=Math.floor(p.lat/cellDeg)+','+Math.floor(p.lon/cellDeg);
-  let c=cells.get(key);if(!c){c={lat:0,lon:0,sum:0,count:0,perRepeater:new Map()};cells.set(key,c)}
-  c.lat+=p.lat;c.lon+=p.lon;c.sum+=p.rssi;c.count++;
+  let c=cells.get(key);if(!c){c={lat:0,lon:0,sum:0,count:0,d1Count:0,otherCount:0,perRepeater:new Map()};cells.set(key,c)}
+  c.lat+=p.lat;c.lon+=p.lon;c.sum+=p.rssi;c.count++;if(p.d1_tagged)c.d1Count++;else c.otherCount++;
   if(p.repeater_key){let x=c.perRepeater.get(p.repeater_key);if(!x){x={sum:0,count:0};c.perRepeater.set(p.repeater_key,x)}x.sum+=p.rssi;x.count++}
  }
  if(layerMode!=='dots'){
   for(const c of cells.values()){
    const lat=c.lat/c.count,lon=c.lon/c.count,avg=c.sum/c.count;
    if(!selected.size){
-    L.circleMarker([lat,lon],{radius:Math.min(15,5+Math.log2(c.count+1)*2),color:color(avg),weight:0,fillColor:color(avg),fillOpacity:.52,renderer:canvas})
-     .bindPopup('Sampled cell: '+c.count+' receptions<br>Mean RSSI: '+avg.toFixed(1)+' dBm').addTo(heatLayer);
+    L.circleMarker([lat,lon],{radius:Math.min(15,5+Math.log2(c.count+1)*2),color:'#101820',weight:1.5,fillColor:c.d1Count?color(avg):'#A78BFA',fillOpacity:.65,renderer:canvas})
+     .bindPopup('Sampled cell: '+c.count+' receptions<br>D1-tagged GPS: '+c.d1Count+' · other: '+c.otherCount+'<br>Mean RSSI: '+avg.toFixed(1)+' dBm').addTo(heatLayer);
    }else{
     const entries=[...c.perRepeater.entries()];
     // Offset coloured markers around the measured centroid so overlapping repeaters remain distinguishable.
     entries.forEach(([key,x],i)=>{
      const ringRadius=entries.length>1?Math.max(4,18-i*2):Math.min(18,6+Math.log2(x.count+1)*2);
-     const marker=L.circleMarker([lat,lon],{radius:ringRadius,color:repeaterColor(key),weight:1,fillColor:repeaterColor(key),fillOpacity:opacity(x.sum/x.count),renderer:canvas});
+     const marker=L.circleMarker([lat,lon],{radius:ringRadius,color:'#101820',weight:2,fillColor:repeaterColor(key),fillOpacity:opacity(x.sum/x.count),renderer:canvas});
      marker.bindPopup(escapeHTML(heard.find(r=>r.public_key===key)?.name||key.slice(0,8))+'<br>Sampled cell: '+x.count+' receptions<br>Mean RSSI: '+(x.sum/x.count).toFixed(1)+' dBm');
      marker.addTo(heatLayer);
     });
@@ -44,9 +44,9 @@ function render(){
  }
  if(layerMode!=='heatmap'){
   for(const p of points){
-   const tint=selected.size?repeaterColor(p.repeater_key):color(p.rssi);
-   L.circleMarker([p.lat,p.lon],{radius:3,color:tint,fillColor:tint,fillOpacity:selected.size?opacity(p.rssi):.8,weight:1,renderer:canvas})
-    .bindPopup('RSSI: '+p.rssi+' dBm<br>SNR: '+(p.snr??'--')+' dB<br>Evidence: '+escapeHTML(p.evidence)+'<br>Hash width: '+(p.hash_width??'--')+' bytes<br>Time: '+escapeHTML(p.ts||'--')).addTo(dotLayer);
+   const tint=!p.d1_tagged?'#A78BFA':selected.size?repeaterColor(p.repeater_key):color(p.rssi);
+   L.circleMarker([p.lat,p.lon],{radius:3,color:'#101820',fillColor:tint,fillOpacity:selected.size?opacity(p.rssi):.8,weight:1.25,renderer:canvas})
+    .bindPopup('RSSI: '+p.rssi+' dBm<br>SNR: '+(p.snr??'--')+' dB<br>Survey: '+(p.d1_tagged?'D1-tagged GPS':'Other / legacy')+'<br>Evidence: '+escapeHTML(p.evidence)+'<br>Hash width: '+(p.hash_width??'--')+' bytes<br>Time: '+escapeHTML(p.ts||'--')).addTo(dotLayer);
   }
  }
  let overlaps=0;
@@ -57,7 +57,7 @@ function render(){
    if($('overlap').checked){
     const lat=c.lat/c.count,lon=c.lon/c.count;
     const names=[...c.perRepeater.keys()].map(key=>heard.find(r=>r.public_key===key)?.name||key.slice(0,8));
-    L.circleMarker([lat,lon],{radius:21,color:'#fff',weight:2,fill:false,dashArray:'5 4',renderer:canvas})
+    L.circleMarker([lat,lon],{radius:21,color:'#A78BFA',weight:3,fill:false,dashArray:'5 4',renderer:canvas})
      .bindPopup('Observed overlap: '+c.perRepeater.size+' repeaters in this sampled cell.<br>'+names.map(escapeHTML).join('<br>')+'<br>Not a predicted coverage area.').addTo(overlapLayer);
    }
   }
@@ -67,7 +67,7 @@ function render(){
  else for(const r of heard){
   if(selected.size&&!selected.has(r.public_key))continue;
   if(r.lat==null||r.lon==null||(r.lat===0&&r.lon===0))continue;
-  L.circleMarker([r.lat,r.lon],{radius:5,color:'#F59E0B',fillColor:'#F59E0B',fillOpacity:.5,weight:2})
+  L.circleMarker([r.lat,r.lon],{radius:6,color:'#101820',fillColor:'#F59E0B',fillOpacity:.9,weight:2})
    .bindPopup(escapeHTML(r.name)+'<br>Likely last-hop reception (not verified)').addTo(repeaterLayer);
  }
  const avg=points.length?(points.reduce((s,p)=>s+p.rssi,0)/points.length).toFixed(1):'--';
@@ -110,16 +110,19 @@ async function load(){
  const version=++requestVersion;$('status').textContent='Loading...';
  try{
   const sid=$('session').value,q=new URLSearchParams();if(sid)q.set('session',sid);
+  q.set('period',$('coveragePeriod').value);q.set('d1_only',$('showOtherEvidence').checked?'0':'1');
   const res=await fetch('/api/coverage?'+q.toString(),{cache:'no-store'});
   if(!res.ok)throw Error('Coverage API returned HTTP '+res.status);
   const data=await res.json();if(version!==requestVersion)return;
   allPoints=data.points;heard=data.heard_repeaters;
   for(const key of [...selected])if(!heard.some(r=>r.public_key===key))selected.delete(key);
   renderSelected();if(!$('choices').hidden)renderChoices();
-  $('status').textContent=data.shown+' receptions · '+heard.length+' heard repeaters'+(data.capped?' · latest sample limit':'');
-  $('notice').textContent=data.directory_count?'Likely last-hop = estimated. Coloured samples and overlap outlines represent measured locations only; overlapping cells do not imply continuous coverage.':'No server repeater directory imported yet. General reception heatmap remains available; ask the server administrator to import the type-2 directory.';
+  $('status').textContent=data.shown+' receptions · '+heard.length+' heard repeaters'+(data.capped?' · sample limit':'');
+  const f=data.evidence_filter;
+  $('coverageEvidenceSummary').textContent=f?f.d1_tagged_gps_receptions+' D1-tagged GPS receptions · '+f.other_receptions+' other / legacy'+(f.limited?' · display capped':''):'Evidence summary unavailable';
+  $('notice').textContent=data.directory_count?'D1-tagged GPS evidence is not necessarily C3 ranking input. Likely last-hop is estimated. Sampled cells do not imply continuous coverage.':'No server repeater directory imported yet. General reception heatmap remains available; ask the server administrator to import the type-2 directory.';
    render();
-   window.meshcoreRefreshPlannerEvidence?.();
+   // Planner context is independently loaded; do not couple it to map filters.
    if(firstLoad&&allPoints.length){map.fitBounds(L.latLngBounds(allPoints.map(p=>[p.lat,p.lon])).pad(.08));firstLoad=false}
  }catch(err){if(version===requestVersion)$('status').textContent=err.message}
 }
@@ -171,6 +174,8 @@ $('d3Assess').onclick=async()=>{
 $('d3Visible').onchange=()=>{if($('d3Visible').checked)map.addLayer(d3ConfidenceLayer);else map.removeLayer(d3ConfidenceLayer)};
 $('d3Clear').onclick=()=>{++d3Run;d3ConfidenceLayer.clearLayers();$('d3Assess').disabled=false;$('d3ConfidenceMessage').textContent='Confidence cells cleared.'};
 $('session').onchange=()=>{firstLoad=true;load()};
+$('coveragePeriod').onchange=()=>{firstLoad=true;load()};
+$('showOtherEvidence').onchange=()=>{firstLoad=true;load()};
 $('search').oninput=renderChoices;$('search').onfocus=renderChoices;
 document.addEventListener('click',e=>{if(!$('repeaterChooser').contains(e.target)){$('choices').hidden=true;$('search').setAttribute('aria-expanded','false')}});
 $('clear').onclick=()=>{selected.clear();$('search').value='';$('choices').hidden=true;$('limitNote').textContent='';renderSelected();render()};

@@ -318,3 +318,12 @@ p { margin: 0 0 12px; }
   #plannerMetrics .metric-label { margin-bottom: 2px; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; } }
+
+/* Coverage evidence controls: inspector-only; viewport and map dimensions unchanged. */
+#mapView .coverage-evidence-toolbar { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; gap:8px; }
+#mapView .coverage-evidence-toolbar > label:first-child { color:var(--muted); }
+#coveragePeriod { width:100%; min-width:0; }
+#mapView .coverage-evidence-toolbar .coverage-evidence-toggle { grid-column:1 / -1; display:flex; align-items:center; gap:8px; white-space:normal; }
+#coverageEvidenceSummary { grid-column:1 / -1; color:var(--cyan); font:500 11px/1.4 var(--font-mono); overflow-wrap:anywhere; }
+#mapView .coverage-evidence-toolbar .hint { grid-column:1 / -1; margin:0; }
+#mapView .choice .swatch, #mapView .chip .swatch { border:1px solid #0B0D10; box-shadow:0 0 0 1px #64748B; }

@@ -1175,19 +1175,77 @@ def repeater_sync_status():
     })
 
 
+# Map-only evidence view. Do not change C3/D1 planning inputs or delete legacy data.
+# D1-tagged here means an uploaded survey identity with a GPS-qualified packet;
+# it is NOT a claim of D1 planner eligibility or independent survey support.
+_COVERAGE_D1_SQL = ("s.survey_id IS NOT NULL AND length(trim(s.survey_id)) > 0 "
+                    "AND s.segment_index IS NOT NULL AND s.segment_index >= 0 "
+                    "AND o.accuracy > 0 AND o.accuracy <= 100000 "
+                    "AND julianday(o.ts) IS NOT NULL")
+
+
+def _coverage_map_parameters():
+    # Legacy clients without parameters retain the original lifetime/all scope.
+    allowed = {'session', 'limit', 'period', 'd1_only'}
+    if set(request.args) - allowed:
+        raise ValueError('Unsupported coverage map filter')
+    if any(len(request.args.getlist(key)) > 1 for key in allowed):
+        raise ValueError('Duplicate coverage map filter')
+    period = request.args.get('period', 'all')
+    if period not in ('7', '30', 'all'):
+        raise ValueError('period must be 7, 30 or all')
+    d1_only = request.args.get('d1_only', '0')
+    if d1_only not in ('0', '1'):
+        raise ValueError('d1_only must be 0 or 1')
+    raw_limit = request.args.get('limit', '50000')
+    if not raw_limit.isascii() or not raw_limit.isdecimal() or len(raw_limit) > 6:
+        raise ValueError('Invalid coverage limit')
+    limit = int(raw_limit)
+    if not 1 <= limit <= 100000:
+        raise ValueError('Coverage limit must be between 1 and 100000')
+    sid = request.args.get('session', '')
+    if len(sid) > 256 or any(ord(c) < 32 for c in sid):
+        raise ValueError('Invalid session filter')
+    return sid, limit, period, d1_only == '1'
+
+
 @app.get('/api/coverage')
 def coverage():
-    sid = request.args.get('session', '')
-    limit = min(max(int(request.args.get('limit', '50000')), 1), 100000)
-    with connect() as c:
+    try:
+        sid, limit, period, d1_only = _coverage_map_parameters()
+    except ValueError as error:
+        return jsonify(error='Invalid coverage map filter', detail=str(error)), 400
+    # SQLite julianday handles ISO timestamps with timezone offsets. Evaluate
+    # the cutoff server-side; never use a browser clock to decide eligibility.
+    base = ("o.kind='packet' AND o.lat BETWEEN -90 AND 90 "
+            "AND o.lon BETWEEN -180 AND 180 AND o.rssi IS NOT NULL")
+    params = []
+    if sid:
+        base += ' AND o.session_id=?'
+        params.append(sid)
+    if period != 'all':
+        base += ' AND julianday(o.ts) >= julianday(?, ?)'
+        params.extend([datetime.now(timezone.utc).isoformat(), '-' + period + ' days'])
+        base += ' AND julianday(o.ts) <= julianday(?, ?)'
+        params.extend([datetime.now(timezone.utc).isoformat(), '+1 day'])
+    source = 'observations o LEFT JOIN sessions s ON s.id=o.session_id'
+    with connect_readonly() as c:
         directory = [dict(r) for r in c.execute('SELECT * FROM repeaters')]
         index = build_index(directory)
-        where = "kind='packet' AND lat IS NOT NULL AND lon IS NOT NULL AND rssi IS NOT NULL"
-        params = []
-        if sid:
-            where += ' AND session_id=?'
-            params.append(sid)
-        rows = c.execute('SELECT id,session_id,ts,lat,lon,rssi,snr,accuracy,payload_hex FROM observations WHERE ' + where + ' ORDER BY id DESC LIMIT ?', (*params, limit)).fetchall()
+        summary = c.execute(
+            'SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN ' + _COVERAGE_D1_SQL +
+            ' THEN 1 ELSE 0 END),0) AS d1 FROM ' + source + ' WHERE ' + base,
+            params,
+        ).fetchone()
+        total = summary['total']
+        d1_total = summary['d1']
+        where = base + (' AND ' + _COVERAGE_D1_SQL if d1_only else '')
+        rows = c.execute(
+            'SELECT o.id,o.session_id,o.ts,o.lat,o.lon,o.rssi,o.snr,o.accuracy,'
+            'o.payload_hex,(' + _COVERAGE_D1_SQL + ') AS d1_tagged '
+            'FROM ' + source + ' WHERE ' + where + ' ORDER BY o.id DESC LIMIT ?',
+            (*params, limit),
+        ).fetchall()
     points = []
     counts = {}
     for row in rows:
@@ -1195,10 +1253,30 @@ def coverage():
         key = evidence['repeater_key']
         if key:
             counts[key] = counts.get(key, 0) + 1
-        points.append({'lat':row['lat'],'lon':row['lon'],'rssi':row['rssi'],'snr':row['snr'],'ts':row['ts'], 'session':row['session_id'], 'evidence':evidence['evidence'],'repeater_key':key,'hash_width':evidence['width']})
-    heard = [{**r, 'likely_count': counts[r['public_key']]} for r in directory if counts.get(r['public_key'])]
+        points.append({
+            'lat':row['lat'],'lon':row['lon'],'rssi':row['rssi'],
+            'snr':row['snr'],'ts':row['ts'],'session':row['session_id'],
+            'evidence':evidence['evidence'],'repeater_key':key,
+            'hash_width':evidence['width'],'d1_tagged':bool(row['d1_tagged']),
+        })
+    heard = [{**r, 'likely_count': counts[r['public_key']]}
+             for r in directory if counts.get(r['public_key'])]
     heard.sort(key=lambda r:(r['name'].casefold(),r['public_key']))
-    return jsonify(points=points, heard_repeaters=heard, total_receptions=len(rows), shown=len(points), capped=len(rows)==limit, directory_count=len(directory))
+    selected_total = d1_total if d1_only else total
+    return jsonify(
+        points=points, heard_repeaters=heard, total_receptions=selected_total,
+        shown=len(points), capped=selected_total>limit,
+        directory_count=len(directory),
+        evidence_filter={
+            'period':period, 'd1_only':d1_only,
+            'd1_tagged_gps_receptions':d1_total,
+            'other_receptions':total-d1_total,
+            'total_in_period':total,
+            'returned':len(points), 'limited':selected_total>limit,
+            'definition':'D1 survey metadata + valid GPS accuracy; not necessarily planner-ranking evidence',
+            'planner_inputs_unchanged':True,
+        },
+    )
 
 
 def _coverage_v2_parameters():

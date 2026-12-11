@@ -172,11 +172,30 @@
     inspectionNote(compareSelected.size?drawn+' modelled comparison cells displayed. Existing, proposed and crossover are conditional; backhaul and actual reception unverified.':drawn+' '+(result.grid?.cell_size_m===1000?'local 1 km RF pass cells displayed (up to 10 km from site).':'modelled RF pass cells displayed within the assessed boundary.')+' Existing coverage unknown; backhaul and actual reception unverified.');
     updateCompareVisibility();
   }
+  // The Coverage Map's 7/30-day and D1 visibility filters are display-only.
+  // Keep the planner's contextual WarDriven overlay on an independent lifetime
+  // sample. Neither overlay is the actual C3 ranking input selection.
+  let plannerWardrivePoints=[],plannerWardriveLoaded=false,plannerWardriveLoading=false;
+  async function loadPlannerWardriveEvidence(){
+    if(plannerWardriveLoaded||plannerWardriveLoading)return;
+    plannerWardriveLoading=true;
+    try{
+      const response=await fetch('/api/coverage?period=all&d1_only=0',{cache:'no-store'});
+      if(!response.ok)throw Error('HTTP '+response.status);
+      const data=await response.json();
+      plannerWardrivePoints=Array.isArray(data.points)?data.points:[];
+      plannerWardriveLoaded=true;
+      drawCompareWardrive();
+    }catch(error){
+      $('compareStatus').textContent='WarDriven context unavailable: '+error.message;
+    }finally{plannerWardriveLoading=false}
+  }
   function drawCompareWardrive(){
     compareWardriveLayer.clearLayers();
     if(!$('compareShowWardrive').checked||!bounds)return;
     // Reuse the bounded reception API sample; do not interpret unsampled areas as failures.
-    const source=Array.isArray(allPoints)?allPoints:[];
+    if(!plannerWardriveLoaded){void loadPlannerWardriveEvidence();return;}
+    const source=plannerWardrivePoints;
     const inside=source.filter(p=>Number.isFinite(p.lat)&&Number.isFinite(p.lon)&&p.lat>=bounds.south&&p.lat<=bounds.north&&p.lon>=bounds.west&&p.lon<=bounds.east);
     const step=Math.max(1,Math.ceil(inside.length/1500));
     for(let i=0;i<inside.length;i+=step){
