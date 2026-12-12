@@ -1,5 +1,7 @@
 import os, json, sqlite3, hmac, math, time, re, unicodedata
 import tempfile
+from crc_engine_config import apply_rf_profile
+apply_rf_profile()
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
@@ -101,6 +103,8 @@ DB = DATA / 'wardriver.sqlite'
 TOKEN = os.getenv('UPLOAD_TOKEN', '')
 ORIGIN = os.getenv('ALLOWED_ORIGIN', 'https://ea4920-dot.github.io')
 app = Flask(__name__)
+from crc_engine_config import configure_app as configure_crc_engine
+configure_crc_engine(app)
 app.config['MAX_CONTENT_LENGTH'] = int(os.getenv('MAX_UPLOAD_BYTES', '10485760'))
 MAX_DEM_UPLOAD_BYTES = int(os.getenv('MAX_DEM_UPLOAD_BYTES', str(250 * 1024 * 1024)))
 DEM_FILENAME = 'uploaded-terrain.tif'
@@ -651,6 +655,8 @@ def run_coverage_assessment(
     budget=None,
     deadline=None,
     existing_state_cache=None,
+    manual_backhaul=None,
+    manual_origin=None,
 ):
     existing_repeaters = []
     active_ids = assessment_request['active_repeater_ids']
@@ -745,6 +751,7 @@ def run_coverage_assessment(
                 'max_path_evaluations'
             ],
             existing_state_cache=existing_state_cache,
+            manual_backhaul=manual_backhaul, manual_origin=manual_origin,
         )
     finally:
         if owns_datasets:
@@ -766,13 +773,14 @@ def upload_terrain():
         return jsonify(error='Server upload token not configured'), 503
     if not authorized():
         return jsonify(error='Unauthorized'), 401
+    managed = os.environ.get('RF_CRC_AUTO_PREPARE') == '1'
     if request.mimetype != 'application/octet-stream':
         return jsonify(error='Content-Type must be application/octet-stream'), 415
     if MAX_DEM_UPLOAD_BYTES <= 0:
         return jsonify(error='DEM uploads are disabled by server configuration'), 503
 
     request.max_content_length = MAX_DEM_UPLOAD_BYTES
-    directory = dem_directory()
+    directory = DATA / "terrain-pending" if managed else dem_directory()
     temporary_path = None
     try:
         directory.mkdir(parents=True, exist_ok=True)
@@ -800,9 +808,17 @@ def upload_terrain():
             return jsonify(error='DEM upload is empty'), 400
         metadata = inspect_dem_file(temporary_path)
         destination = directory / DEM_FILENAME
+        if managed:
+            import rasterio
+            with rasterio.open(temporary_path) as dataset:
+                if dataset.nodata is None:
+                    raise ValueError("Managed DEM requires NoData metadata")
         os.replace(temporary_path, destination)
         temporary_path = None
         metadata.update(filename=DEM_FILENAME, size_bytes=size)
+        if managed:
+            metadata.update(restart_required=True, activation="pending")
+            return jsonify(metadata), 202
         return jsonify(metadata), 201
     except RequestEntityTooLarge:
         return jsonify(
@@ -819,6 +835,21 @@ def upload_terrain():
                 temporary_path.unlink(missing_ok=True)
             except OSError:
                 app.logger.exception('Failed to remove temporary DEM upload file')
+
+
+@app.before_request
+def block_unconfigured_rf():
+    if os.environ.get('RF_CRC_BOOTSTRAP') == '1' and (
+        request.path.startswith('/api/lab/') or request.path.startswith('/api/d3/')
+    ):
+        return jsonify(error='Upload terrain and restart the server before RF assessment'), 503
+
+
+@app.get('/api/terrain/activation')
+def terrain_activation():
+    return jsonify(managed=os.environ.get('RF_CRC_AUTO_PREPARE') == '1',
+                   pending=(DATA / 'terrain-pending' / DEM_FILENAME).is_file(),
+                   bootstrap=os.environ.get('RF_CRC_BOOTSTRAP') == '1')
 
 
 @app.get('/api/terrain/status')
@@ -2070,7 +2101,9 @@ def lab_coverage_assessment():
         return jsonify(error='Invalid coverage assessment request', detail=str(error)), 400
 
     try:
-        result = run_coverage_assessment(assessment_request)
+        from crc_engine_config import native_site_scope, site_work_budget
+        with native_site_scope():
+            result = run_coverage_assessment(assessment_request, budget=site_work_budget(COVERAGE_TERRAIN_WORK_UNITS))
     except PlanningLimitError as error:
         return jsonify(error='Coverage assessment limit exceeded', detail=str(error)), 413
     except CoverageAssessmentDirectoryError as error:
@@ -2262,67 +2295,68 @@ def lab_coverage_assessment_compare():
     except OSError:
         app.logger.exception('Coverage comparison could not open terrain data')
         return jsonify(error='Coverage assessment terrain data unavailable'), 503
-    shared_budget = create_terrain_work_budget(
-        maximum=COVERAGE_TERRAIN_WORK_UNITS
-    )
+    from crc_engine_config import site_work_budget
+    shared_budget = site_work_budget(COVERAGE_TERRAIN_WORK_UNITS)
     deadline = time.monotonic() + COVERAGE_ASSESSMENT_TIME_LIMIT_SECONDS
     assessments = []
     existing_state_cache = {}
     try:
-        for candidate in comparison['candidates']:
-            candidate_request = dict(assessment_request)
-            candidate_request['proposed_repeater'] = {
-                'coordinates': candidate['coordinates'],
-                'antenna_height_m': candidate['antenna_height_m'],
-                'radio_profile': candidate['radio_profile'],
-            }
-            candidate_request['max_path_evaluations'] = comparison[
-                'per_candidate_path_limit'
-            ]
-            result = run_coverage_assessment(
-                candidate_request,
-                directory_rows=directory_rows,
-                datasets=datasets,
-                terrain_status=terrain_status,
-                terrain_warning=terrain_warning,
-                budget=shared_budget,
-                deadline=deadline,
-                existing_state_cache=existing_state_cache,
-            )
-            assessments.append({
-                'candidate_id': candidate['candidate_id'],
-                'coordinates': list(candidate['coordinates']),
-                'assessment': result,
-                'local_footprint_area_m2': result[
-                    'proposed_local_pass_area_m2'
-                ],
-                'existing_overlap_area_m2': result[
-                    'existing_proposed_overlap_area_m2'
-                ],
-                'definite_additional_local_area_m2': result[
-                    'definite_modelled_additional_local_area_m2'
-                ],
-                'unresolved_candidate_pass_area_m2': result[
-                    'unresolved_candidate_pass_area_m2'
-                ],
-                'conditional_network_connected_additional_area_m2': result[
-                    'conditional_network_connected_additional_area_m2'
-                ],
-                'network_connected_gain_status': result[
-                    'network_connected_gain_status'
-                ],
-                'candidate_backhaul': result['candidate_backhaul'],
-                'existing_unknown_area_m2': result['existing_unknown_area_m2'],
-                'existing_unassessed_area_m2': result[
-                    'existing_unassessed_area_m2'
-                ],
-                'proposed_local_unknown_area_m2': result[
-                    'proposed_local_unknown_area_m2'
-                ],
-                'proposed_local_unassessed_area_m2': result[
-                    'proposed_local_unassessed_area_m2'
-                ],
-            })
+        from crc_engine_config import native_site_scope
+        with native_site_scope():
+            for candidate in comparison['candidates']:
+                candidate_request = dict(assessment_request)
+                candidate_request['proposed_repeater'] = {
+                    'coordinates': candidate['coordinates'],
+                    'antenna_height_m': candidate['antenna_height_m'],
+                    'radio_profile': candidate['radio_profile'],
+                }
+                candidate_request['max_path_evaluations'] = comparison[
+                    'per_candidate_path_limit'
+                ]
+                result = run_coverage_assessment(
+                    candidate_request,
+                    directory_rows=directory_rows,
+                    datasets=datasets,
+                    terrain_status=terrain_status,
+                    terrain_warning=terrain_warning,
+                    budget=shared_budget,
+                    deadline=deadline,
+                    existing_state_cache=existing_state_cache,
+                )
+                assessments.append({
+                    'candidate_id': candidate['candidate_id'],
+                    'coordinates': list(candidate['coordinates']),
+                    'assessment': result,
+                    'local_footprint_area_m2': result[
+                        'proposed_local_pass_area_m2'
+                    ],
+                    'existing_overlap_area_m2': result[
+                        'existing_proposed_overlap_area_m2'
+                    ],
+                    'definite_additional_local_area_m2': result[
+                        'definite_modelled_additional_local_area_m2'
+                    ],
+                    'unresolved_candidate_pass_area_m2': result[
+                        'unresolved_candidate_pass_area_m2'
+                    ],
+                    'conditional_network_connected_additional_area_m2': result[
+                        'conditional_network_connected_additional_area_m2'
+                    ],
+                    'network_connected_gain_status': result[
+                        'network_connected_gain_status'
+                    ],
+                    'candidate_backhaul': result['candidate_backhaul'],
+                    'existing_unknown_area_m2': result['existing_unknown_area_m2'],
+                    'existing_unassessed_area_m2': result[
+                        'existing_unassessed_area_m2'
+                    ],
+                    'proposed_local_unknown_area_m2': result[
+                        'proposed_local_unknown_area_m2'
+                    ],
+                    'proposed_local_unassessed_area_m2': result[
+                        'proposed_local_unassessed_area_m2'
+                    ],
+                })
     except PlanningLimitError as error:
         return jsonify(error='Coverage comparison limit exceeded', detail=str(error)), 413
     except CoverageAssessmentDirectoryError as error:
@@ -2537,6 +2571,189 @@ register_stage_b_resolution_endpoint(
     deadline_seconds=COVERAGE_ASSESSMENT_TIME_LIMIT_SECONDS,
     total_paths=MAX_COVERAGE_COMPARISON_PATH_EVALUATIONS,
 )
+
+@app.post('/api/lab/site-assessment')
+def lab_site_assessment():
+    """Bounded manual-site assessment using the shared RF engine."""
+    from stage_c3_planner_endpoint import _busy
+    from stage_c3_assessment_service import (network_scenario, load_calibration_packets,
+        calibrate_existing_profiles, _RequestProfileCache)
+    from stage_c3_current_evidence import load_bounded_observations
+    from repeater_planner import _valid_directory_positions, _los_analysis
+    if not request.is_json:
+        return jsonify(error='JSON request required'), 415
+    if request.content_length is not None and request.content_length > 4096:
+        return jsonify(error='Request too large'), 413
+    try:
+        body = request.get_json()
+        if not isinstance(body, dict) or set(body) != {'lat','lon','height','gain'}:
+            raise ValueError('Expected location, maximum height and gain')
+        lat = _assessment_number(body['lat'], 'latitude', -79, 79)
+        lon = _assessment_number(body['lon'], 'longitude', -179, 179)
+        height, gain = body['height'], body['gain']
+        if type(height) not in (int,float) or height not in (3,5,8,10,12) or type(gain) not in (int,float) or gain not in (3,6):
+            raise ValueError('Unsupported antenna configuration')
+    except (ValueError, TypeError, KeyError) as error:
+        return jsonify(error=str(error)), 400
+    if os.environ.get('RF_PROPAGATION_MODEL') != 'crc_p1812':
+        return jsonify(error='Site Assessment requires CRC propagation mode'), 422
+    if not _busy.acquire(blocking=False):
+        return jsonify(error='Planner busy; try again'), 429
+    datasets = []
+    from contextlib import ExitStack
+    from crc_engine_config import native_site_scope
+    resources = ExitStack()
+    try:
+        resources.enter_context(native_site_scope())
+        from rasterio.warp import transform_bounds
+        from coverage_screening import screen_radio_path
+        datasets, status, warning = _open_dem(dem_directory())
+        if not datasets:
+            return jsonify(error='Terrain unavailable', detail=warning), 422
+        extents = [transform_bounds(ds.crs, 'EPSG:4326', *ds.bounds) for ds in datasets if ds.crs]
+        if not extents:
+            return jsonify(error='Terrain extent unavailable'), 422
+        # Internal safety envelope, not a claimed radio horizon.
+        dy = 120 / 111.195
+        dx = dy / max(.1, math.cos(math.radians(lat)))
+        bounds = dict(south=max(-79,lat-dy,min(e[1] for e in extents)),
+                      north=min(79,lat+dy,max(e[3] for e in extents)),
+                      west=max(-179,lon-dx,min(e[0] for e in extents)),
+                      east=min(179,lon+dx,max(e[2] for e in extents)))
+        if not bounds['south'] < lat < bounds['north'] or not bounds['west'] < lon < bounds['east']:
+            return jsonify(error='Selected site outside available terrain extent'), 422
+        deadline = time.monotonic()+25
+        profile_cache = _RequestProfileCache()
+        allocations = []
+        def stage_budget(cap):
+            item = create_terrain_work_budget(maximum=cap)
+            item.path_sample_limit = 16384
+            item.c3_profile_cache = profile_cache
+            allocations.append((cap, item))
+            return item
+        budget = stage_budget(100000)
+        def radio(g):
+            return dict(transmit_power_dbm=22, transmit_antenna_gain_dbi=g,
+                receive_antenna_gain_dbi=g, transmit_system_loss_db=.5,
+                receive_system_loss_db=.5, receiver_sensitivity_dbm=-125)
+        with closing(connect_readonly()) as db:
+            directory = [dict(r) for r in db.execute('SELECT public_key,name,lat,lon FROM repeaters ORDER BY public_key LIMIT 10001')]
+            if len(directory)>10000:
+                raise ValueError('Directory scan limit reached')
+            observations, sampling = load_bounded_observations(db,bounds,10000)
+            ids, network = network_scenario(observations,directory,_valid_directory_positions(directory,bounds,120),bounds,{})
+            packets, calibration_sampling = load_calibration_packets(db,bounds,directory,ids)
+        settings = dict(existing_radio_profiles={k:radio(3) for k in ids},receiver_radio_profile=radio(3),radio_frequency_mhz=869.618)
+        calibration_budget = stage_budget(100000)
+        calibration_deadline = min(deadline,time.monotonic()+1.5)
+        def terrain_loss(rec, y, x):
+            if not calibration_budget.check_deadline(calibration_deadline):
+                return None
+            return _los_analysis(datasets,(float(rec['lat']),float(rec['lon'])),(y,x),10,2,
+                radio_frequency_mhz=869.618,budget=calibration_budget,deadline=calibration_deadline).get('basic_transmission_loss_db')
+        profiles, calibration = calibrate_existing_profiles(packets,directory,ids,settings,bounds,terrain_loss=terrain_loss)
+        links = []
+        for rec in network['selected_repeaters']:
+            key = rec['public_key']
+            target = next(r for r in directory if r['public_key']==key)
+            link = screen_radio_path((lat,lon),(float(target['lat']),float(target['lon'])),height,10,
+                radio_frequency_mhz=869.618,transmitter_radio_profile=radio(gain),receiver_radio_profile=profiles[key],
+                required_link_margin_db=0,fresnel_clearance_fraction=.6,network_assumptions_available=True,
+                datasets=datasets,budget=budget,deadline=deadline)
+            links.append(dict(public_key=key,name=rec['name'],lat=target['lat'],lon=target['lon'],state=link['state'],margin=link.get('minimum_link_margin_db')))
+        # Compare heights on a common local grid; wide coverage is a separate coarse pass.
+        near = dict(south=max(bounds['south'],lat-5/111.195),north=min(bounds['north'],lat+5/111.195),
+                    west=max(bounds['west'],lon-5/111.195/max(.1,math.cos(math.radians(lat)))),
+                    east=min(bounds['east'],lon+5/111.195/max(.1,math.cos(math.radians(lat)))))
+        cache = {}
+        def assess(area, resolution, h, budget, backhaul=None):
+            doc = validate_coverage_assessment_request(dict(boundary=area,cell_size_m=resolution,
+                active_repeater_ids=ids or None,existing_antenna_height_m=10,existing_radio_profiles=profiles,
+                proposed_repeater=dict(coordinates=[lat,lon],antenna_height_m=h,radio_profile=radio(gain)),
+                receiver_radio_profile=radio(3),receiver_antenna_height_m=2,radio_frequency_mhz=869.618,
+                fresnel_clearance_fraction=.6,required_link_margin_db=0,direction='bidirectional'))
+            return run_coverage_assessment(doc,directory_rows=directory,datasets=datasets,terrain_status=status,
+                terrain_warning=warning,budget=budget,deadline=deadline,existing_state_cache=cache, manual_backhaul=backhaul, manual_origin=(lat,lon))
+        passing = next((x for x in links if x['state']=='pass'), None)
+        direct = dict(state='pass' if passing else ('unassessed' if any(x['state']=='unassessed' for x in links) else 'unknown' if not links or any(x['state']=='unknown' for x in links) else 'fail'),
+                      preferred_repeater_id=passing['public_key'] if passing else None)
+        # Local height comparison retains a separate allocation.
+        near_result = None
+        wide = None
+        comparisons = []
+        best = None
+        height_budget = stage_budget(200000)
+        for h in (v for v in (12,10,8,5,3) if v<=height):
+            if height_budget.remaining<=0 or time.monotonic()>=deadline:
+                break
+            result = assess(near,2000,h,height_budget,direct if h==height else None)
+            if h == height:
+                near_result = result
+            complete = result.get('status')=='available' and result['computation_limits']['status']=='not_reached'
+            score = (result.get('definite_modelled_additional_local_area_m2') or 0)+(result.get('signal_improvement_overlap_area_m2') or 0)
+            viable = result['candidate_backhaul']['state']=='pass'
+            comparisons.append(dict(height=h,complete=complete,improvement_area_m2=score,backhaul=result['candidate_backhaul']['state']))
+        eligible = [x for x in comparisons if x['complete'] and x['backhaul']=='pass']
+        if len(comparisons)==sum(v<=height for v in (12,10,8,5,3)) and all(x['complete'] for x in comparisons) and eligible:
+            peak = max(x['improvement_area_m2'] for x in eligible)
+            best = min(x['height'] for x in eligible if x['improvement_area_m2']>=peak*.95)
+        if time.monotonic()<deadline:
+            wide_budget = stage_budget(800000)
+            def extent_at(km):
+                dy = km/111.195; dx = dy/max(.1,math.cos(math.radians(lat)))
+                return dict(south=max(bounds['south'],lat-dy),north=min(bounds['north'],lat+dy),west=max(bounds['west'],lon-dx),east=min(bounds['east'],lon+dx))
+            search = extent_at(60)
+            wide = assess(search,24000,height,wide_budget,direct)
+            # Expand only on positive outer-band evidence; unknown remains unknown.
+            outer = any(c['proposed_local_state']=='pass' and max(abs(c['sample_point']['lat']-lat)*111.195,abs(c['sample_point']['lon']-lon)*111.195*math.cos(math.radians(lat))) >= 36 for c in wide['cells'])
+            if outer and search != bounds and wide_budget.remaining >= 100000 and time.monotonic()<deadline:
+                expanded = assess(bounds,48000,height,wide_budget,direct)
+                if expanded['status']=='available':
+                    wide = expanded
+                    search = bounds
+            bounds = search
+        # Coarse cells are screening samples, not displayable coverage areas.
+        # Refine passing and near-threshold samples, including distant islands.
+        refinements = []
+        if wide:
+            promising = [c for c in wide['cells'] if c['proposed_local_state']=='pass' or
+                         (c.get('proposed_minimum_link_margin_db') is not None and
+                          c['proposed_minimum_link_margin_db'] >= 0)]
+            promising.sort(key=lambda c: (c['proposed_local_state']!='pass',
+                -c['proposed_minimum_link_margin_db']))
+            for cell in promising[:8]:
+                if wide_budget.remaining < 20000 or time.monotonic() >= deadline:
+                    break
+                # Use the entire parent envelope, rather than a 12 km square
+                # around its centre. Fine samples remain estimates in their own grid.
+                coords = [pt for polygon in cell['geometry']['coordinates']
+                          for ring in polygon for pt in ring]
+                area = dict(south=max(bounds['south'],min(pt[1] for pt in coords)),
+                            north=min(bounds['north'],max(pt[1] for pt in coords)),
+                            west=max(bounds['west'],min(pt[0] for pt in coords)),
+                            east=min(bounds['east'],max(pt[0] for pt in coords)))
+                if area['south'] < area['north'] and area['west'] < area['east']:
+                    detail = assess(area,6000,height,wide_budget,direct)
+                    refinements.append(detail)
+        return jsonify(coverage=wide, refinements=refinements, local_coverage=near_result, links=links, heights=comparisons, recommended_height=best,
+            assessed_height=height, network=network, calibration=calibration, calibration_sampling=calibration_sampling,
+            observation_sampling=sampling, terrain_work_units=sum(cap-item.remaining for cap,item in allocations),
+            extent=bounds, extent_note='Wide-area screening samples are points, not coverage polygons. Selective 6 km predictions and local 2 km predictions are shown separately. Unsampled areas remain unknown. Search is bounded by terrain, work and a 120 km safety envelope. Height comparison is local.',
+            verified_connectivity=False)
+    except (ValueError, TypeError, KeyError) as error:
+        return jsonify(error='Site assessment unavailable',detail=str(error)),422
+    except Exception:
+        app.logger.exception('Manual site assessment failed')
+        return jsonify(error='Site assessment unavailable'),503
+    finally:
+        try:
+            resources.close()
+        finally:
+            try:
+                for ds in datasets:
+                    ds.close()
+            finally:
+                _busy.release()
 
 @app.get('/')
 def home(): return render_template('index.html')

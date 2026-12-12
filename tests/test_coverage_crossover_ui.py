@@ -84,7 +84,7 @@ check('pass','fail','existing');
 check('unknown','pass','proposed',true);
 check('unassessed','pass','proposed',true);
 check('fail','fail','none');
-check('unknown','unknown','unknown');
+check('unknown','unknown','unknown',true);
 '''
     result = subprocess.run(['node', '-e', js + '\n' + harness],
                             capture_output=True, text=True)

@@ -11,7 +11,7 @@ from collections import Counter
 from collections.abc import Iterable, Mapping, MutableMapping
 
 from coverage_gain import aggregate_coverage_gain
-from coverage_grid import generate_coverage_grid
+from coverage_grid import generate_assessment_grid as generate_coverage_grid
 from coverage_screening import create_terrain_work_budget, screen_radio_path
 from rf_link_budget import RadioPathParameters
 
@@ -236,6 +236,8 @@ def assess_geographical_coverage(
     max_cells=MAX_ASSESSMENT_CELLS,
     max_path_evaluations=MAX_PATH_EVALUATIONS,
     existing_state_cache=None,
+    manual_backhaul=None,
+    manual_origin=None,
 ):
     """Assess local and conditionally network-connected coverage.
 
@@ -383,6 +385,9 @@ def assess_geographical_coverage(
             return False
         return True
 
+    area_cache = {}
+    area_attempted = set()
+
     def evaluate_path(
         role,
         first_record,
@@ -395,23 +400,39 @@ def assess_geographical_coverage(
             return None
         path_evaluations += 1
         path_evaluations_by_role[role] += 1
-        result = screen_radio_path(
-            transmitter_coordinates=first_record["coordinates"],
-            receiver_coordinates=second_coordinates,
-            transmitter_antenna_height_m=first_record["antenna_height_m"],
-            receiver_antenna_height_m=second_height,
-            radio_frequency_mhz=radio_frequency_mhz,
-            transmitter_radio_profile=first_record["radio_profile"],
-            receiver_radio_profile=second_profile,
-            required_link_margin_db=required_link_margin_db,
-            fresnel_clearance_fraction=fresnel_clearance_fraction,
-            direction=direction,
-            network_assumptions_available=True,
-            datasets=datasets,
-            terrain_evaluator=terrain_evaluator,
-            budget=active_budget,
-            deadline=deadline,
-        )
+        from crc_engine_config import (native_area_results, prepare_native_area,
+                                       native_area_enabled, native_grid_enabled)
+        area_key = (tuple(first_record["coordinates"]), first_record["antenna_height_m"],
+                    second_height, radio_frequency_mhz)
+        eligible = role == "proposed_to_cell" or (role == "existing_to_cell" and
+                    native_grid_enabled())
+        if (eligible and area_key not in area_attempted and len(area_attempted) < 8
+                and terrain_evaluator is None and native_area_enabled()):
+            area_attempted.add(area_key)
+            if len(grid["cells"]) <= max_path_evaluations - path_evaluations + 1:
+                area_cache[area_key] = prepare_native_area(
+                    first_record["coordinates"], first_record["antenna_height_m"],
+                    second_height, radio_frequency_mhz,
+                    [(c["sample_point"]["lat"], c["sample_point"]["lon"]) for c in grid["cells"]],
+                    active_budget, deadline)
+        with native_area_results(area_cache.get(area_key) if eligible else None):
+            result = screen_radio_path(
+                transmitter_coordinates=first_record["coordinates"],
+                receiver_coordinates=second_coordinates,
+                transmitter_antenna_height_m=first_record["antenna_height_m"],
+                receiver_antenna_height_m=second_height,
+                radio_frequency_mhz=radio_frequency_mhz,
+                transmitter_radio_profile=first_record["radio_profile"],
+                receiver_radio_profile=second_profile,
+                required_link_margin_db=required_link_margin_db,
+                fresnel_clearance_fraction=fresnel_clearance_fraction,
+                direction=direction,
+                network_assumptions_available=True,
+                datasets=datasets,
+                terrain_evaluator=terrain_evaluator,
+                budget=active_budget,
+                deadline=deadline,
+            )
         for result_key, count_key in (
             ("failure_reasons", "failure"),
             ("unknown_reasons", "unknown"),
@@ -476,13 +497,26 @@ def assess_geographical_coverage(
         if (
             baseline_state_cache is not None
             and computation_limit_status == initial_computation_limit_status
+            and (os.environ.get("RF_CRC_ENGINE") != "full" or state in ("pass", "fail"))
         ):
             baseline_state_cache[cell_id] = (state, existing_margins.get(cell_id)) if crc_mode else state
         return state
 
     grid_cells = grid["cells"]
     cells = [None] * len(grid_cells)
-    for cell_index in _spatially_balanced_cell_order(grid_cells):
+    order = _spatially_balanced_cell_order(grid_cells)
+    if manual_origin is not None:
+        # Interleave distance bands; start with nearby cells, then sample all directions.
+        def distance_band(i):
+            point = grid_cells[i]["sample_point"]
+            return int(math.hypot(point["lat"]-manual_origin[0],
+                (point["lon"]-manual_origin[1])*math.cos(math.radians(manual_origin[0]))) * 111.195 / 12)
+        bands = {}
+        for i in order:
+            bands.setdefault(distance_band(i), []).append(i)
+        order = [band[j] for j in range(max(map(len, bands.values()), default=0))
+                 for _, band in sorted(bands.items()) if j < len(band)]
+    for cell_index in order:
         grid_cell = grid_cells[cell_index]
         proposed_margin = None
         if computation_limit_status is not None:
@@ -538,7 +572,11 @@ def assess_geographical_coverage(
 
     preferred_backhaul_id = None
     backhaul_reasons = Counter()
-    if active_ids is None:
+    if manual_backhaul is not None:
+        backhaul_state = manual_backhaul["state"]
+        preferred_backhaul_id = manual_backhaul["preferred_repeater_id"]
+        backhaul_reasons.update(manual_backhaul.get("reason_counts", {}))
+    elif active_ids is None:
         backhaul_state = "unknown"
         backhaul_reasons["active_repeater_scenario_not_supplied"] += 1
     elif not selected_repeaters:

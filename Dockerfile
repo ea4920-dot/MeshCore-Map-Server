@@ -12,15 +12,29 @@ RUN maturin build --release --locked --interpreter python --out /wheels
 COPY vendor/crc1812 /build/crc1812
 RUN sh /build/crc1812/build.sh
 
+FROM python:3.12-slim-bookworm AS crc-full-builder
+ARG TARGETARCH
+RUN apt-get update && apt-get install -y --no-install-recommends build-essential libgeographiclib-dev libtiff-dev binutils && rm -rf /var/lib/apt/lists/*
+COPY vendor/crc-full /opt/crc
+WORKDIR /opt/crc
+COPY scripts/prepare_crc_arm64.py /tmp/prepare_crc_arm64.py
+COPY scripts/crc_ml_disabled.cpp /opt/crc/src/crc_ml_disabled.cpp
+RUN case "$TARGETARCH:$(uname -m)" in amd64:x86_64|arm64:aarch64) ;; *) exit 1;; esac \
+    && mkdir -p python-wrapper/crc_covlib/bin_64bit && python /tmp/prepare_crc_arm64.py && make clean && make prep && make -j1 build \
+    && case "$TARGETARCH" in amd64) readelf -h build/release/libcrc-covlib.so | grep 'Advanced Micro Devices X86-64';; arm64) readelf -h build/release/libcrc-covlib.so | grep AArch64;; esac \
+    && mkdir -p /crc-runtime/crc_covlib/bin_64bit \
+    && cp python-wrapper/crc_covlib/__init__.py python-wrapper/crc_covlib/simulation.py python-wrapper/crc_covlib/LICENSE.txt python-wrapper/crc_covlib/NOTICE.txt /crc-runtime/crc_covlib/ \
+    && cp build/release/libcrc-covlib.so /crc-runtime/crc_covlib/bin_64bit/
+
 FROM python:3.12-slim-bookworm
 
 WORKDIR /app
-ENV PYTHONPATH=/app
+ENV PYTHONPATH=/app:/opt/crc-runtime
 
 COPY requirements.txt .
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libexpat1 \
+    && apt-get install -y --no-install-recommends libexpat1 libgeographiclib23 libtiff6 \
     && pip install --no-cache-dir --only-binary=:all: -r requirements.txt \
     && useradd -u 10001 -m appuser \
     && rm -rf /var/lib/apt/lists/*
@@ -28,7 +42,13 @@ RUN apt-get update \
 COPY --from=native-builder /wheels /wheels
 RUN pip install --no-cache-dir /wheels/*.whl && rm -rf /wheels
 
+COPY --from=crc-full-builder /crc-runtime /opt/crc-runtime
+COPY --from=crc-full-builder /opt/crc/LICENSE.txt /opt/crc-runtime/licenses/LICENSE.txt
+COPY --from=crc-full-builder /opt/crc/LICENSE-3RD-PARTY.txt /opt/crc-runtime/licenses/LICENSE-3RD-PARTY.txt
+COPY --from=crc-full-builder /opt/crc/NOTICE.txt /opt/crc-runtime/licenses/NOTICE.txt
 COPY crc_propagation.py .
+COPY crc_engine_config.py .
+COPY crc_full_adapter.py .
 COPY --from=native-builder /build/crc1812/libmeshcore_p1812.so ./vendor/crc1812/
 COPY vendor/crc1812/LICENSE.txt vendor/crc1812/LICENSE-3RD-PARTY.txt vendor/crc1812/NOTICE.txt ./vendor/crc1812/
 COPY app.py .
@@ -59,6 +79,8 @@ COPY stage_b_site_selection.py .
 COPY whole_area_experiment.py .
 
 COPY scripts/repeater_sync_loop.py ./scripts/
+COPY scripts/prepare_crc_startup.py ./scripts/
+COPY scripts/activate_crc_terrain.py ./scripts/
 COPY scripts/start_server.sh ./scripts/
 
 COPY stage_c3_antenna_gain.py .
@@ -91,6 +113,7 @@ RUN mkdir -p /data \
     && chown appuser:appuser /data
 
 USER appuser
+RUN python -c 'from crc_covlib import simulation as c; s=c.Simulation(); s.SetPropagationModel(c.PropagationModel.ITU_R_P_1812); s.Release()'
 
 EXPOSE 8080
 

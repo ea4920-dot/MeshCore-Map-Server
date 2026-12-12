@@ -8,6 +8,7 @@ import math
 import os
 from collections.abc import Mapping
 
+from crc_engine_config import CRC_MODEL_ASSUMPTIONS
 from coverage_analysis import geographical_distance_m
 from rf_link_budget import (
     MODEL_ASSUMPTIONS as RF_MODEL_ASSUMPTIONS,
@@ -54,19 +55,22 @@ _SCREENING_ASSUMPTIONS = (
 MAX_COVERAGE_TERRAIN_WORK_UNITS = 800_000
 
 
-def create_terrain_work_budget(maximum=None):
+MAX_NATIVE_SITE_WORK_UNITS = 2_000_000
+
+def create_terrain_work_budget(maximum=None, *, native_site=False):
     """Create a reusable instance of the planner's existing bounded budget."""
     from repeater_planner import MAX_TERRAIN_WORK_UNITS, _TerrainWorkBudget
 
     if maximum is None:
         maximum = MAX_TERRAIN_WORK_UNITS
+    cap = MAX_NATIVE_SITE_WORK_UNITS if native_site else MAX_COVERAGE_TERRAIN_WORK_UNITS
     if (
         isinstance(maximum, bool)
         or not isinstance(maximum, int)
-        or not 0 <= maximum <= MAX_COVERAGE_TERRAIN_WORK_UNITS
+        or not 0 <= maximum <= cap
     ):
         raise ValueError(
-            f"maximum must be an integer in [0, {MAX_COVERAGE_TERRAIN_WORK_UNITS}]"
+            f"maximum must be an integer in [0, {cap}]"
         )
     return _TerrainWorkBudget(maximum=maximum)
 
@@ -528,18 +532,32 @@ def screen_radio_path(
             "terrain_failure_reason": "antimeridian_path_unsupported",
         }
     else:
-        terrain = _terrain_result(
-            first,
-            second,
-            first_height,
-            second_height,
-            frequency,
-            fresnel_fraction,
-            datasets,
-            terrain_evaluator,
-            active_budget,
-            deadline,
-        )
+        terrain = None
+        if terrain_evaluator is None and fresnel_fraction is not None:
+            from crc_engine_config import site_cached_coverage_loss
+            cached_loss = site_cached_coverage_loss(
+                first, second, first_height, second_height, frequency,
+                active_budget, deadline)
+            if cached_loss is not None:
+                terrain = dict(geometric_los=None, fresnel_status="unassessed",
+                               minimum_fresnel_clearance_m=None,
+                               minimum_fresnel_clearance_ratio=None,
+                               terrain_failure_reason=None,
+                               basic_transmission_loss_db=cached_loss,
+                               area_loss_only=True)
+        if terrain is None:
+            terrain = _terrain_result(
+                first,
+                second,
+                first_height,
+                second_height,
+                frequency,
+                fresnel_fraction,
+                datasets,
+                terrain_evaluator,
+                active_budget,
+                deadline,
+            )
     crc_mode = os.environ.get("RF_PROPAGATION_MODEL") == "crc_p1812"
     diffraction_mode = os.environ.get("RF_PROPAGATION_MODEL") == "bullington"
     loss = terrain.get("diffraction_loss_db")
@@ -588,6 +606,8 @@ def screen_radio_path(
             failure_reasons.append("insufficient_fresnel_clearance")
     if terrain["terrain_failure_reason"] is not None:
         unassessed_reasons.append(terrain["terrain_failure_reason"])
+    elif crc_mode and terrain.get("area_loss_only") is True:
+        pass  # Valid native propagation; geometry intentionally not requested.
     elif terrain["geometric_los"] is None:
         unassessed_reasons.append("terrain_assessment_unavailable")
     elif (
@@ -699,7 +719,7 @@ def _result(
         "terrain_failure_reason": terrain["terrain_failure_reason"],
         "terrain_work_remaining": budget.remaining,
         "communication_outcome_confirmed": False,
-        "assumptions": (("CRC-Covlib P.1812-7; inland terrain only; 50% time/location; assumed DN=40, N0=320; terrain-only; configured minimum reliability reserve; endpoint losses may include residual calibration.",) if os.environ.get("RF_PROPAGATION_MODEL") == "crc_p1812" else (*RF_MODEL_ASSUMPTIONS, *_SCREENING_ASSUMPTIONS) if os.environ.get("RF_PROPAGATION_MODEL") != "bullington" else (
+        "assumptions": (CRC_MODEL_ASSUMPTIONS if os.environ.get("RF_PROPAGATION_MODEL") == "crc_p1812" else (*RF_MODEL_ASSUMPTIONS, *_SCREENING_ASSUMPTIONS) if os.environ.get("RF_PROPAGATION_MODEL") != "bullington" else (
             "Basic ITU-R P.526 Bullington diffraction; k=1; not delta-Bullington.",
             "Fresnel clearance is diagnostic; diffraction-adjusted margin determines viability.",
             "Clutter, fading and interference are not modelled; field verification required.")),

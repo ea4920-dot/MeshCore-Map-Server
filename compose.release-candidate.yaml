@@ -1,0 +1,30 @@
+services:
+  meshmap:
+    image: ghcr.io/ea4920-dot/meshcore-map-server:network-aware-crc-v0.4.0-rc1
+    container_name: meshcore-map-rc
+    restart: unless-stopped
+    ports:
+      - "8086:8080"
+    environment:
+      UPLOAD_TOKEN: ${UPLOAD_TOKEN:?Set UPLOAD_TOKEN}
+      ALLOWED_ORIGIN: https://ea4920-dot.github.io
+      DATA_DIR: /data
+      DEM_DATA_DIR: /data/dem
+      MAX_UPLOAD_BYTES: "104857600"
+      COVERAGE_TERRAIN_WORK_UNITS: "800000"
+      RF_PROFILE: native
+      RF_CRC_AUTO_PREPARE: "1"
+      RF_CRC_TERRAIN_DIR: /data/dem-crc
+      RF_CRC_MIN_MARGIN_DB: "10"
+    volumes:
+      - meshcore_rc_data:/data
+    mem_limit: 1g
+    memswap_limit: 1g
+    cpus: 2
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+volumes:
+  meshcore_rc_data:

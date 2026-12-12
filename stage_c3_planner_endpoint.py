@@ -13,7 +13,7 @@ from flask import jsonify, request
 from stage_c3_assessment_service import assess_fixed_pool
 from stage_c3_pipeline import run as run_pipeline
 from stage_c3_planner_policy import (
-    WEB_PER_OPTION_WORK_UNITS, WEB_TOTAL_WORK_UNITS, WEB_TOTAL_SECONDS,
+    planner_work_limits, WEB_TOTAL_SECONDS,
 )
 from stage_c3_planner_validation import (
     validate_planner_request, MAX_POOL, HEIGHTS, GAINS, MAX_REQUEST_BYTES,
@@ -57,12 +57,13 @@ def register_c3_planner(app, *, database_path, validate_assessment,
             return jsonify(error='Planner busy', detail='Another assessment is running; try again.'), 429
         try:
             selected_heights = tuple(height for height in HEIGHTS if height <= body['planning']['candidate_height_m'])
+            per_option_work, total_work = planner_work_limits()
             report = runner(
                 body, database_path, assessment_runner=service,
                 pool_size=MAX_POOL, heights=selected_heights, max_height=selected_heights[-1],
                 with_backhaul=False, gains=GAINS, feeder_loss=0.5,
-                per_option_work=WEB_PER_OPTION_WORK_UNITS,
-                total_work=WEB_TOTAL_WORK_UNITS,
+                per_option_work=per_option_work,
+                total_work=total_work,
                 total_seconds=WEB_TOTAL_SECONDS,
             )
             # Public metadata and advisory D4 context are isolated from HTTP routing.

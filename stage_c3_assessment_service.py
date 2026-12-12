@@ -18,7 +18,7 @@ from rf_link_budget import free_space_path_loss_db
 from pathlib import Path
 
 from coverage_screening import create_terrain_work_budget
-from coverage_grid import generate_coverage_grid
+from coverage_grid import generate_assessment_grid as generate_coverage_grid
 from repeater_planner import (validate_plan_request, collect_planning_evidence,
                               _valid_directory_positions, MAX_PLANNING_ROWS)
 from stage_c3_current_evidence import load_bounded_observations, filter_current_evidence, _observation_query_source  # C3R1_CURRENT_EVIDENCE
@@ -326,8 +326,10 @@ def assess_fixed_pool(config, db_path, *, validate_assessment_request, open_terr
     network_options = {}
     reference = None
     reference_cells = None
-    parallel = os.environ.get("RF_C3_WORKERS") == "2"
+    parallel = os.environ.get("RF_C3_WORKERS") == "2" and os.environ.get("RF_CRC_ENGINE") != "full"
     with ExitStack() as stack:
+        from crc_engine_config import native_area_request_scope
+        stack.enter_context(native_area_request_scope())
         lanes = []
         for lane in range(2 if parallel else 1):
             datasets, terrain_status, terrain_warning = open_terrain(terrain_directory())
@@ -347,10 +349,12 @@ def assess_fixed_pool(config, db_path, *, validate_assessment_request, open_terr
             budget = create_terrain_work_budget(maximum=cap)
             if cache is not None:
                 budget.c3_profile_cache = cache
-            result = assess_coverage(
-                request, directory_rows=directory, datasets=datasets,
-                terrain_status=terrain_status, terrain_warning=terrain_warning,
-                budget=budget, deadline=deadline, existing_state_cache=existing_cache if network_mode else {})
+            from crc_engine_config import native_assessment_scope
+            with native_assessment_scope():
+                result = assess_coverage(
+                    request, directory_rows=directory, datasets=datasets,
+                    terrain_status=terrain_status, terrain_warning=terrain_warning,
+                    budget=budget, deadline=deadline, existing_state_cache=existing_cache if network_mode else {})
             return result, cap - budget.remaining
 
         def assessments():

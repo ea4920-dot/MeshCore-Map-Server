@@ -13,6 +13,10 @@ shutdown() {
     wait "$SYNC_PID" 2>/dev/null || true
 }
 
+if [ "${RF_CRC_AUTO_PREPARE:-0}" = 1 ] && [ "${RF_CRC_STARTUP_DONE:-0}" != 1 ]; then
+    exec python /app/scripts/activate_crc_terrain.py
+fi
+
 python -m scripts.repeater_sync_loop &
 SYNC_PID=$!
 

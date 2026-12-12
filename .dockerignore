@@ -32,3 +32,29 @@ benchmarks/
 
 *.stage*-backup
 *.stage*-new
+
+# Prepared terrain and validation outputs are external runtime data.
+dem-data-crc/
+dem-data-crc-variants/
+crc-terrain-results/
+crc-validation-*.jsonl
+crc-platform-*.json
+vendor/crc-full/build/
+
+# Stage 10C: upstream development-only assets
+vendor/crc-full/data/
+vendor/crc-full/dist/
+vendor/crc-full/docs/
+vendor/crc-full/examples/
+vendor/crc-full/tests/
+vendor/crc-full/python-wrapper/docs/
+vendor/crc-full/python-wrapper/examples/
+vendor/crc-full/python-wrapper/crc_covlib/bin_64bit/*.dll
+vendor/crc-full/python-wrapper/crc_covlib/bin_64bit/*.so
+vendor/crc-full/src/crc-ml/libs/*.lib
+vendor/crc-full/build/
+**/itu_proprietary/
+**/itu-proprietary/
+
+vendor/crc-full/python-wrapper/crc_covlib/helper/bin_64bit/*.dll
+vendor/crc-full/python-wrapper/crc_covlib/helper/bin_64bit/*.so

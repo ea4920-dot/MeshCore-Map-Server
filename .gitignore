@@ -29,3 +29,71 @@ benchmarks/h6-results/
 # CRC-Covlib compiled libraries
 /vendor/crc1812/*.so
 /vendor/crc1812/*.dylib
+
+# Local CRC migration artefacts
+/crc-*-results.*
+/crc-regional.*
+/crc-terrain-results/
+/crc-validation-*.jsonl
+/crc-architecture-audit.json
+/crc-interface-audit.json
+
+# Local terrain datasets
+/dem-data/
+/dem-data-crc/
+/dem-data-crc-variants/
+
+# Local benchmark fixtures
+/synthetic_wardrive/
+
+# Historical patch artefacts
+*.backup
+*.patch
+*.zip
+*.tar.gz
+/.c3r1-regression-backup-*/
+/payload/
+/payload_*/
+/*_payload/
+
+# Local databases and credentials
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+.env
+
+# Stage 10C: upstream development-only assets
+/vendor/crc-full/data/
+/vendor/crc-full/dist/
+/vendor/crc-full/docs/
+/vendor/crc-full/examples/
+/vendor/crc-full/tests/
+/vendor/crc-full/python-wrapper/docs/
+/vendor/crc-full/python-wrapper/examples/
+/vendor/crc-full/python-wrapper/crc_covlib/bin_64bit/*.dll
+/vendor/crc-full/python-wrapper/crc_covlib/bin_64bit/*.so
+/vendor/crc-full/src/crc-ml/libs/*.lib
+/vendor/crc-full/build/
+**/itu_proprietary/
+**/itu-proprietary/
+
+# Historical development artefacts
+/README_*.md
+/STAGE_B*.md
+/install_*.py
+/apply_*.py
+/st10c/
+/Dockerfile.crc-*
+/Dockerfile.h6*
+/index.fixed.html
+/index.updated.html
+/meshcore-stage-*.html
+*.b38-backup
+/expected_sha256.txt
+/source.sha256
+/source_sha256.txt
+
+# Unused upstream helper binaries
+/vendor/crc-full/python-wrapper/crc_covlib/helper/bin_64bit/*.dll
+/vendor/crc-full/python-wrapper/crc_covlib/helper/bin_64bit/*.so

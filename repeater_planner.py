@@ -790,6 +790,7 @@ def _los_sampling_fractions(datasets, first, second, budget, deadline=None):
     The route itself remains the existing linear interpolation in latitude and
     longitude. Curvature is applied separately to the Earth-referenced ray.
     """
+    sample_limit = getattr(budget, "path_sample_limit", MAX_LOS_SAMPLES_PER_PATH)
     if not datasets:
         budget.mark_unavailable("dem_missing")
         return None
@@ -857,12 +858,12 @@ def _los_sampling_fractions(datasets, first, second, budget, deadline=None):
                     start_fraction
                     + (end_fraction - start_fraction) * step / intervals
                 )
-                if len(fractions) > MAX_LOS_SAMPLES_PER_PATH:
+                if len(fractions) > sample_limit:
                     budget.mark_unassessed("sample_limit_exhausted")
                     return None
 
     while True:
-        if len(fractions) > MAX_LOS_SAMPLES_PER_PATH:
+        if len(fractions) > sample_limit:
             budget.mark_unassessed("sample_limit_exhausted")
             return None
         if not budget.check_deadline(deadline):
@@ -891,7 +892,7 @@ def _los_sampling_fractions(datasets, first, second, budget, deadline=None):
                     addition = (ordered[index] + ordered[index + 1]) / 2
                     if addition not in fractions:
                         additions.add(addition)
-                        if len(fractions) + len(additions) > MAX_LOS_SAMPLES_PER_PATH:
+                        if len(fractions) + len(additions) > sample_limit:
                             budget.mark_unassessed("sample_limit_exhausted")
                             return None
 
@@ -1191,6 +1192,25 @@ def _los_analysis(
         active_budget.mark_unassessed("invalid_fresnel_configuration")
         return _unassessed_los_analysis(active_budget)
 
+    # Native point routing is opt-in. Geometric-only calls retain legacy sampling.
+    if os.environ.get("RF_CRC_ENGINE") == "full" and calculate_fresnel:
+        from crc_engine_config import native_point_profile
+        native = native_point_profile(first, second, first_height, second_height,
+                                      radio_frequency_mhz, active_budget, deadline)
+        if native is None:
+            return _unassessed_los_analysis(active_budget)
+        loss, elevations = native
+        fractions = [i / (len(elevations) - 1) for i in range(len(elevations))]
+        result = _bullington_profile(fractions, elevations,
+                                    distance_km(*first, *second) * 1000,
+                                    first_height, second_height, radio_frequency_mhz,
+                                    fresnel_clearance_fraction, EARTH_EFFECTIVE_RADIUS_M)
+        result.pop("diffraction_loss_db", None)
+        result["basic_transmission_loss_db"] = loss
+        if not active_budget.check_deadline(deadline):
+            return _unassessed_los_analysis(active_budget)
+        return result
+
     # C3 may attach a bounded cache shared only by options in this request.
     # Heights and radio settings do not affect the sampled ground profile.
     profile_cache = getattr(active_budget, "c3_profile_cache", None)
@@ -1222,7 +1242,7 @@ def _los_analysis(
     )
     if fractions is None:
         return _unassessed_los_analysis(active_budget)
-    if len(fractions) > MAX_LOS_SAMPLES_PER_PATH:
+    if len(fractions) > getattr(active_budget, "path_sample_limit", MAX_LOS_SAMPLES_PER_PATH):
         active_budget.mark_unassessed("sample_limit_exhausted")
         return _unassessed_los_analysis(active_budget)
     if not active_budget.charge(len(fractions) * len(datasets)):

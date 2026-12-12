@@ -60,9 +60,13 @@ def test_release_workflow_checks_javascript_and_container_http():
     assert 'node --check static/js/reception-map.js' in workflow
     assert 'node --check static/js/repeater-planner.js' in workflow
     assert 'node --check static/js/tactical-inspector.js' in workflow
-    assert "client.get('/health')" in workflow
-    assert "client.get('/static/css/tactical-workbench.css')" in workflow
-    assert "client.get('/static/js/repeater-planner.js')" in workflow
+    assert 'scripts/smoke_crc_release.py' in workflow
+    assert 'for arch in amd64 arm64' in workflow
+    smoke = (ROOT / 'scripts/smoke_crc_release.py').read_text()
+    assert "client.get('/health')" in smoke
+    assert '/static/css/tactical-workbench.css' in smoke
+    assert '/static/js/repeater-planner.js' in smoke
+    assert 'client.get(path).status_code == 200' in smoke
     assert 'scripts/phase6_grid_benchmark.py' in workflow
 
 

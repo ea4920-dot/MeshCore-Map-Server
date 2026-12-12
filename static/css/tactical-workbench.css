@@ -332,3 +332,10 @@ p { margin: 0 0 12px; }
 #labMap .leaflet-popup-content { margin: 10px 24px 10px 12px; font-size: 12px; line-height: 1.35; overflow-wrap: anywhere; }
 #labMap .leaflet-popup-content p { margin: 4px 0; }
 #plannerStatus[hidden] { display: none !important; }
+
+#manualSiteView:not([hidden]) { display:grid; grid-template-columns:minmax(0,1fr) minmax(260px,340px); height:calc(100dvh - 70px); }
+#manualSiteMap { min-height:0; width:100%; }
+#manualSitePanel { overflow:auto; padding:12px; }
+#manualSitePanel label { display:block; margin:8px 0; }
+#manualSiteDiagnostics { white-space:pre-wrap; overflow-wrap:anywhere; }
+@media(max-width:900px){ #manualSiteView:not([hidden]) {grid-template-columns:1fr;grid-template-rows:minmax(0,55fr) minmax(0,45fr);} }

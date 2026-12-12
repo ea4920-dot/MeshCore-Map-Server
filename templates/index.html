@@ -2,10 +2,10 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MeshCore Coverage Map - Repeater Planner</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Ccircle cx=%2732%27 cy=%2732%27 r=%2731%27 fill=%27%23f59e0b%27/%3E%3Cg fill=%27white%27%3E%3Ccircle cx=%2732%27 cy=%2732%27 r=%275%27/%3E%3Cpath id=%27b%27 d=%27M25 20L19 9A26 26 0 0 1 45 9L39 20A14 14 0 0 0 25 20Z%27/%3E%3Cuse href=%27%23b%27 transform=%27rotate(120 32 32)%27/%3E%3Cuse href=%27%23b%27 transform=%27rotate(240 32 32)%27/%3E%3C/g%3E%3C/svg%3E">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<link rel="stylesheet" href="/static/css/tactical-workbench.css?v=network-crc-v032"></head><body>
+<link rel="stylesheet" href="/static/css/tactical-workbench.css?v=network-crc-v04-dev"></head><body>
 <header class="command-bar">
-  <div class="brand"><span class="brand-mark" aria-hidden="true"></span><strong class="brand-title">MeshCore Coverage Map</strong><span class="version-badge">CRC v0.3.2</span></div>
-  <nav class="tabs" aria-label="Application views"><button id="mapTab" type="button" class="active">Coverage Map</button><button id="labTab" type="button">Repeater Planner</button></nav>
+  <div class="brand"><span class="brand-mark" aria-hidden="true"></span><strong class="brand-title">MeshCore Coverage Map</strong><span class="version-badge">CRC v0.4-dev</span></div>
+  <nav class="tabs" aria-label="Application views"><button id="mapTab" type="button" class="active">Coverage Map</button><button id="labTab" type="button">Repeater Planner</button><button id="manualSiteTab" type="button">Site Assessment</button></nav>
   <div class="command-status"><span class="status-light" aria-hidden="true"></span><select id="session" aria-label="Session"><option value="">All sessions</option></select><span id="status">Loading...</span></div>
 </header>
 <main id="mapView">
@@ -149,12 +149,35 @@
      <h2>Potential backhaul (selected site)</h2><details><summary>Technical planning summary</summary><p id="plannerTechnicalSummary"></p></details>
      <p id="siteBackhaulMessage" role="status" aria-live="polite">Select a numbered recommendation to assess paths to existing repeaters.</p>
      <div id="siteBackhaulResults"></div>
+     <p class="hint" id="crcCovlibCredit">RF modelling uses <a href="https://github.com/ic-crc/crc-covlib" target="_blank" rel="noopener noreferrer">CRC-Covlib</a> — Communications Research Centre Canada. Thanks to its developers and contributors.</p>
    </section>
   </aside>
  </div>
 </section>
+<section id="manualSiteView" hidden aria-label="Site Assessment">
+ <div id="manualSiteMap" aria-label="Select proposed repeater location"></div>
+ <aside id="manualSitePanel" class="inspector">
+  <h2>Site Assessment</h2><p>Click a location on the map, then assess it. Coverage extent is automatic.</p>
+  <p id="manualSiteLocation" role="status">No location selected.</p>
+  <label>Antenna gain <select id="manualSiteGain"><option value="3">3 dBi omni</option><option value="6">6 dBi omni</option></select></label>
+  <label>Maximum height <select id="manualSiteHeight"><option>3</option><option>5</option><option>8</option><option>10</option><option selected>12</option></select> m</label>
+  <button id="manualSiteRun" disabled>Assess location</button>
+  <p id="manualSiteStatus" role="status" aria-live="polite"></p>
+  <div id="manualSiteResults"></div>
+  <label><input type="checkbox" id="manualSiteWide" checked> Wide-area screening points</label>
+  <label><input type="checkbox" id="manualSiteDetail" checked> Refined coverage detail</label>
+  <label><input type="checkbox" id="manualSiteNear" checked> Local detail</label>
+  <p>Map key: green new coverage; yellow improved reception; purple little or no improvement; blue existing coverage; grey uncertain.</p>
+  <details><summary>Technical diagnostics</summary><pre id="manualSiteDiagnostics"></pre></details>
+ </aside>
+</section>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="/static/js/reception-map.js?v=network-crc-v032"></script>
-<script src="/static/js/repeater-planner.js?v=network-crc-v032"></script>
-<script src="/static/js/tactical-inspector.js?v=network-crc-v032"></script>
-</body></html>
+<script src="/static/js/reception-map.js?v=network-crc-v04-dev"></script>
+<script src="/static/js/repeater-planner.js?v=network-crc-v04-dev"></script>
+<script src="/static/js/tactical-inspector.js?v=network-crc-v04-dev"></script>
+ <details style="margin:1rem"><summary>Terrain administration</summary>
+ <form id="managedTerrainUpload"><label>DEM GeoTIFF <input type="file" accept=".tif,.tiff" required></label>
+ <label>Upload token <input type="password" required autocomplete="off"></label>
+ <button type="submit">Upload terrain</button><p role="status" id="managedTerrainMessage"></p></form></details>
+ <script src="/static/js/terrain-admin.js?v=network-crc-v04-dev"></script>
+ </body></html>
