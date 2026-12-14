@@ -7,6 +7,10 @@ import argparse
 import json
 from collections import defaultdict
 from pathlib import Path
+import sys
+
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 
 def analyse(report, *, max_height_m=15.0, require_screened_path=False, top_n=5):

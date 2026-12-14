@@ -8,6 +8,10 @@ from copy import deepcopy
 import json
 import os
 from pathlib import Path
+import sys
+
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 
 def apply_height(config, height):
@@ -60,7 +64,7 @@ def summarize(coverage, backhaul):
 
 def run_heights(config, database, heights, *, pool_size=12, work_per_site=800000,
                 total_work=4000000, total_seconds=120):
-    from benchmark_c3f import run as run_coverage
+    from tools.benchmarks.benchmark_c3f import run as run_coverage
     from benchmark_c3h2 import run as run_backhaul
     results = []
     for height in heights:

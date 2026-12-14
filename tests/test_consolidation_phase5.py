@@ -38,7 +38,7 @@ def test_stale_root_webpage_removed_without_changing_flask_template():
 
 def test_docker_context_excludes_only_development_material():
     text = (ROOT / '.dockerignore').read_text().splitlines()
-    for name in ('tests/', 'browser_tests/', 'index.html', 'benchmark_c27.py', 'benchmark_c3o.py'):
+    for name in ('tests/', 'browser_tests/', 'index.html', 'tools/'):
         assert name in text
     assert 'static/' not in text and 'templates/' not in text
 

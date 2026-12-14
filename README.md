@@ -82,10 +82,19 @@ Explicit RF variables override profile defaults. Remove conflicting overrides wh
 
 ## Maintenance and rollback
 
-Back up the persistent data volume consistently with the application stopped, or use SQLite's backup API for the database. Preserve the token, original and prepared terrain and previous image tag. Never delete the data volume as part of an update. Test new images in a separate stack first. To roll back production, restore the previous image and environment; restore the consistent backup if required. See [release candidate instructions](RELEASE-CANDIDATE.md). Development history and older API notes are retained in `docs/development-history-pre-v040.md` by the release preparation script.
+Back up the persistent data volume consistently with the application stopped, or use SQLite's backup API for the database. Preserve the token, original and prepared terrain and previous image tag. Never delete the data volume as part of an update. Test new images in a separate stack first. To roll back production, restore the previous image and environment; restore the consistent backup if required. See [release candidate instructions](docs/RELEASE-CANDIDATE.md). Development history and older API notes are retained in `docs/development-history-pre-v040.md` by the release preparation script.
 
 ## Acknowledgements and licensing
 
 Special thanks to the Communications Research Centre Canada (CRC) and the developers and contributors of [CRC-Covlib](https://github.com/ic-crc/crc-covlib) for making their radio propagation research and software available. MeshCore Map Server integrates CRC-Covlib for ITU-R P.1812 modelling. This is an independent project; no endorsement is implied.
 
-CRC-Covlib is MIT-licensed except for components identified in its third-party licence file. See [licence](vendor/crc-full/LICENSE.txt), [third-party licences](vendor/crc-full/LICENSE-3RD-PARTY.txt), [notices](vendor/crc-full/NOTICE.txt) and [integration provenance](CRC-COVLIB.md). These licences apply to the respective upstream components, not automatically to the entire Map Server. Thanks also to the [MeshCore](https://github.com/meshcore-dev/MeshCore) community and contributors. Terrain and map data retain their own attribution and licensing requirements.
+CRC-Covlib is MIT-licensed except for components identified in its third-party licence file. See [licence](vendor/crc-full/LICENSE.txt), [third-party licences](vendor/crc-full/LICENSE-3RD-PARTY.txt), [notices](vendor/crc-full/NOTICE.txt) and [integration provenance](docs/CRC-COVLIB.md). These licences apply to the respective upstream components, not automatically to the entire Map Server. Thanks also to the [MeshCore](https://github.com/meshcore-dev/MeshCore) community and contributors. Terrain and map data retain their own attribution and licensing requirements.
+
+## Repository navigation
+
+- `docs/`: release instructions, CRC provenance and historical development notes (`docs/history/`).
+- `tools/benchmarks/`: historical standalone benchmarks; run from the repository root using `python3 -m tools.benchmarks.<module>`.
+- `tools/validation/`: standalone synthetic validation tools.
+- `tests/helpers/`: frontend regression helpers.
+- `scripts/`: existing operational and build scripts (unchanged).
+- Root Python modules: existing runtime architecture, pending a separate refactor.

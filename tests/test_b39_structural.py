@@ -2,7 +2,7 @@ from pathlib import Path
 from jinja2 import Environment
 from html.parser import HTMLParser
 
-HTML = Path(__file__).resolve().parent / 'templates' / 'index.html'
+HTML = Path(__file__).resolve().parents[1] / 'templates' / 'index.html'
 
 class LayoutParser(HTMLParser):
     def __init__(self):

@@ -97,3 +97,6 @@ benchmarks/h6-results/
 # Unused upstream helper binaries
 /vendor/crc-full/python-wrapper/crc_covlib/helper/bin_64bit/*.dll
 /vendor/crc-full/python-wrapper/crc_covlib/helper/bin_64bit/*.so
+
+# Shared workspace settings
+!/.vscode/settings.json

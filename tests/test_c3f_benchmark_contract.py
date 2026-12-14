@@ -2,7 +2,7 @@
 from pathlib import Path
 import ast
 
-SCRIPT = Path(__file__).resolve().parents[1] / 'benchmark_c3f.py'
+SCRIPT = Path(__file__).resolve().parents[1] / 'tools/benchmarks/benchmark_c3f.py'
 
 
 def test_benchmark_syntax_and_entrypoint():
