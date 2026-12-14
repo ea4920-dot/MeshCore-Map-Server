@@ -12,11 +12,11 @@ services:
       UPLOAD_TOKEN: ${UPLOAD_TOKEN:?Set UPLOAD_TOKEN in .env}
       ALLOWED_ORIGIN: https://ea4920-dot.github.io
       DATA_DIR: /data
-      RF_C3_PROFILE_CACHE: "1"
-      RF_NATIVE_GEOMETRY: "1"
-      RF_NUMERIC_ENGINE: "rust"
-      RF_GEOMETRY_SIMD: "0"
-      RF_C3_WORKERS: "1"
+      DEM_DATA_DIR: /data/dem
+      RF_PROFILE: ${RF_PROFILE:-native}
+      RF_CRC_AUTO_PREPARE: ${RF_CRC_AUTO_PREPARE:-1}
+      RF_CRC_TERRAIN_DIR: /data/dem-crc
+      RF_CRC_MIN_MARGIN_DB: "10"
     volumes:
       - ./data:/data
     healthcheck:

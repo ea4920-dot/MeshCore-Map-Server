@@ -108,3 +108,18 @@ CRC-Covlib is MIT-licensed except for components identified in its third-party l
 `app.py` remains the Flask/Gunicorn entry point. `planning/` contains site selection and planning services; `rf/` contains propagation, terrain and coverage; `network/` contains directory and network evidence; `wardriving/` contains packet decoding and reception analysis. The legacy and native RF modes are retained. Rebuild benchmark images after relocating packages.
 
 Manual Site Assessment orchestration lives in `planning/site_assessment.py`; the Flask route remains in `app.py` and passes its dependencies explicitly.
+
+### Consolidated backend
+
+Coverage request validation lives in `planning/assessment_validation.py`; `app.py`
+continues to expose the existing Flask routes and validation imports. The local
+Compose configuration defaults to the native CRC profile with automatic terrain
+preparation. Original DEMs remain in `/data/dem`; prepared data is managed under
+`/data/dem-crc` or the active terrain generation. To explicitly use the legacy
+profile for comparison, set both `RF_PROFILE=legacy` and `RF_CRC_AUTO_PREPARE=0`
+in the Compose environment file. Existing deployed stacks are not modified.
+
+The legacy bridge, strict screening, Rasterio and Rust remain available until
+real-terrain native planner and site-assessment comparisons and ARM64 resource
+checks establish which components can be retired. The synthetic smoke test alone
+is not sufficient evidence for deleting these paths.

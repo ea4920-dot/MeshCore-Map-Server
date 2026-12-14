@@ -157,17 +157,26 @@
 <section id="manualSiteView" hidden aria-label="Site Assessment">
  <div id="manualSiteMap" aria-label="Select proposed repeater location"></div>
  <aside id="manualSitePanel" class="inspector">
-  <h2>Site Assessment</h2><p>Click a location on the map, then assess it. Coverage extent is automatic.</p>
+  <div class="inspector-heading">Site Assessment <span class="heading-caption">RF PREDICTION</span></div>
+  <p class="hint">Select a location on the map. The engine determines the search extent.</p>
   <p id="manualSiteLocation" role="status">No location selected.</p>
+  <div class="manual-site-config">
   <label>Antenna gain <select id="manualSiteGain"><option value="3">3 dBi omni</option><option value="6">6 dBi omni</option></select></label>
   <label>Maximum height <select id="manualSiteHeight"><option>3</option><option>5</option><option>8</option><option>10</option><option selected>12</option></select> m</label>
-  <button id="manualSiteRun" disabled>Assess location</button>
+  </div><button id="manualSiteRun" type="button" disabled>Assess location</button>
   <p id="manualSiteStatus" role="status" aria-live="polite"></p>
-  <div id="manualSiteResults"></div>
+  <div id="manualSiteResults" aria-live="polite"></div>
+  <details open><summary>Map layers</summary>
   <label><input type="checkbox" id="manualSiteWide" checked> Wide-area screening points</label>
   <label><input type="checkbox" id="manualSiteDetail" checked> Refined coverage detail</label>
   <label><input type="checkbox" id="manualSiteNear" checked> Local detail</label>
-  <p>Map key: green new coverage; yellow improved reception; purple little or no improvement; blue existing coverage; grey uncertain.</p>
+  <label><input type="checkbox" id="manualSiteLinks" checked> Network connections</label>
+  <label><input type="checkbox" id="manualSiteUnknown" checked> Unassessed / uncertain predictions</label></details>
+  <details open aria-label="Site assessment map key"><summary>Map key</summary><div class="compare-key">
+  <span><i style="background:#008F55"></i>New coverage</span><span><i style="background:#EAB308"></i>Improved reception</span>
+  <span><i style="background:#9333EA"></i>Little or no improvement</span><span><i style="background:#2563EB"></i>Existing coverage</span>
+  <span><i style="background:#64748B"></i>Uncertain</span><span><i style="background:#f59e0b;transform:rotate(45deg)"></i>Existing repeater</span></div>
+  <p class="hint">Dashed paths show potential connections. Points are screening samples, not coverage areas. Predictions are not confirmed reception or connectivity.</p></details>
   <details><summary>Technical diagnostics</summary><pre id="manualSiteDiagnostics"></pre></details>
  </aside>
 </section>

@@ -339,3 +339,12 @@ p { margin: 0 0 12px; }
 #manualSitePanel label { display:block; margin:8px 0; }
 #manualSiteDiagnostics { white-space:pre-wrap; overflow-wrap:anywhere; }
 @media(max-width:900px){ #manualSiteView:not([hidden]) {grid-template-columns:1fr;grid-template-rows:minmax(0,55fr) minmax(0,45fr);} }
+
+/* Site assessment uses the same compact inspector vocabulary as the planner. */
+.manual-site-config { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+.manual-site-config select { max-width:100%; }
+#manualSiteRun { width:100%; padding:10px; font-weight:700; }
+#manualSitePanel details { margin:10px 0; padding:8px; border:1px solid var(--border); border-radius:4px; }
+#manualSiteResults p { margin:6px 0; overflow-wrap:anywhere; }
+#manualSiteStatus { overflow-wrap:anywhere; }
+.manual-repeater-pin span { display:block; width:12px; height:12px; margin:2px; background:#f59e0b; border:1px solid #fff; transform:rotate(45deg); }

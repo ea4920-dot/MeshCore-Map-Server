@@ -90,6 +90,7 @@ COPY planning/__init__.py ./planning/
 COPY planning/site_assessment.py ./planning/
 COPY planning/antenna.py ./planning/
 COPY planning/assessment_service.py ./planning/
+COPY planning/assessment_validation.py ./planning/
 COPY network/current_evidence.py ./network/
 COPY network/coverage_confidence.py ./network/
 COPY network/spatial_evidence.py ./network/
