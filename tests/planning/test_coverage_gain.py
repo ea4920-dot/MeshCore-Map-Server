@@ -4,7 +4,7 @@ import math
 import unittest
 from unittest import mock
 
-from coverage_gain import MAX_COVERAGE_GAIN_CELLS, aggregate_coverage_gain
+from rf.coverage_gain import MAX_COVERAGE_GAIN_CELLS, aggregate_coverage_gain
 
 
 class CoverageGainTests(unittest.TestCase):
@@ -224,7 +224,7 @@ class CoverageGainTests(unittest.TestCase):
         self.assertEqual(result["cell_count"], 20_000)
         self.assertEqual(result["additional_area_m2"], 10_000)
 
-        with mock.patch("coverage_gain.MAX_COVERAGE_GAIN_CELLS", 2):
+        with mock.patch("rf.coverage_gain.MAX_COVERAGE_GAIN_CELLS", 2):
             with self.assertRaisesRegex(ValueError, "item limit"):
                 aggregate_coverage_gain(
                     self.cell(index, 1, "fail", "pass") for index in range(3)

@@ -1,11 +1,11 @@
-from stage_c3_assessment_service import calibrate_existing_profiles
-from rf_link_budget import free_space_path_loss_db
-from location_lab import distance_km
+from planning.assessment_service import calibrate_existing_profiles
+from rf.rf_link_budget import free_space_path_loss_db
+from planning.location_lab import distance_km
 from datetime import datetime, timezone
 
 
 def test_calibration_bounded_and_ambiguous_excluded(monkeypatch):
-    import stage_c3_assessment_service as service
+    import planning.assessment_service as service
     key='a'*64
     directory=[dict(public_key=key,lat=51.5,lon=-1.8)]
     profile=dict(transmit_power_dbm=22,transmit_antenna_gain_dbi=3,receive_antenna_gain_dbi=3,transmit_system_loss_db=.5,receive_system_loss_db=.5,receiver_sensitivity_dbm=-125)

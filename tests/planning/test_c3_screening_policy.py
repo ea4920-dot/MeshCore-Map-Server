@@ -8,14 +8,14 @@ import sqlite3
 
 import pytest
 
-from coverage_grid import generate_coverage_grid
+from rf.coverage_grid import generate_coverage_grid
 from planning.screening_policy import (
     LEGACY_TARGET_CELLS,
     WIDE_AREA_TARGET_CELLS,
     screening_policy_name,
     target_screening_cells,
 )
-import stage_c3_assessment_service as service
+import planning.assessment_service as service
 
 
 WIDE_BOUNDS = {'south': 51.55, 'north': 51.75, 'west': -1.95, 'east': -1.60}

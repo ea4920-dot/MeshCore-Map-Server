@@ -1,6 +1,6 @@
 import unittest
 from pathlib import Path
-from coverage_grid import generate_coverage_grid
+from rf.coverage_grid import generate_coverage_grid
 
 ROOT = Path(__file__).resolve().parents[2]
 

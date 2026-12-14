@@ -93,7 +93,7 @@ def main():
     args = parser.parse_args()
     if args.runs < 2:
         parser.error('--runs must be >= 2')
-    import repeater_planner as planner
+    import planning.repeater_planner as planner
     fixture = fixture_module()
     rows = fixture.make_rows()
     repeaters = fixture.directory()

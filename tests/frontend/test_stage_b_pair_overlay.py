@@ -1,6 +1,6 @@
 import unittest
 from pathlib import Path
-from stage_b_pair_comparison import compare_candidate_assessments
+from planning.area_pair_comparison import compare_candidate_assessments
 
 G = {'type': 'MultiPolygon', 'coordinates': [[[[ -1.8,51.5],[-1.7,51.5],[-1.7,51.6],[-1.8,51.5]]]]}
 

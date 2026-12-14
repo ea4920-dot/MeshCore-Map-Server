@@ -82,7 +82,7 @@ class CoverageAssessmentComparisonApiTests(unittest.TestCase):
             "app._open_dem",
             return_value=([], "Terrain unavailable", "No local DEM data"),
         ), mock.patch(
-            "coverage_assessment.screen_radio_path",
+            "rf.coverage_assessment.screen_radio_path",
             side_effect=passing_screen,
         ):
             return self.client.post(
@@ -174,7 +174,7 @@ class CoverageAssessmentComparisonApiTests(unittest.TestCase):
             "app._open_dem",
             return_value=([], "Terrain unavailable", "No local DEM data"),
         ), mock.patch(
-            "coverage_assessment.screen_radio_path",
+            "rf.coverage_assessment.screen_radio_path",
             side_effect=passing_screen,
         ):
             response = self.client.post(
@@ -194,7 +194,7 @@ class CoverageAssessmentComparisonApiTests(unittest.TestCase):
         )
 
     def test_native_comparison_shares_site_scope_and_baseline(self):
-        from crc_engine_config import native_area_enabled, native_grid_enabled
+        from rf.crc_engine_config import native_area_enabled, native_grid_enabled
         repeater_key = "ab" * 32
         with server.connect() as connection:
             connection.execute(
@@ -217,8 +217,8 @@ class CoverageAssessmentComparisonApiTests(unittest.TestCase):
                    RF_CRC_NATIVE_GRID="0")
         with mock.patch.dict(os.environ, env), mock.patch(
             "app._open_dem", return_value=([], "Terrain unavailable", None),
-        ), mock.patch("crc_engine_config.prepare_native_area", return_value=None), mock.patch(
-            "coverage_assessment.screen_radio_path", side_effect=scoped_screen,
+        ), mock.patch("rf.crc_engine_config.prepare_native_area", return_value=None), mock.patch(
+            "rf.coverage_assessment.screen_radio_path", side_effect=scoped_screen,
         ):
             response = self.client.post("/api/lab/coverage-assessment/compare", json=document)
             self.assertFalse(native_area_enabled())
@@ -236,7 +236,7 @@ class CoverageAssessmentComparisonApiTests(unittest.TestCase):
                 "app._open_dem",
                 return_value=([], "Terrain unavailable", "No local DEM data"),
             ), mock.patch(
-                "coverage_assessment.screen_radio_path",
+                "rf.coverage_assessment.screen_radio_path",
                 side_effect=passing_screen,
             ):
                 document = self.body()

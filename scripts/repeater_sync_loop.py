@@ -6,7 +6,7 @@ import os
 import time
 from pathlib import Path
 
-from repeater_sync import sync_repeaters
+from network.repeater_sync import sync_repeaters
 
 logging.basicConfig(
     level=logging.INFO,

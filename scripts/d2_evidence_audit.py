@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from stage_d2_repeater_evidence import assess_repeater_evidence
+from network.repeater_evidence import assess_repeater_evidence
 
 
 def main():

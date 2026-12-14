@@ -1,7 +1,7 @@
 """C3 planner API validation, injection, and failure containment."""
 from flask import Flask
 import pytest
-from stage_c3_planner_endpoint import register_c3_planner, _busy
+from planning.planner_endpoint import register_c3_planner, _busy
 
 
 def _setup(runner=None):
@@ -28,8 +28,8 @@ def test_invalid_body_never_runs_planner():
 
 
 def test_bounded_execution_forwards_injected_service(monkeypatch):
-    from stage_c3_planner_endpoint import _validate
-    monkeypatch.setattr('stage_c3_planner_endpoint._validate', lambda body, va: body)
+    from planning.planner_endpoint import _validate
+    monkeypatch.setattr('planning.planner_endpoint._validate', lambda body, va: body)
     client, calls = _setup()
     r = client.post('/api/lab/plan/c3', json={'planning': {'candidate_height_m': 12}, 'assessment': {}})
     assert r.status_code == 200
@@ -45,7 +45,7 @@ def test_bounded_execution_forwards_injected_service(monkeypatch):
 
 
 def test_busy_rejected_without_invocation(monkeypatch):
-    monkeypatch.setattr('stage_c3_planner_endpoint._validate', lambda body, va: body)
+    monkeypatch.setattr('planning.planner_endpoint._validate', lambda body, va: body)
     client, calls = _setup()
     assert _busy.acquire(blocking=False)
     try:
@@ -57,7 +57,7 @@ def test_busy_rejected_without_invocation(monkeypatch):
 
 
 def test_planning_error_does_not_leak_traceback(monkeypatch):
-    monkeypatch.setattr('stage_c3_planner_endpoint._validate', lambda body, va: body)
+    monkeypatch.setattr('planning.planner_endpoint._validate', lambda body, va: body)
     def explode(*args, **kwargs):
         raise ValueError('RF grid mismatch')
     client, _ = _setup(runner=explode)

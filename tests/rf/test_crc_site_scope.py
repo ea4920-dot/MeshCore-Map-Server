@@ -1,8 +1,8 @@
 import os
 from unittest.mock import patch
 import pytest
-from crc_engine_config import native_site_scope, native_area_enabled, native_grid_enabled
-from coverage_grid import generate_assessment_grid
+from rf.crc_engine_config import native_site_scope, native_area_enabled, native_grid_enabled
+from rf.coverage_grid import generate_assessment_grid
 
 @pytest.mark.parametrize('engine,flag,expected', [('full','1',True),('legacy','1',False),('full','0',False)])
 def test_site_scope(engine, flag, expected):

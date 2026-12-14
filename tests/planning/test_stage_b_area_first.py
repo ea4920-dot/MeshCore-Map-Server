@@ -21,7 +21,7 @@ def test_bounded_area_query_keeps_older_in_area_packets_and_tracks():
 
 def test_all_three_queries_filter_before_limit():
     app = Path(__file__).resolve().parents[2] / 'app.py'
-    endpoint = Path(__file__).resolve().parents[2] / 'stage_b_search_endpoint.py'
+    endpoint = Path(__file__).resolve().parents[2] / 'planning/area_search_endpoint.py'
     a = app.read_text()
     e = endpoint.read_text()
     assert a.count('lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?') >= 2

@@ -2,7 +2,7 @@ from copy import deepcopy
 import sys
 import types
 
-from stage_c3_pipeline import run
+from planning.pipeline import run
 
 
 def option(site, height, indices):
@@ -21,7 +21,7 @@ def mock_assessment(monkeypatch, options=None):
                 'incomplete': [], 'skipped': [],
                 'terrain_work_units_consumed': 0, 'elapsed_seconds': 0,
                 'evidence_diagnostics': {}}
-    import benchmark_c3l
+    import planning.report_runner as benchmark_c3l
     monkeypatch.setattr(benchmark_c3l, 'run', fake)
 
 

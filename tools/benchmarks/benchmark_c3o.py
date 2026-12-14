@@ -8,7 +8,7 @@ import sys
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from stage_c3_pipeline import run
+from planning.pipeline import run
 
 
 def main():

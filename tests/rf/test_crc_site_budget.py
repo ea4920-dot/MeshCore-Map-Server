@@ -1,6 +1,6 @@
 import pytest
-from crc_engine_config import site_work_budget
-from coverage_screening import create_terrain_work_budget
+from rf.crc_engine_config import site_work_budget
+from rf.coverage_screening import create_terrain_work_budget
 
 @pytest.mark.parametrize('engine,model,flag,expected', [
     ('legacy','crc_p1812','1',100000),

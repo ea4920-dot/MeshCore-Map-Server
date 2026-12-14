@@ -5,14 +5,14 @@ import unittest
 from collections import Counter
 from unittest import mock
 
-import coverage_assessment
-from coverage_assessment import (
+import rf.coverage_assessment as coverage_assessment
+from rf.coverage_assessment import (
     MAX_ASSESSMENT_CELLS,
     MAX_PATH_EVALUATIONS,
     assess_geographical_coverage,
 )
-from coverage_grid import generate_coverage_grid
-from rf_link_budget import RadioPathParameters
+from rf.coverage_grid import generate_coverage_grid
+from rf.rf_link_budget import RadioPathParameters
 
 
 BOUNDARY = {"west": 0.0, "south": 0.0, "east": 0.005, "north": 0.005}
@@ -163,7 +163,7 @@ class CoverageAssessmentTests(unittest.TestCase):
         self.assertEqual(result["network_connected_gain_status"], "unresolved")
 
     def test_terrain_work_diagnostics_report_budget_without_inventing_usage(self):
-        from coverage_screening import create_terrain_work_budget
+        from rf.coverage_screening import create_terrain_work_budget
 
         budget = create_terrain_work_budget(maximum=100)
         result = self.run_with_states(
@@ -448,7 +448,7 @@ class CoverageAssessmentTests(unittest.TestCase):
         )
 
     def test_terrain_budget_exhaustion_preserves_area_and_marks_remaining_unassessed(self):
-        from coverage_screening import create_terrain_work_budget
+        from rf.coverage_screening import create_terrain_work_budget
 
         result = self.run_with_states(
             self.default_responses(),
@@ -616,7 +616,7 @@ class CoverageAssessmentTests(unittest.TestCase):
     def test_assessment_is_independent_of_repeater_planner_scoring(self):
         source = inspect.getsource(coverage_assessment)
         self.assertNotIn("score_candidate", source)
-        self.assertNotIn("repeater_planner", source)
+        self.assertNotIn("planning.repeater_planner", source)
 
     def test_rejects_malformed_repeater_scenarios(self):
         with self.assertRaisesRegex(ValueError, "missing directory entries"):
@@ -645,7 +645,7 @@ if __name__ == "__main__":
 
 class SpatialBudgetFairnessTests(unittest.TestCase):
     def test_balanced_order_spreads_early_work_across_grid(self):
-        from coverage_assessment import _spatially_balanced_cell_order
+        from rf.coverage_assessment import _spatially_balanced_cell_order
 
         cells = [
             {"grid_row": row, "grid_column": col}
@@ -662,7 +662,7 @@ class SpatialBudgetFairnessTests(unittest.TestCase):
         self.assertEqual(order, _spatially_balanced_cell_order(cells))
 
     def test_balanced_order_preserves_grid_cell_result_order(self):
-        from coverage_assessment import _spatially_balanced_cell_order
+        from rf.coverage_assessment import _spatially_balanced_cell_order
 
         cells = [
             {"grid_row": row, "grid_column": col}

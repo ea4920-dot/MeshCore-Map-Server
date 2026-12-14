@@ -13,7 +13,7 @@ URL = re.compile(r'/api/[\w/.-]+')
 
 def audit(root):
     endpoints, references, errors, consumers = [], [], [], []
-    files = sorted(root.glob('*.py'))
+    files = sorted(root.glob('*.py')) + sorted(p for package in ('planning','rf','network','wardriving') for p in (root/package).glob('*.py'))
     for folder in ('static', 'templates'):
         files += sorted(p for p in (root/folder).rglob('*') if p.is_file() and p.suffix in ('.js','.html','.ts','.css'))
     for path in files:

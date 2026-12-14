@@ -1,4 +1,4 @@
-from crc_full_adapter import FullCRC
+from rf.crc_full_adapter import FullCRC
 import json
 import math
 import time

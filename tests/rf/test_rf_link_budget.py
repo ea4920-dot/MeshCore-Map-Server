@@ -1,7 +1,7 @@
 import math
 import unittest
 
-from rf_link_budget import (
+from rf.rf_link_budget import (
     RadioPathParameters,
     calculate_bidirectional_link_budget,
     calculate_link_budget,

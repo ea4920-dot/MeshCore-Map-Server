@@ -1,5 +1,5 @@
 import pytest
-from crc_engine_config import CRC_MODEL_ASSUMPTIONS, crc_model_metadata
+from rf.crc_engine_config import CRC_MODEL_ASSUMPTIONS, crc_model_metadata
 
 @pytest.mark.parametrize('mode', ['legacy', 'full', 'full-validation'])
 def test_configured_model_metadata(mode):

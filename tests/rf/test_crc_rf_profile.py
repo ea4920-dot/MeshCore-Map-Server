@@ -1,5 +1,5 @@
 import unittest
-from crc_engine_config import apply_rf_profile, EngineConfig
+from rf.crc_engine_config import apply_rf_profile, EngineConfig
 
 
 class RFProfileTests(unittest.TestCase):

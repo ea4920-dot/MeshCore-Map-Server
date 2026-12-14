@@ -20,12 +20,12 @@ def inventory(root):
     runtime = audit(root)
     shipped = set(runtime['runtime_modules'])
     flags, references, errors = {}, {}, []
-    paths = sorted(root.glob('*.py')) + sorted((root/'scripts').glob('*.py')) + sorted((root/'scripts').glob('*.sh')) + [root/'Dockerfile', root/'.env.example', root/'README.md']
+    paths = sorted(root.glob('*.py')) + sorted(p for package in ('planning','rf','network','wardriving') for p in (root/package).glob('*.py')) + sorted((root/'scripts').glob('*.py')) + sorted((root/'scripts').glob('*.sh')) + [root/'Dockerfile', root/'.env.example', root/'README.md']
     for path in paths:
         if not path.is_file():
             continue
         name = str(path.relative_to(root))
-        scope = 'runtime' if path.parent == root and path.stem in shipped else 'other'
+        scope = 'runtime' if '.'.join(path.relative_to(root).with_suffix('').parts) in shipped else 'other'
         source = path.read_text(encoding='utf-8')
         if path.suffix == '.py':
             try:

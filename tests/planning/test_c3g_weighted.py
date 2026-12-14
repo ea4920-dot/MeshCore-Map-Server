@@ -1,4 +1,4 @@
-from stage_c3_pool_assessment import assess_candidate_pool
+from planning.pool_assessment import assess_candidate_pool
 
 
 def cell(cid, west, state):

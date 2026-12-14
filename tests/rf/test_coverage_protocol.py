@@ -1,6 +1,6 @@
 import unittest
 
-from coverage import (
+from wardriving.protocol import (
     build_index,
     classify,
     decode_route,

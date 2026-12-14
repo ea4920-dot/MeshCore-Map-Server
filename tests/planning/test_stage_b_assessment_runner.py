@@ -1,6 +1,6 @@
 import unittest
 from copy import deepcopy
-from stage_b_assessment_runner import assess_and_rank_shortlist
+from planning.area_assessment_runner import assess_and_rank_shortlist
 
 
 def result(states, backhaul='pass', complete=True):

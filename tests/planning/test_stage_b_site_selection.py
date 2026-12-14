@@ -1,5 +1,5 @@
 import unittest
-from stage_b_site_selection import select_evidence_aware_sites
+from planning.area_site_selection import select_evidence_aware_sites
 
 
 class StageBTests(unittest.TestCase):

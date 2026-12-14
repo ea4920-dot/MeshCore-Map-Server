@@ -1,5 +1,5 @@
 import pytest
-from stage_c3_planner_response import backhaul_assessment_status
+from planning.planner_response import backhaul_assessment_status
 
 @pytest.mark.parametrize("network, paths, expected", [
     (None, [], "not_assessed_in_web_request"),

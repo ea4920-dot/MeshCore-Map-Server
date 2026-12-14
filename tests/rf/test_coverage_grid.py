@@ -1,8 +1,8 @@
 import math
 import unittest
 
-from coverage_gain import aggregate_coverage_gain
-from coverage_grid import (
+from rf.coverage_gain import aggregate_coverage_gain
+from rf.coverage_grid import (
     MAX_CELL_SIZE_M,
     MAX_GRID_CELLS,
     generate_coverage_grid,

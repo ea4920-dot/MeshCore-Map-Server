@@ -1,5 +1,5 @@
 import unittest
-from stage_b_pair_comparison import compare_candidate_assessments
+from planning.area_pair_comparison import compare_candidate_assessments
 
 
 def assessment(states, *, limit='not_reached', status='available', baseline='fail'):

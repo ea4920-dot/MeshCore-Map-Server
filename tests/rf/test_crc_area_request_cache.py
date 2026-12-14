@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import patch, Mock
 from contextlib import contextmanager
 from types import SimpleNamespace
-from crc_engine_config import native_area_request_scope, prepare_native_area, _request_areas
+from rf.crc_engine_config import native_area_request_scope, prepare_native_area, _request_areas
 
 
 class NativeAreaRequestCacheTests(unittest.TestCase):
@@ -15,7 +15,7 @@ class NativeAreaRequestCacheTests(unittest.TestCase):
             yield engine, object()
         budget = Mock(remaining=1000000)
         env = dict(RF_CRC_ENGINE='full', RF_CRC_NATIVE_AREA='1', RF_PROPAGATION_MODEL='crc_p1812', RF_CRC_TERRAIN_DIR='/terrain')
-        with patch.dict('os.environ', env), patch('crc_engine_config._path_simulation', sim):
+        with patch.dict('os.environ', env), patch('rf.crc_engine_config._path_simulation', sim):
             def run(height):
                 return prepare_native_area((51.5,-1.5), height, 2, 869.618, points, budget, None)
             with native_area_request_scope():

@@ -1,4 +1,4 @@
-from whole_area_experiment import compare_site_diversity
+from planning.whole_area import compare_site_diversity
 
 
 def test_selects_complementary_targets():

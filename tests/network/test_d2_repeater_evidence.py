@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from stage_d2_repeater_evidence import assess_repeater_evidence
+from network.repeater_evidence import assess_repeater_evidence
 
 NOW = datetime(2026, 12, 5, tzinfo=timezone.utc)
 KEY_A = 'ab12' + '0' * 60

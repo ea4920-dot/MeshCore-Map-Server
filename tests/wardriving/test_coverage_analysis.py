@@ -3,8 +3,8 @@ import math
 import unittest
 from unittest import mock
 
-from coverage import decode_route
-from coverage_analysis import (
+from wardriving.protocol import decode_route
+from wardriving.coverage_analysis import (
     MATCH_AMBIGUOUS,
     MATCH_UNKNOWN,
     MATCH_UNIQUE,
@@ -166,7 +166,7 @@ class CoverageAnalysisTests(unittest.TestCase):
         }
 
         with mock.patch(
-            "coverage_analysis.MAX_CANDIDATE_DISTANCE_RESULTS", 1
+            "wardriving.coverage_analysis.MAX_CANDIDATE_DISTANCE_RESULTS", 1
         ), self.assertRaisesRegex(ValueError, "selected repeater distances"):
             analyze_coverage(
                 [observation],
@@ -458,7 +458,7 @@ class CoverageAnalysisTests(unittest.TestCase):
         )
 
     def test_candidate_diagnostic_expansion_is_bounded(self):
-        with mock.patch("coverage_analysis.MAX_DIAGNOSTIC_CANDIDATES", 1):
+        with mock.patch("wardriving.coverage_analysis.MAX_DIAGNOSTIC_CANDIDATES", 1):
             with self.assertRaisesRegex(ValueError, "candidate diagnostics"):
                 analyze_coverage(
                     [{
@@ -512,7 +512,7 @@ class CoverageAnalysisTests(unittest.TestCase):
             {**observation, "id": 2, "ts": "second"},
         ]
         with mock.patch(
-            "coverage_analysis.decode_route", wraps=decode_route
+            "wardriving.coverage_analysis.decode_route", wraps=decode_route
         ) as decoder:
             analyze_coverage(
                 rows, [{"public_key": ETA1_BASE_KEY}], repeater_key=ETA1_BASE_KEY

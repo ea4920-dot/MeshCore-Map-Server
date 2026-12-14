@@ -2,7 +2,7 @@ import unittest
 from contextlib import contextmanager
 from unittest.mock import patch
 
-import crc_engine_config as config
+import rf.crc_engine_config as config
 
 
 class NativeResourceLifecycleTests(unittest.TestCase):

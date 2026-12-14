@@ -7,9 +7,9 @@ from rasterio.io import MemoryFile
 from rasterio.transform import from_origin
 from rasterio.warp import transform
 
-import repeater_planner
-from rf_link_budget import RadioPathParameters, calculate_link_budget
-from coverage_screening import (
+import planning.repeater_planner as repeater_planner
+from rf.rf_link_budget import RadioPathParameters, calculate_link_budget
+from rf.coverage_screening import (
     create_terrain_work_budget,
     screen_radio_path,
 )
@@ -366,7 +366,7 @@ class CoverageScreeningTests(unittest.TestCase):
 
     def test_bidirectional_assessment_performs_one_shared_terrain_pass(self):
         with mock.patch(
-            "repeater_planner._los_analysis",
+            "planning.repeater_planner._los_analysis",
             wraps=repeater_planner._los_analysis,
         ) as los_analysis:
             result = self.screen(direction="bidirectional")

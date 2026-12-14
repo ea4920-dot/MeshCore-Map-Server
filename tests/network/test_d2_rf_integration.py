@@ -5,8 +5,8 @@ import sqlite3
 
 from flask import Flask
 
-from stage_c3_backhaul_endpoint import compute_site_backhaul, register_c3_backhaul
-from stage_d2_locations import ensure_schema, save_confirmation, validate_confirmation
+from planning.backhaul_endpoint import compute_site_backhaul, register_c3_backhaul
+from network.locations import ensure_schema, save_confirmation, validate_confirmation
 
 KEY = 'a' * 64
 PLAN = {
@@ -156,7 +156,7 @@ def test_both_height_bounds_screened_only_with_valid_bidirectional_rf(tmp_path):
 
 
 def test_connection_engine_uses_individual_existing_height(monkeypatch):
-    import repeater_planner as rp
+    import planning.repeater_planner as rp
     class Dataset:
         def close(self):
             pass

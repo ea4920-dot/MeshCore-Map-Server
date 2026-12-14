@@ -16,4 +16,4 @@ def test_d4_context_visible_without_altering_rank_display():
 
 def test_d4_is_packaged_in_docker():
     docker = (Path(__file__).resolve().parents[2] / "Dockerfile").read_text()
-    assert "COPY stage_d4_planner_evidence.py ." in docker
+    assert "COPY planning/reception_context.py ./planning/" in docker

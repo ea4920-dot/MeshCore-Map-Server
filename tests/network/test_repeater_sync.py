@@ -8,12 +8,12 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from repeater_sync import (
+from network.repeater_sync import (
     merge_repeaters,
     sync_repeaters,
     uk_repeater_directory,
 )
-from coverage import build_index, classify
+from wardriving.protocol import build_index, classify
 
 
 def repeater(key, name, lat=51.5, lon=-1.5):
@@ -129,7 +129,7 @@ class RepeaterSyncTests(unittest.TestCase):
         before = self.count()
 
         with patch(
-            "repeater_sync.download_directory",
+            "network.repeater_sync.download_directory",
             side_effect=ConnectionError("Network unavailable"),
         ):
             with self.assertRaises(ConnectionError):
@@ -139,7 +139,7 @@ class RepeaterSyncTests(unittest.TestCase):
 
     def test_invalid_directory_preserves_database(self):
         with patch(
-            "repeater_sync.download_directory",
+            "network.repeater_sync.download_directory",
             return_value={"invalid": "response"},
         ):
             with self.assertRaises(ValueError):

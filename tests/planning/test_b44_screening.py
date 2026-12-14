@@ -1,6 +1,6 @@
 """Regression coverage for Stage B4.4 per-site screening status."""
 from pathlib import Path
-from stage_b_search_assessment import summarize_site_screening
+from planning.area_search_assessment import summarize_site_screening
 
 
 def test_complete_all_fail_is_not_claimed_observed_dead_zone():

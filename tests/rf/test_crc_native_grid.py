@@ -1,8 +1,8 @@
 import os
 import unittest
 from unittest.mock import patch
-from coverage_grid import generate_assessment_grid, generate_coverage_grid
-from crc_engine_config import exact_regular_grid
+from rf.coverage_grid import generate_assessment_grid, generate_coverage_grid
+from rf.crc_engine_config import exact_regular_grid
 
 class NativeGridTests(unittest.TestCase):
     bounds = dict(west=-2, east=-1.8, south=51.4, north=51.6)

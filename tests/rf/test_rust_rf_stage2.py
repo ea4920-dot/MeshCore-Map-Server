@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import pytest
 
-from rf_native import native_los_profile
+from rf.rf_native import native_los_profile
 
 
 class Budget:
@@ -54,7 +54,7 @@ def test_native_wrapper_classifies_clear_blocked_and_unassessed():
 
 def test_real_rust_kernel_matches_reference_numerical_loop():
     native = pytest.importorskip('_meshcore_rf_native')
-    from repeater_planner import _fresnel_radius_m
+    from planning.repeater_planner import _fresnel_radius_m
     for heights in [(0, 0, 0), (0, 8, 0), (5, 1, 5), (10, 2, 20)]:
         fractions = [i / 100 for i in range(101)]
         elevations = [float(heights[0]) + (float(heights[2]) - heights[0]) * f for f in fractions]

@@ -3,9 +3,9 @@ import json
 import math
 import os
 import time
-from crc_full_adapter import FullCRC
-from crc_engine_config import EngineConfig, native_site_scope, native_area_results
-from coverage_screening import screen_radio_path, create_terrain_work_budget
+from rf.crc_full_adapter import FullCRC
+from rf.crc_engine_config import EngineConfig, native_site_scope, native_area_results
+from rf.coverage_screening import screen_radio_path, create_terrain_work_budget
 
 TX = (51.56692, -1.77841)
 PROFILE = dict(transmit_power_dbm=22, transmit_antenna_gain_dbi=3,

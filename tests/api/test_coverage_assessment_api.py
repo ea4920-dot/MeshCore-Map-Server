@@ -8,7 +8,7 @@ _initial_data = tempfile.TemporaryDirectory(prefix="meshcore-assessment-api-impo
 os.environ["DATA_DIR"] = _initial_data.name
 
 import app as server
-import coverage_assessment
+import rf.coverage_assessment as coverage_assessment
 
 
 REPEATER_KEY = "ab" * 32
@@ -118,7 +118,7 @@ class CoverageAssessmentApiTests(unittest.TestCase):
         self.insert_repeater()
         existing_profile = radio_profile(14)
         with mock.patch("app._open_dem", return_value=self.no_dem()), mock.patch(
-            "coverage_assessment.screen_radio_path",
+            "rf.coverage_assessment.screen_radio_path",
             side_effect=self.passing_screen,
         ) as screen:
             response = self.client.post(

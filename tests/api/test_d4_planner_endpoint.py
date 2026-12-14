@@ -1,9 +1,9 @@
 from flask import Flask
-from stage_c3_planner_endpoint import register_c3_planner
+from planning.planner_endpoint import register_c3_planner
 
 
 def _client(monkeypatch, *, context=None, recommendations=None):
-    monkeypatch.setattr("stage_c3_planner_endpoint._validate", lambda body, va: body)
+    monkeypatch.setattr("planning.planner_endpoint._validate", lambda body, va: body)
     app = Flask(__name__)
     app.testing = True
     def runner(*args, **kwargs):

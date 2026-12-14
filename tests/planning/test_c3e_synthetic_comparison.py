@@ -6,8 +6,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts'))
 from create_synthetic_wardrive import create
-from stage_b_search import geographic_exploration
-from stage_c3_pool_assessment import assess_candidate_pool
+from planning.area_search import geographic_exploration
+from planning.pool_assessment import assess_candidate_pool
 
 AREA = {'south': 51.53, 'west': -1.86, 'north': 51.60, 'east': -1.67}
 PLAN = {'area': AREA, 'grid_size': 9, 'max_radius_km': 15}

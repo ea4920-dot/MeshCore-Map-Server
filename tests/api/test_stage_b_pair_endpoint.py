@@ -1,5 +1,5 @@
 import unittest
-from stage_b_pair_endpoint import compare_pair
+from planning.area_pair_endpoint import compare_pair
 
 
 class PairEndpointTests(unittest.TestCase):

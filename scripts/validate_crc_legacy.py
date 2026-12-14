@@ -9,8 +9,8 @@ from pathlib import Path
 import numpy as np
 import rasterio
 from rasterio.warp import transform
-from crc_propagation import basic_loss
-from crc_full_adapter import FullCRC, _distance
+from rf.crc_propagation import basic_loss
+from rf.crc_full_adapter import FullCRC, _distance
 from crc_covlib import simulation as c
 
 TX = (51.56692, -1.77841)

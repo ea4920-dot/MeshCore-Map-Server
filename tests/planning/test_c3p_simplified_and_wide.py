@@ -4,8 +4,8 @@ from frontend_contract_source import combined_source
 from pathlib import Path
 from jinja2 import Environment
 import pytest
-from repeater_planner import validate_plan_request
-from coverage_grid import generate_coverage_grid
+from planning.repeater_planner import validate_plan_request
+from rf.coverage_grid import generate_coverage_grid
 
 HTML = Path(__file__).resolve().parents[2] / 'templates' / 'index.html'
 
@@ -34,7 +34,7 @@ def test_heights_and_gains_are_bounded_choices():
 
 def test_coarse_screening_and_1km_inspection_are_disclosed():
     html = combined_source()
-    service = (HTML.parents[1] / 'stage_c3_assessment_service.py').read_text()
+    service = (HTML.parents[1] / 'planning/assessment_service.py').read_text()
     assert 'report.screening_cell_size_m' in html
     assert 'inspectionBounds(site)' in html
     assert 'generate_coverage_grid(settings' in service

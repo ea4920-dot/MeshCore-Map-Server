@@ -1,5 +1,5 @@
 import pytest
-from stage_c3_evidence import summarize_evidence_provenance
+from network.planning_evidence import summarize_evidence_provenance
 
 
 def survey(packets=0, quality=0):
@@ -32,6 +32,6 @@ def test_rejects_invalid_inputs():
 
 def test_endpoint_exposes_only_aggregate_provenance():
     from pathlib import Path
-    endpoint = (Path(__file__).resolve().parents[2] / 'stage_b_search_endpoint.py').read_text()
+    endpoint = (Path(__file__).resolve().parents[2] / 'planning/area_search_endpoint.py').read_text()
     assert "result['evidence_provenance'] = summarize_evidence_provenance(" in endpoint
     assert "evidence['targets'], evidence['survey'], observation_scan_capped=capped" in endpoint

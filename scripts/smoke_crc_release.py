@@ -12,9 +12,9 @@ with rasterio.open(terrain / 'flat.tif', 'w', driver='GTiff', width=400,
                    nodata=-9999) as dst:
     dst.write(np.full((400, 400), 100, dtype='float32'), 1)
 from app import app
-import coverage_analysis
+import wardriving.coverage_analysis as coverage_analysis
 import _meshcore_rf_native as rf
-from crc_engine_config import EngineConfig
+from rf.crc_engine_config import EngineConfig
 import math
 config = EngineConfig.from_env()
 assert config.mode == 'full'

@@ -2,7 +2,7 @@
 from pathlib import Path
 import ast
 
-SOURCE = Path(__file__).resolve().parents[2] / 'stage_b_search.py'
+SOURCE = Path(__file__).resolve().parents[2] / 'planning/area_search.py'
 
 def test_c3a_opt_in_and_legacy_default():
     tree = ast.parse(SOURCE.read_text(encoding='utf-8'))

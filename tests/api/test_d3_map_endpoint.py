@@ -6,7 +6,7 @@ import pytest
 
 flask = pytest.importorskip('flask')
 import app as server
-from coverage_grid import generate_coverage_grid
+from rf.coverage_grid import generate_coverage_grid
 
 BOUNDARY = {'south': 51.52, 'north': 51.58, 'west': -1.81, 'east': -1.73}
 

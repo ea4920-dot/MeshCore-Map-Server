@@ -6,9 +6,9 @@ from collections import Counter
 
 def main():
     import app as server
-    import crc_engine_config as config
-    from crc_full_adapter import FullCRC
-    import coverage_assessment
+    import rf.crc_engine_config as config
+    from rf.crc_full_adapter import FullCRC
+    import rf.coverage_assessment as coverage_assessment
     # The runner installs a private snapshot before importing app.
     with server.connect() as db:
         rows = db.execute('SELECT id, source FROM sessions').fetchall()

@@ -7,7 +7,7 @@ import sqlite3
 
 import pytest
 
-from stage_c3_current_evidence import filter_current_evidence, load_bounded_observations
+from network.current_evidence import filter_current_evidence, load_bounded_observations
 
 NOW = datetime(2026, 12, 5, tzinfo=timezone.utc)
 BOUNDS = {'south': 51.5, 'north': 51.6, 'west': -1.85, 'east': -1.7}

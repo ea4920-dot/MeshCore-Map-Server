@@ -9,8 +9,8 @@ from datetime import datetime, timezone
 import pytest
 from flask import Flask
 
-import stage_c3_assessment_service as service
-import stage_c3_planner_endpoint as endpoint
+import planning.assessment_service as service
+import planning.planner_endpoint as endpoint
 
 
 BOUNDS = {'south': 51.50, 'north': 51.60, 'west': -1.85, 'east': -1.70}
@@ -95,7 +95,7 @@ def test_oversized_survey_returns_five_sites_through_http(tmp_path, monkeypatch,
 
 
 def test_concentrated_area_fills_unused_spatial_quota(tmp_path):
-    from stage_c3_current_evidence import load_bounded_observations
+    from network.current_evidence import load_bounded_observations
     path = tmp_path / 'wardrive.sqlite'
     _database(path, concentrated=True)
     with sqlite3.connect(f'file:{path}?mode=ro', uri=True) as db:

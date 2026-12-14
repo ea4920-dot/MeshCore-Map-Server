@@ -8,7 +8,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT))
-from repeater_planner import collect_planning_evidence
+from planning.repeater_planner import collect_planning_evidence
 from create_synthetic_wardrive import create
 
 AREA = {'south':51.53, 'north':51.60, 'west':-1.86, 'east':-1.67}

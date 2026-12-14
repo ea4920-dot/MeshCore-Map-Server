@@ -5,9 +5,9 @@ import sqlite3
 from datetime import datetime, timezone
 
 import pytest
-from stage_d2_locations import (ensure_schema, validate_confirmation, list_confirmations,
+from network.locations import (ensure_schema, validate_confirmation, list_confirmations,
                                 save_confirmation, withdraw_confirmation)
-from stage_d2_repeater_evidence import assess_repeater_evidence
+from network.repeater_evidence import assess_repeater_evidence
 
 NOW = datetime.now(timezone.utc)
 KEY_A = 'ab12' + '0' * 60

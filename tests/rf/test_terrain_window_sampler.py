@@ -11,8 +11,8 @@ from rasterio.io import MemoryFile
 from rasterio.transform import Affine
 from rasterio.warp import transform
 
-import repeater_planner as planner
-from terrain_window_sampler import WINDOW_CACHE_BYTES, WINDOW_SIDE
+import planning.repeater_planner as planner
+from rf.terrain_window_sampler import WINDOW_CACHE_BYTES, WINDOW_SIDE
 
 
 def _dataset(values, *, transform_value=None, nodata=None):
@@ -97,6 +97,6 @@ def test_legacy_fallback_for_non_rasterio_readers():
         def sample(self, coordinates):
             for _ in coordinates:
                 yield [42]
-    from terrain_window_sampler import sample_missed_cells
+    from rf.terrain_window_sampler import sample_missed_cells
     misses = {(1, 0, 0): (0, 0, [0]), (1, 0, 1): (1, 0, [1])}
     assert list(sample_missed_cells(FakeDataset(), misses, planner._TerrainWorkBudget())) == [42, 42]

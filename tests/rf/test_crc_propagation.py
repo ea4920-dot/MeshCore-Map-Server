@@ -1,5 +1,5 @@
 import pytest
-from crc_propagation import basic_loss, _engine
+from rf.crc_propagation import basic_loss, _engine
 
 def test_crc_terrain_loss():
     try:

@@ -1,7 +1,7 @@
 import unittest
 from contextlib import contextmanager
 from unittest.mock import patch
-from crc_engine_config import native_assessment_scope, _path_simulation, EngineConfig
+from rf.crc_engine_config import native_assessment_scope, _path_simulation, EngineConfig
 
 class NativeScopeTests(unittest.TestCase):
     def test_reuse_and_release_on_change_and_exception(self):
@@ -14,7 +14,7 @@ class NativeScopeTests(unittest.TestCase):
             finally:
                 events.append('close')
         args = (EngineConfig(), (51., -1.), 12, 2, 869.618)
-        with patch.dict('os.environ', {'RF_CRC_ENGINE': 'full'}), patch('crc_engine_config._locked_simulation', fake):
+        with patch.dict('os.environ', {'RF_CRC_ENGINE': 'full'}), patch('rf.crc_engine_config._locked_simulation', fake):
             with self.assertRaisesRegex(RuntimeError, 'test'):
                 with native_assessment_scope():
                     with _path_simulation(*args) as first: pass
@@ -32,7 +32,7 @@ class NativeScopeTests(unittest.TestCase):
             events.append('open')
             yield object()
         args = (EngineConfig(), (51., -1.), 12, 2, 869.618)
-        with patch.dict('os.environ', {'RF_CRC_ENGINE': 'legacy'}), patch('crc_engine_config._locked_simulation', fake):
+        with patch.dict('os.environ', {'RF_CRC_ENGINE': 'legacy'}), patch('rf.crc_engine_config._locked_simulation', fake):
             with native_assessment_scope():
                 with _path_simulation(*args): pass
                 with _path_simulation(*args): pass

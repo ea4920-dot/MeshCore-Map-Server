@@ -1,4 +1,4 @@
-from stage_c3_backhaul_integration import join_directory_keys, summarize_selected_paths
+from planning.backhaul_integration import join_directory_keys, summarize_selected_paths
 
 
 def test_ambiguous_positions_never_gain_identity():

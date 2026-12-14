@@ -1,7 +1,7 @@
 import random
 import pytest
 from affine import Affine
-from rf_native import geometry_pixels
+from rf.rf_native import geometry_pixels
 
 
 def test_native_affine_exact(monkeypatch):

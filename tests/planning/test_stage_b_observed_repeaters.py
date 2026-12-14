@@ -1,6 +1,6 @@
 import unittest
 from unittest.mock import patch
-import repeater_planner as planner
+import planning.repeater_planner as planner
 
 
 class ObservedRepeaterTests(unittest.TestCase):

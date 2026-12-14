@@ -4,8 +4,8 @@ No radio coverage claims, active-repeater inference, database writes or API chan
 Candidate pool is for subsequent assessment by the existing 1 km RF engine.
 """
 from math import isfinite
-from repeater_planner import _candidate_grid
-from location_lab import distance_km
+from planning.repeater_planner import _candidate_grid
+from planning.location_lab import distance_km
 
 MAX_GRID = 441
 MAX_TARGETS = 500

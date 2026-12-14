@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 import numpy as np
 
-from terrain_window_sampler import _cached_cell, sample_missed_cells, WINDOW_CACHE_BYTES
+from rf.terrain_window_sampler import _cached_cell, sample_missed_cells, WINDOW_CACHE_BYTES
 
 
 class Window:

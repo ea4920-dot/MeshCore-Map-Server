@@ -4,8 +4,8 @@ from datetime import datetime, timedelta, timezone
 import json
 import sqlite3
 import pytest
-from coverage_grid import generate_coverage_grid, _project, _unproject
-from stage_d3_spatial_evidence import assess_spatial_coverage
+from rf.coverage_grid import generate_coverage_grid, _project, _unproject
+from network.spatial_evidence import assess_spatial_coverage
 
 BOUNDARY = {'south': 51.52, 'north': 51.58, 'west': -1.81, 'east': -1.73}
 NOW = datetime(2026, 12, 5, 12, tzinfo=timezone.utc)

@@ -1,4 +1,4 @@
-from stage_c3_pool_assessment import assess_candidate_pool
+from planning.pool_assessment import assess_candidate_pool
 import pytest
 
 BASE={'cell_size_m':1000,'proposed_repeater':{'antenna_height_m':8}}

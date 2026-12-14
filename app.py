@@ -1,28 +1,28 @@
 import os, json, sqlite3, hmac, math, time, re, unicodedata
 import tempfile
-from crc_engine_config import apply_rf_profile
+from rf.crc_engine_config import apply_rf_profile
 apply_rf_profile()
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from flask import Flask, request, jsonify, render_template, Response
 from werkzeug.exceptions import RequestEntityTooLarge
-from coverage import (
+from wardriving.protocol import (
     MAX_PACKET_HEX_TEXT_SIZE,
     build_index,
     classify,
     diagnose_route,
     normalize_directory,
 )
-from coverage_grid import generate_coverage_grid
-from stage_c3_current_evidence import load_bounded_observations
-from stage_d3_spatial_evidence import assess_spatial_coverage
-from stage_d2_locations import (ensure_schema as ensure_d2_location_schema,
+from rf.coverage_grid import generate_coverage_grid
+from network.current_evidence import load_bounded_observations
+from network.spatial_evidence import assess_spatial_coverage
+from network.locations import (ensure_schema as ensure_d2_location_schema,
     validate_confirmation as validate_d2_confirmation, validate_key as validate_d2_key,
     list_confirmations as list_d2_confirmations, save_confirmation as save_d2_confirmation,
     withdraw_confirmation as withdraw_d2_confirmation)
-from repeater_sync import SOURCE_URL
-from location_lab import (
+from network.repeater_sync import SOURCE_URL
+from planning.location_lab import (
     MAX_ESTIMATE_OBSERVATIONS,
     MAX_OBSERVATION_SCAN,
     MAX_GRID_SIZE,
@@ -35,7 +35,7 @@ from location_lab import (
     estimate_location,
     _open_dem,
 )
-from repeater_planner import (
+from planning.repeater_planner import (
     MAX_CONNECTIVITY_DIAGNOSTIC_OBSERVATIONS,
     MAX_PLANNING_ROWS,
     PlanningLimitError,
@@ -44,20 +44,20 @@ from repeater_planner import (
     validate_connection_request,
     validate_plan_request,
 )
-from coverage_analysis import (
+from wardriving.coverage_analysis import (
     MAX_DIAGNOSTIC_OBSERVATIONS,
     MAX_CELL_SIZE_M,
     MIN_CELL_SIZE_M,
     analyze_coverage,
     prepare_repeater_index,
 )
-from coverage_assessment import (
+from rf.coverage_assessment import (
     MAX_ASSESSMENT_CELLS,
     MAX_PATH_EVALUATIONS,
     MAX_EXISTING_REPEATERS,
     assess_geographical_coverage,
 )
-from coverage_screening import (
+from rf.coverage_screening import (
     MAX_COVERAGE_TERRAIN_WORK_UNITS,
     create_terrain_work_budget,
 )
@@ -103,7 +103,7 @@ DB = DATA / 'wardriver.sqlite'
 TOKEN = os.getenv('UPLOAD_TOKEN', '')
 ORIGIN = os.getenv('ALLOWED_ORIGIN', 'https://ea4920-dot.github.io')
 app = Flask(__name__)
-from crc_engine_config import configure_app as configure_crc_engine
+from rf.crc_engine_config import configure_app as configure_crc_engine
 configure_crc_engine(app)
 app.config['MAX_CONTENT_LENGTH'] = int(os.getenv('MAX_UPLOAD_BYTES', '10485760'))
 MAX_DEM_UPLOAD_BYTES = int(os.getenv('MAX_DEM_UPLOAD_BYTES', str(250 * 1024 * 1024)))
@@ -1071,7 +1071,7 @@ def d2_location_candidates():
     if request.method == 'OPTIONS': return Response(status=204)
     if not TOKEN: return jsonify(error='Server upload token not configured'), 503
     if not authorized(): return jsonify(error='Unauthorized'), 401
-    from stage_d2_repeater_evidence import assess_repeater_evidence
+    from network.repeater_evidence import assess_repeater_evidence
     with connect_readonly() as c:
         try:
             report = assess_repeater_evidence(c)
@@ -1112,7 +1112,7 @@ def d2_confirm_location():
         location = validate_d2_confirmation(request.get_json(silent=True))
     except ValueError as error:
         return jsonify(error=str(error)), 400
-    from stage_d2_repeater_evidence import assess_repeater_evidence
+    from network.repeater_evidence import assess_repeater_evidence
     with connect_readonly() as c:
         try:
             report = assess_repeater_evidence(c)
@@ -1982,7 +1982,7 @@ def lab_stage_b_shortlist():
     configuration. This endpoint does not alter /api/lab/plan or claim that
     directory repeaters are active. Results are experimental, not verified links.
     """
-    from stage_b_assessment_runner import assess_and_rank_shortlist
+    from planning.area_assessment_runner import assess_and_rank_shortlist
 
     document = request.get_json(silent=True)
     if not isinstance(document, dict) or set(document) != {'candidates', 'assessment'}:
@@ -2101,7 +2101,7 @@ def lab_coverage_assessment():
         return jsonify(error='Invalid coverage assessment request', detail=str(error)), 400
 
     try:
-        from crc_engine_config import native_site_scope, site_work_budget
+        from rf.crc_engine_config import native_site_scope, site_work_budget
         with native_site_scope():
             result = run_coverage_assessment(assessment_request, budget=site_work_budget(COVERAGE_TERRAIN_WORK_UNITS))
     except PlanningLimitError as error:
@@ -2295,13 +2295,13 @@ def lab_coverage_assessment_compare():
     except OSError:
         app.logger.exception('Coverage comparison could not open terrain data')
         return jsonify(error='Coverage assessment terrain data unavailable'), 503
-    from crc_engine_config import site_work_budget
+    from rf.crc_engine_config import site_work_budget
     shared_budget = site_work_budget(COVERAGE_TERRAIN_WORK_UNITS)
     deadline = time.monotonic() + COVERAGE_ASSESSMENT_TIME_LIMIT_SECONDS
     assessments = []
     existing_state_cache = {}
     try:
-        from crc_engine_config import native_site_scope
+        from rf.crc_engine_config import native_site_scope
         with native_site_scope():
             for candidate in comparison['candidates']:
                 candidate_request = dict(assessment_request)
@@ -2520,7 +2520,7 @@ def lab_terrain_hillshade():
 
 # Primary C3 planning route; legacy assessment routes are retained as RF dependencies
 # during the controlled UI migration, not exposed as alternative planners.
-from stage_c3_planner_endpoint import register_c3_planner
+from planning.planner_endpoint import register_c3_planner
 register_c3_planner(
     app, database_path=DB,
     validate_assessment=validate_coverage_assessment_request,
@@ -2529,14 +2529,14 @@ register_c3_planner(
 )
 
 # Selected C3 sites reuse the existing bounded terrain/Fresnel/RF backhaul engine.
-from stage_c3_backhaul_endpoint import register_c3_backhaul
+from planning.backhaul_endpoint import register_c3_backhaul
 register_c3_backhaul(
     app, connect_readonly=connect_readonly, dem_directory=dem_directory,
     authorized=authorized,
 )
 
 # Stage B3 opt-in search: independent of the legacy planning endpoint.
-from stage_b_search_endpoint import register_stage_b_search
+from planning.area_search_endpoint import register_stage_b_search
 register_stage_b_search(
     app, connect_readonly=connect_readonly,
     validate_coverage_assessment_request=validate_coverage_assessment_request,
@@ -2549,7 +2549,7 @@ register_stage_b_search(
 )
 
 # Stage B3.8: optional same-assumption two-site RF comparison.
-from stage_b_pair_endpoint import register_stage_b_pair_endpoint
+from planning.area_pair_endpoint import register_stage_b_pair_endpoint
 register_stage_b_pair_endpoint(
     app, validate=validate_coverage_assessment_request,
     assess=run_coverage_assessment, open_dem=_open_dem,
@@ -2561,7 +2561,7 @@ register_stage_b_pair_endpoint(
 )
 
 # Stage B4.5a: opt-in single-site RF resolution diagnostic.
-from stage_b_resolution_endpoint import register_stage_b_resolution_endpoint
+from planning.area_resolution_endpoint import register_stage_b_resolution_endpoint
 register_stage_b_resolution_endpoint(
     app, validate=validate_coverage_assessment_request,
     assess=run_coverage_assessment, open_dem=_open_dem,
@@ -2575,11 +2575,11 @@ register_stage_b_resolution_endpoint(
 @app.post('/api/lab/site-assessment')
 def lab_site_assessment():
     """Bounded manual-site assessment using the shared RF engine."""
-    from stage_c3_planner_endpoint import _busy
-    from stage_c3_assessment_service import (network_scenario, load_calibration_packets,
+    from planning.planner_endpoint import _busy
+    from planning.assessment_service import (network_scenario, load_calibration_packets,
         calibrate_existing_profiles, _RequestProfileCache)
-    from stage_c3_current_evidence import load_bounded_observations
-    from repeater_planner import _valid_directory_positions, _los_analysis
+    from network.current_evidence import load_bounded_observations
+    from planning.repeater_planner import _valid_directory_positions, _los_analysis
     if not request.is_json:
         return jsonify(error='JSON request required'), 415
     if request.content_length is not None and request.content_length > 4096:
@@ -2601,12 +2601,12 @@ def lab_site_assessment():
         return jsonify(error='Planner busy; try again'), 429
     datasets = []
     from contextlib import ExitStack
-    from crc_engine_config import native_site_scope
+    from rf.crc_engine_config import native_site_scope
     resources = ExitStack()
     try:
         resources.enter_context(native_site_scope())
         from rasterio.warp import transform_bounds
-        from coverage_screening import screen_radio_path
+        from rf.coverage_screening import screen_radio_path
         datasets, status, warning = _open_dem(dem_directory())
         if not datasets:
             return jsonify(error='Terrain unavailable', detail=warning), 422

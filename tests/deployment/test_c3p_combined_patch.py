@@ -5,7 +5,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 HTML = ROOT.joinpath("templates/index.html")
-SERVICE = ROOT / "stage_c3_assessment_service.py"
+SERVICE = ROOT / "planning/assessment_service.py"
 
 def test_recommendations_hotfix_is_present():
     source = combined_source()

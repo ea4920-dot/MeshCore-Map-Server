@@ -1,4 +1,4 @@
-from stage_c3_backhaul_evidence import classify_directory_evidence, assess_candidate_paths
+from planning.backhaul_evidence import classify_directory_evidence, assess_candidate_paths
 import pytest
 
 

@@ -17,7 +17,7 @@ from rasterio.warp import transform
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from repeater_planner import _TerrainWorkBudget, _sample_path_elevations
+from planning.repeater_planner import _TerrainWorkBudget, _sample_path_elevations
 
 
 def main():

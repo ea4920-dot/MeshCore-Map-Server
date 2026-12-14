@@ -25,8 +25,8 @@ for ((i=1;i<=runs;i++)); do
     if [ "$mode" = areas ]; then area=1; grid=1; fi
     if [ "$mode" = points_grid ]; then grid=1; fi
     echo "Run $i | $mode | $arch"
-    mounts=(-v "$PWD/planning:/app/planning:ro")
-    for f in app.py coverage_screening.py crc_engine_config.py crc_full_adapter.py repeater_planner.py coverage_assessment.py coverage_grid.py stage_c3_assessment_service.py stage_c3_planner_endpoint.py; do
+    mounts=(-v "$PWD/planning:/app/planning:ro" -v "$PWD/rf:/app/rf:ro" -v "$PWD/network:/app/network:ro" -v "$PWD/wardriving:/app/wardriving:ro")
+    for f in app.py rf/coverage_screening.py rf/crc_engine_config.py rf/crc_full_adapter.py planning/repeater_planner.py rf/coverage_assessment.py rf/coverage_grid.py planning/assessment_service.py planning/planner_endpoint.py; do
       mounts+=(-v "$PWD/$f:/app/$f:ro")
     done
     docker run --rm --platform "linux/$arch" --cpus=2 --memory=1g --memory-swap=1g \
@@ -39,7 +39,7 @@ for ((i=1;i<=runs;i++)); do
       -e RF_CRC_NATIVE_STRESS="${NATIVE_STRESS:-1}" -e BENCH_MODE="$mode" -v "$out:/fixture:ro" \
       -v "$PWD/dem-data:/original:ro" -v "$PWD/dem-data-crc-variants/wgs25-nearest:/terrain:ro" \
       "${mounts[@]}" -v "$PWD/scripts/benchmark_crc_regional.py:/app/benchmark_crc_planner.py:ro" \
-      --entrypoint python "${IMAGE:-meshcore-map-server:consolidation03-$arch}" /app/benchmark_crc_planner.py \
+      --entrypoint python "${IMAGE:-meshcore-map-server:consolidation04-$arch}" /app/benchmark_crc_planner.py \
       | tee "$out/$mode-$i.log"
   done
 done

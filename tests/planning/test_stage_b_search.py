@@ -1,5 +1,5 @@
 import unittest
-from stage_b_search import geographic_exploration
+from planning.area_search import geographic_exploration
 
 REQUEST = {'area': {'south': 51.45, 'west': -1.9, 'north': 51.6, 'east': -1.7}, 'grid_size': 9, 'max_radius_km': 8}
 
@@ -24,7 +24,7 @@ class SearchTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             geographic_exploration(REQUEST, [], [], min_separation_km=0)
     def test_diversity(self):
-        from location_lab import distance_km
+        from planning.location_lab import distance_km
         result = geographic_exploration(REQUEST, [], [], min_separation_km=3)
         sites = result['shortlist']
         for i, a in enumerate(sites):

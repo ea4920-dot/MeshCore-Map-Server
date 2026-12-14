@@ -2,7 +2,7 @@
 import os
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from crc_engine_config import EngineConfig, native_assessment_scope, _path_simulation
+from rf.crc_engine_config import EngineConfig, native_assessment_scope, _path_simulation
 
 
 def main():

@@ -2,7 +2,7 @@
 import unittest
 from unittest.mock import patch
 
-from stage_b_search_assessment import assess_explored_locations
+from planning.area_search_assessment import assess_explored_locations
 
 
 class B3SearchAssessmentTests(unittest.TestCase):
@@ -20,7 +20,7 @@ class B3SearchAssessmentTests(unittest.TestCase):
                                          self.settings, assess, antenna_height_m=5,
                                          radio_profile={'tx_power_dbm': 22}, **kw)
 
-    @patch('stage_b_search_assessment.geographic_exploration')
+    @patch('planning.area_search_assessment.geographic_exploration')
     def test_new_sites_sent_to_existing_runner_with_separate_requests(self, explore):
         explore.return_value = self.pool
         calls = []
@@ -39,7 +39,7 @@ class B3SearchAssessmentTests(unittest.TestCase):
         self.assertEqual(result['assessments'][0]['computation_limit_status'], 'deadline_reached')
         self.assertNotIn('comparison', result)
 
-    @patch('stage_b_search_assessment.geographic_exploration')
+    @patch('planning.area_search_assessment.geographic_exploration')
     def test_empty_shortlist_does_not_call_assessment(self, explore):
         explore.return_value = {**self.pool, 'shortlist': []}
         def forbidden(*args, **kwargs):
@@ -47,7 +47,7 @@ class B3SearchAssessmentTests(unittest.TestCase):
         result = self.invoke(forbidden)
         self.assertEqual(result['status'], 'no_explored_sites')
 
-    @patch('stage_b_search_assessment.geographic_exploration')
+    @patch('planning.area_search_assessment.geographic_exploration')
     def test_shared_resources_forwarded(self, explore):
         explore.return_value = {**self.pool, 'shortlist': self.pool['shortlist'][:1]}
         marker = object()
@@ -62,7 +62,7 @@ class B3SearchAssessmentTests(unittest.TestCase):
             assess_explored_locations(self.request, self.targets, self.repeaters,
                                       self.settings, lambda *_: {}, antenna_height_m=float('nan'))
 
-    @patch('stage_b_search_assessment.geographic_exploration')
+    @patch('planning.area_search_assessment.geographic_exploration')
     def test_missing_terrain_does_not_become_coverage_success(self, explore):
         explore.return_value = {**self.pool, 'shortlist': self.pool['shortlist'][:1]}
         result = self.invoke(lambda request, **kw: {

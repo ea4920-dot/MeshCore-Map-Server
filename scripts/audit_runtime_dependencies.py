@@ -26,13 +26,15 @@ def imports_in(path):
 
 def audit(root=ROOT):
     modules = {p.stem: p for p in root.glob("*.py")}
-    modules.update({"planning." + p.stem: p for p in (root / "planning").glob("*.py") if p.stem != "__init__"})
+    for package in ("planning", "rf", "network", "wardriving"):
+        modules.update({package + "." + p.stem: p for p in (root / package).glob("*.py") if p.stem != "__init__"})
     docker = (root / "Dockerfile").read_text(encoding="utf-8")
     copied = set(re.findall(r"^COPY\s+([A-Za-z_][A-Za-z_0-9]*\.py)\s+\.\s*$", docker, re.M))
     shipped = {name[:-3] for name in copied}
-    shipped.update("planning." + name[:-3] for name in re.findall(r"^COPY planning/([A-Za-z_][A-Za-z_0-9]*\.py) \./planning/\s*$", docker, re.M) if name != "__init__.py")
-    if any(name.startswith("planning.") for name in shipped) and "COPY planning/__init__.py ./planning/" not in docker:
-        raise ValueError("Docker omits planning package initializer")
+    for package in ("planning", "rf", "network", "wardriving"):
+        shipped.update(package + "." + name[:-3] for name in re.findall(rf"^COPY {package}/([A-Za-z_][A-Za-z_0-9]*\.py) \./{package}/\s*$", docker, re.M) if name != "__init__.py")
+        if any(name.startswith(package + ".") for name in shipped) and f"COPY {package}/__init__.py ./{package}/" not in docker:
+            raise ValueError(f"Docker omits {package} package initializer")
     roots = {"app"}
     # The sync loop is started by scripts/start_server.sh, not imported by app.
     sync = root / "scripts" / "repeater_sync_loop.py"

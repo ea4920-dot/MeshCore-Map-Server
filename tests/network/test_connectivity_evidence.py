@@ -2,8 +2,8 @@ import copy
 import unittest
 from unittest import mock
 
-from connectivity_evidence import extract_connectivity_evidence
-from coverage_analysis import prepare_repeater_index
+from network.connectivity_evidence import extract_connectivity_evidence
+from wardriving.coverage_analysis import prepare_repeater_index
 
 
 REPEATER_A = "112233" + "aa" * 29
@@ -243,20 +243,20 @@ class ConnectivityEvidenceTests(unittest.TestCase):
             [REPEATER_A[:6], REPEATER_B[:6]], 3
         )
         repeaters = [{"public_key": REPEATER_A}, {"public_key": REPEATER_B}]
-        with mock.patch("connectivity_evidence.MAX_CONNECTIVITY_OBSERVATIONS", 1):
+        with mock.patch("network.connectivity_evidence.MAX_CONNECTIVITY_OBSERVATIONS", 1):
             with self.assertRaisesRegex(ValueError, "observations exceeds"):
                 extract_connectivity_evidence(
                     [observation(payload), observation(payload, id=2)],
                     repeaters,
                 )
 
-        with mock.patch("connectivity_evidence.MAX_CONNECTIVITY_ROUTE_HOPS", 1):
+        with mock.patch("network.connectivity_evidence.MAX_CONNECTIVITY_ROUTE_HOPS", 1):
             with self.assertRaisesRegex(ValueError, "route-hop limit"):
                 extract_connectivity_evidence([observation(payload)], repeaters)
 
         ambiguous_payload = route_packet(["82"], 1)
         with mock.patch(
-            "connectivity_evidence.MAX_CONNECTIVITY_CANDIDATE_REFERENCES", 1
+            "network.connectivity_evidence.MAX_CONNECTIVITY_CANDIDATE_REFERENCES", 1
         ):
             with self.assertRaisesRegex(ValueError, "candidate identities"):
                 extract_connectivity_evidence(

@@ -1,13 +1,13 @@
 import unittest
 from unittest.mock import patch, MagicMock
 from types import SimpleNamespace
-from crc_engine_config import EngineConfig, configure_app
+from rf.crc_engine_config import EngineConfig, configure_app
 
 
 class EngineConfigTests(unittest.TestCase):
     def test_default_does_not_load_native(self):
         app = SimpleNamespace(extensions={})
-        with patch('crc_engine_config.FullCRC') as native:
+        with patch('rf.crc_engine_config.FullCRC') as native:
             self.assertEqual(configure_app(app, {}).mode, 'legacy')
             native.assert_not_called()
         self.assertIsNone(app.extensions['crc_full_validation'])
@@ -27,7 +27,7 @@ class EngineConfigTests(unittest.TestCase):
 
     def test_initialisation_and_cleanup(self):
         app = SimpleNamespace(extensions={})
-        with patch('crc_engine_config.FullCRC') as native:
+        with patch('rf.crc_engine_config.FullCRC') as native:
             configure_app(app, {'RF_CRC_ENGINE': 'full-validation', 'RF_CRC_TERRAIN_DIR': '/terrain'})
             engine = native.return_value
             engine._simulation.return_value.__enter__.assert_called_once()
@@ -35,7 +35,7 @@ class EngineConfigTests(unittest.TestCase):
             self.assertIs(app.extensions['crc_full_validation'], engine)
 
     def test_no_silent_fallback(self):
-        with patch('crc_engine_config.FullCRC', side_effect=RuntimeError('native unavailable')):
+        with patch('rf.crc_engine_config.FullCRC', side_effect=RuntimeError('native unavailable')):
             with self.assertRaisesRegex(RuntimeError, 'native unavailable'):
                 configure_app(SimpleNamespace(extensions={}), {'RF_CRC_ENGINE': 'full-validation', 'RF_CRC_TERRAIN_DIR': '/terrain'})
 

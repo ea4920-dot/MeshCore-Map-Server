@@ -1,7 +1,7 @@
 """C3-R1: oversized selected-site backhaul retains honest evidence uncertainty."""
 import sqlite3
 
-from stage_c3_backhaul_endpoint import compute_site_backhaul
+from planning.backhaul_endpoint import compute_site_backhaul
 PLAN = {
     'area': {'south': 51.50, 'west': -1.80, 'north': 51.65, 'east': -1.60},
     'candidate_height_m': 5, 'existing_height_m': 10,

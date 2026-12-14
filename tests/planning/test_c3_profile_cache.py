@@ -1,6 +1,6 @@
 from unittest.mock import patch
-import repeater_planner as planner
-from stage_c3_assessment_service import _RequestProfileCache
+import planning.repeater_planner as planner
+from planning.assessment_service import _RequestProfileCache
 
 
 def test_profile_reuse_preserves_height_and_budget():

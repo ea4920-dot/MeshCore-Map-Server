@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 from pathlib import Path
 
-MODULE = Path(__file__).parents[2] / 'stage_b_search_endpoint.py'
+MODULE = Path(__file__).parents[2] / 'planning/area_search_endpoint.py'
 
 
 class FakeApp:
@@ -39,7 +39,7 @@ class StageB3EndpointTests(unittest.TestCase):
         self.request = types.SimpleNamespace(document={})
         flask.request = types.SimpleNamespace(get_json=lambda silent=True: self.request.document)
         flask.jsonify = lambda *args, **kwargs: kwargs if kwargs else args[0]
-        planner = types.ModuleType('repeater_planner')
+        planner = types.ModuleType('planning.repeater_planner')
         planner.MAX_PLANNING_ROWS = 100
         planner.PlanningLimitError = type('PlanningLimitError', (ValueError,), {})
         planner.validate_plan_request = lambda x: x
@@ -47,15 +47,15 @@ class StageB3EndpointTests(unittest.TestCase):
             'targets': [], 'survey': {'packet_reception_count': 0,
                                       'weak_reception_cells': 0, 'surveyed_uncertain_cells': 0}}
         planner._valid_directory_positions = lambda directory, area, radius: []
-        assessment = types.ModuleType('stage_b_search_assessment')
+        assessment = types.ModuleType('planning.area_search_assessment')
         self.calls = []
         def assess(*args, **kwargs):
             self.calls.append((args, kwargs))
             return {'status': 'no_complete_assessments', 'ranking': {'ranked': []},
                     'exploration': {'shortlist': []}, 'assessments': [], 'note': 'Conditional.'}
         assessment.assess_explored_locations = assess
-        self.patcher = patch.dict(sys.modules, {'flask': flask, 'repeater_planner': planner,
-                                                 'stage_b_search_assessment': assessment})
+        self.patcher = patch.dict(sys.modules, {'flask': flask, 'planning.repeater_planner': planner,
+                                                 'planning.area_search_assessment': assessment})
         self.patcher.start()
         spec = importlib.util.spec_from_file_location('stage_b_search_endpoint_test', MODULE)
         self.module = importlib.util.module_from_spec(spec)

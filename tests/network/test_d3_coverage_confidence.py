@@ -3,7 +3,7 @@ from copy import deepcopy
 
 import pytest
 
-from stage_d3_coverage_confidence import classify_coverage_cells
+from network.coverage_confidence import classify_coverage_cells
 
 
 def cell(cid, state):
@@ -101,7 +101,7 @@ def test_modelled_only_requires_explicit_pass():
 
 def test_no_side_effects_to_existing_planner_or_database():
     import inspect
-    import stage_d3_coverage_confidence as d3
+    import network.coverage_confidence as d3
     source = inspect.getsource(d3)
     assert 'sqlite3' not in source
     assert 'requests' not in source

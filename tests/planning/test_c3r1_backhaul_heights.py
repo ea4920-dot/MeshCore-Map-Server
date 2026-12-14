@@ -3,8 +3,8 @@ import sqlite3
 
 import pytest
 
-from stage_c3_backhaul_endpoint import ALLOWED_HEIGHTS, compute_site_backhaul
-from stage_c3_planner_endpoint import HEIGHTS
+from planning.backhaul_endpoint import ALLOWED_HEIGHTS, compute_site_backhaul
+from planning.planner_endpoint import HEIGHTS
 
 PLAN = {
     'area': {'south': 51.50, 'west': -1.80, 'north': 51.65, 'east': -1.60},

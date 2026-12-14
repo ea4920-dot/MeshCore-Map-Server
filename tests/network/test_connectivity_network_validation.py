@@ -1,7 +1,7 @@
 import unittest
 
-from connectivity_evidence import extract_connectivity_evidence
-from connectivity_graph import (
+from network.connectivity_evidence import extract_connectivity_evidence
+from network.connectivity_graph import (
     build_connectivity_graph,
     nodes_with_inferred_connections,
     weakly_connected_components,

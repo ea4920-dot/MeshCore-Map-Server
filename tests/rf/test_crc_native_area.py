@@ -1,6 +1,6 @@
 import unittest
 from unittest.mock import patch
-from crc_engine_config import exact_regular_grid, prepare_native_area, native_area_results, _area_losses
+from rf.crc_engine_config import exact_regular_grid, prepare_native_area, native_area_results, _area_losses
 
 class NativeAreaTests(unittest.TestCase):
     def test_regular_and_irregular(self):

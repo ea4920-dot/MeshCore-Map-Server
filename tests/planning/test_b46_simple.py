@@ -3,7 +3,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 
 def test_fine_mode_uses_same_resolution_for_all_sites():
-    source = (ROOT / 'stage_b_search_endpoint.py').read_text()
+    source = (ROOT / 'planning/area_search_endpoint.py').read_text()
     assert "screening_cell_size_m = 1000 if fine_mode" in source
     assert "if fine_mode else per_site_work" in source
     assert "if fine_mode else deadline" in source

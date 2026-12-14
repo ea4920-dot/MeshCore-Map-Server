@@ -2,9 +2,9 @@
 from datetime import datetime, timezone
 import sqlite3
 
-from coverage_grid import generate_coverage_grid
-from stage_c3_current_evidence import load_bounded_observations
-from stage_d3_spatial_evidence import assess_spatial_coverage
+from rf.coverage_grid import generate_coverage_grid
+from network.current_evidence import load_bounded_observations
+from network.spatial_evidence import assess_spatial_coverage
 
 BOUNDARY = {'west': -1.78, 'east': -1.76, 'south': 51.54, 'north': 51.56}
 NOW = datetime(2026, 12, 5, 12, tzinfo=timezone.utc)

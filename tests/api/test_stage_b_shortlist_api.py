@@ -70,7 +70,7 @@ class StageBShortlistAPITests(unittest.TestCase):
         with patch.object(server, 'validate_coverage_assessment_request', return_value=settings), \
              patch.object(server, '_open_dem', return_value=([], 'available', None)), \
              patch.object(server, 'create_terrain_work_budget', return_value=FakeBudget()), \
-             patch('stage_b_assessment_runner.assess_and_rank_shortlist') as runner:
+             patch('planning.area_assessment_runner.assess_and_rank_shortlist') as runner:
             runner.return_value = {
                 'result_type': 'stage_b_experimental_assessed_shortlist',
                 'comparison': {'candidates': [{'assessment': {'cells': [{'secret': 'internal'}]}}]},

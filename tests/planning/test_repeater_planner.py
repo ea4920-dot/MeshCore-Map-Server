@@ -14,8 +14,8 @@ _initial_data = tempfile.TemporaryDirectory(prefix="meshcore-planner-import-")
 os.environ["DATA_DIR"] = _initial_data.name
 
 import app as server
-import repeater_planner as planner
-from location_lab import distance_km
+import planning.repeater_planner as planner
+from planning.location_lab import distance_km
 
 
 KEY = "aa" + "11" * 31
@@ -188,8 +188,8 @@ class RepeaterPlannerTests(unittest.TestCase):
                     budget.mark_unavailable(reason)
             return los_analysis(visible, reason)
 
-        with mock.patch("repeater_planner._sample_elevation", return_value=100.0), mock.patch(
-            "repeater_planner._los_analysis", side_effect=fake_los
+        with mock.patch("planning.repeater_planner._sample_elevation", return_value=100.0), mock.patch(
+            "planning.repeater_planner._los_analysis", side_effect=fake_los
         ):
             planner._assess_terrain(
                 [candidate],
@@ -255,11 +255,11 @@ class RepeaterPlannerTests(unittest.TestCase):
                 pass
 
         with mock.patch(
-            "repeater_planner._open_dem",
+            "planning.repeater_planner._open_dem",
             return_value=([FakeDataset()], "Terrain analysis performed", None),
-        ), mock.patch("repeater_planner._sample_elevation", return_value=100.0):
+        ), mock.patch("planning.repeater_planner._sample_elevation", return_value=100.0):
             with mock.patch(
-                "repeater_planner._sample_path_elevations",
+                "planning.repeater_planner._sample_path_elevations",
                 side_effect=lambda _datasets, points, **_kwargs: [100.0] * len(points),
             ):
                 result = planner.plan_repeater_sites(
@@ -286,7 +286,7 @@ class RepeaterPlannerTests(unittest.TestCase):
             return [250.0 if point == ridge else 0.0 for point in points]
 
         with mock.patch(
-            "repeater_planner._sample_path_elevations",
+            "planning.repeater_planner._sample_path_elevations",
             side_effect=lambda _datasets, points, **_kwargs: ridge_elevations(_datasets, points),
         ):
             west_valley = planner._los([FakeDataset()], ridge, (37.5, -122.22), 12, 2)
@@ -302,7 +302,7 @@ class RepeaterPlannerTests(unittest.TestCase):
             height = 200
 
         with mock.patch(
-            "repeater_planner._sample_path_elevations",
+            "planning.repeater_planner._sample_path_elevations",
             side_effect=lambda _datasets, points, **_kwargs: [0.0] * len(points),
         ):
             long_path = planner._los([FakeDataset()], (0, 0), (0.7, 0), 10, 10)
@@ -458,7 +458,7 @@ class RepeaterPlannerTests(unittest.TestCase):
 
     def test_missing_dem_falls_back_to_geographic_only_scores(self):
         with mock.patch(
-            "repeater_planner._open_dem",
+            "planning.repeater_planner._open_dem",
             return_value=([], "Terrain unavailable", "No DEM_DATA_DIR is configured"),
         ):
             result = planner.plan_repeater_sites(
@@ -478,9 +478,9 @@ class RepeaterPlannerTests(unittest.TestCase):
             return 100.0 if lat < 37.5 else None
 
         with mock.patch(
-            "repeater_planner._open_dem",
+            "planning.repeater_planner._open_dem",
             return_value=([FakeDataset()], "Terrain analysis performed", None),
-        ), mock.patch("repeater_planner._sample_elevation", side_effect=partial_elevation):
+        ), mock.patch("planning.repeater_planner._sample_elevation", side_effect=partial_elevation):
             result = planner.plan_repeater_sites(
                 make_rows(), directory(), planner.validate_plan_request(PLAN), dem_dir="/fake-dem"
             )
@@ -665,12 +665,12 @@ class RepeaterPlannerTests(unittest.TestCase):
 
         def run(document):
             with mock.patch(
-                "repeater_planner._open_dem",
+                "planning.repeater_planner._open_dem",
                 return_value=([FakeDataset()], "Terrain analysis performed", None),
             ), mock.patch(
-                "repeater_planner._sample_elevation", return_value=100
+                "planning.repeater_planner._sample_elevation", return_value=100
             ), mock.patch(
-                "repeater_planner._los_analysis", return_value=los_analysis(True)
+                "planning.repeater_planner._los_analysis", return_value=los_analysis(True)
             ):
                 return planner.plan_repeater_sites(
                     [],
@@ -740,10 +740,10 @@ class RepeaterPlannerTests(unittest.TestCase):
         })
         without = planner.plan_repeater_sites([], repeaters, base_request)
         with mock.patch(
-            "repeater_planner.extract_connectivity_evidence",
+            "planning.repeater_planner.extract_connectivity_evidence",
             wraps=planner.extract_connectivity_evidence,
         ) as extract, mock.patch(
-            "repeater_planner.build_connectivity_graph",
+            "planning.repeater_planner.build_connectivity_graph",
             wraps=planner.build_connectivity_graph,
         ) as build:
             with_connectivity = planner.plan_repeater_sites(
@@ -892,7 +892,7 @@ class RepeaterPlannerTests(unittest.TestCase):
             ),
         ]
         with mock.patch(
-            "repeater_planner.MAX_CONNECTIVITY_DIAGNOSTIC_OBSERVATIONS", 1
+            "planning.repeater_planner.MAX_CONNECTIVITY_DIAGNOSTIC_OBSERVATIONS", 1
         ):
             result = planner.plan_repeater_sites(
                 [],
@@ -1201,10 +1201,10 @@ class RepeaterPlannerTests(unittest.TestCase):
             {"name": "No coverage relay", "lat": 37.5, "lon": -122.23},
         ]
         with mock.patch(
-            "repeater_planner._open_dem",
+            "planning.repeater_planner._open_dem",
             return_value=([FakeDataset()], "Terrain analysis performed", None),
         ), mock.patch(
-            "repeater_planner._los_analysis",
+            "planning.repeater_planner._los_analysis",
             side_effect=[
                 los_analysis(True),
                 los_analysis(False),
@@ -1231,19 +1231,19 @@ class RepeaterPlannerTests(unittest.TestCase):
         ))
 
         with mock.patch(
-            "repeater_planner._open_dem",
+            "planning.repeater_planner._open_dem",
             return_value=([], "Terrain unavailable", "No DEM"),
-        ), mock.patch("repeater_planner._los_analysis") as los:
+        ), mock.patch("planning.repeater_planner._los_analysis") as los:
             unavailable = planner.assess_candidate_connections(candidate, repeaters[:1], request)
         los.assert_not_called()
         self.assertEqual(unavailable["connections"][0]["status"], "terrain_unavailable")
         self.assertIn("No usable local DEM", unavailable["connections"][0]["detail"])
 
         with mock.patch(
-            "repeater_planner._open_dem",
+            "planning.repeater_planner._open_dem",
             return_value=([FakeDataset()], "Terrain analysis performed", None),
-        ), mock.patch("repeater_planner._los") as los, mock.patch(
-            "repeater_planner.time.monotonic",
+        ), mock.patch("planning.repeater_planner._los") as los, mock.patch(
+            "planning.repeater_planner.time.monotonic",
             side_effect=[0, planner.CONNECTION_TIME_LIMIT_SECONDS + 1],
         ):
             unassessed = planner.assess_candidate_connections(candidate, repeaters[:1], request, "/fake-dem")
@@ -1288,10 +1288,10 @@ class RepeaterPlannerTests(unittest.TestCase):
         )
         for analysis, expected_los, expected_fresnel in cases:
             with self.subTest(fresnel=expected_fresnel), mock.patch(
-                "repeater_planner._open_dem",
+                "planning.repeater_planner._open_dem",
                 return_value=([FakeDataset()], "Terrain analysis performed", None),
             ), mock.patch(
-                "repeater_planner._los_analysis", return_value=analysis
+                "planning.repeater_planner._los_analysis", return_value=analysis
             ):
                 result = planner.assess_candidate_connections(
                     candidate, [repeater], request, "/fake-dem"
@@ -1334,10 +1334,10 @@ class RepeaterPlannerTests(unittest.TestCase):
             "rf_configuration": weak_configuration,
         })
         with mock.patch(
-            "repeater_planner._open_dem",
+            "planning.repeater_planner._open_dem",
             return_value=([FakeDataset()], "Terrain analysis performed", None),
         ), mock.patch(
-            "repeater_planner._los_analysis", return_value=los_analysis(True)
+            "planning.repeater_planner._los_analysis", return_value=los_analysis(True)
         ):
             weak_result = planner.assess_candidate_connections(
                 candidate, [repeater], weak_request, "/fake-dem"
@@ -1381,10 +1381,10 @@ class RepeaterPlannerTests(unittest.TestCase):
             },
         })
         with mock.patch(
-            "repeater_planner._open_dem",
+            "planning.repeater_planner._open_dem",
             return_value=([FakeDataset()], "Terrain analysis performed", None),
         ), mock.patch(
-            "repeater_planner._los_analysis", return_value=los_analysis(True)
+            "planning.repeater_planner._los_analysis", return_value=los_analysis(True)
         ):
             missing_profile_result = planner.assess_candidate_connections(
                 candidate, [repeater], missing_profile_request, "/fake-dem"
@@ -1398,7 +1398,7 @@ class RepeaterPlannerTests(unittest.TestCase):
         )
 
         with mock.patch(
-            "repeater_planner._open_dem",
+            "planning.repeater_planner._open_dem",
             return_value=([], "Terrain unavailable", "No DEM"),
         ):
             missing_dem = planner.assess_candidate_connections(
@@ -1414,10 +1414,10 @@ class RepeaterPlannerTests(unittest.TestCase):
             return los_analysis(None, "work_budget_exhausted")
 
         with mock.patch(
-            "repeater_planner._open_dem",
+            "planning.repeater_planner._open_dem",
             return_value=([FakeDataset()], "Terrain analysis performed", None),
         ), mock.patch(
-            "repeater_planner._los_analysis", side_effect=exhausted_analysis
+            "planning.repeater_planner._los_analysis", side_effect=exhausted_analysis
         ):
             limited = planner.assess_candidate_connections(
                 candidate, [repeater], request, "/fake-dem"
@@ -1428,12 +1428,12 @@ class RepeaterPlannerTests(unittest.TestCase):
             limited_diagnostic["reason"], "work_budget_exhausted"
         )
         with mock.patch(
-            "repeater_planner._open_dem",
+            "planning.repeater_planner._open_dem",
             return_value=([FakeDataset()], "Terrain analysis performed", None),
         ), mock.patch(
-            "repeater_planner._los_analysis"
+            "planning.repeater_planner._los_analysis"
         ) as los, mock.patch(
-            "repeater_planner.time.monotonic",
+            "planning.repeater_planner.time.monotonic",
             side_effect=[0, planner.CONNECTION_TIME_LIMIT_SECONDS + 1],
         ):
             deadline_limited = planner.assess_candidate_connections(
@@ -1465,10 +1465,10 @@ class RepeaterPlannerTests(unittest.TestCase):
         ]
         repeaters.append({"name": "Out of radius", "lat": 37.5, "lon": -122.6})
         with mock.patch(
-            "repeater_planner._open_dem",
+            "planning.repeater_planner._open_dem",
             return_value=([FakeDataset()], "Terrain analysis performed", None),
         ), mock.patch(
-            "repeater_planner._los_analysis",
+            "planning.repeater_planner._los_analysis",
             return_value=los_analysis(True),
         ) as los:
             result = planner.assess_candidate_connections(candidate, repeaters, request, "/fake-dem")
@@ -1511,9 +1511,9 @@ class RepeaterPlannerTests(unittest.TestCase):
             ),
         }
         with mock.patch(
-            "repeater_planner._open_dem",
+            "planning.repeater_planner._open_dem",
             return_value=([FakeDataset()], "Terrain analysis performed", None),
-        ), mock.patch("repeater_planner._los_analysis", return_value=los_analysis(True)):
+        ), mock.patch("planning.repeater_planner._los_analysis", return_value=los_analysis(True)):
             response = self.client.post("/api/lab/connections", json=body)
         self.assertEqual(response.status_code, 200, response.get_json())
         self.assertEqual([item["name"] for item in response.get_json()["connections"]], [

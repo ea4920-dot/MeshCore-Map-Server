@@ -1,6 +1,6 @@
 import unittest
 from copy import deepcopy
-from stage_b_coverage_adapter import rank_assessed_candidates
+from planning.area_coverage_adapter import rank_assessed_candidates
 
 
 def entry(name, states, backhaul='pass', complete=True):

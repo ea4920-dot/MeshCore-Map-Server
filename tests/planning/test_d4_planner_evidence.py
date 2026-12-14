@@ -5,7 +5,7 @@ import sqlite3
 
 import pytest
 
-from stage_d4_planner_evidence import assess_planner_context
+from planning.reception_context import assess_planner_context
 
 BOUNDS = {"south": 51.0, "north": 52.0, "west": -2.0, "east": -1.0}
 SITES = [{"rank": 1, "lat": 51.5, "lon": -1.5},

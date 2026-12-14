@@ -10,7 +10,7 @@ from rasterio.transform import from_origin
 from rasterio.warp import transform
 
 import app as server
-from location_lab import _open_dem, _sample_elevation
+from planning.location_lab import _open_dem, _sample_elevation
 
 
 class TerrainUploadTests(unittest.TestCase):

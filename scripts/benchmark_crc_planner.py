@@ -15,7 +15,7 @@ def cgroup(name):
 def main():
     shutil.copyfile('/fixture/wardriver.sqlite', '/data/wardriver.sqlite')
     payload = json.loads(Path('/fixture/request.json').read_text())
-    import crc_engine_config as config
+    import rf.crc_engine_config as config
     import app
     calls = {'area_attempts': 0, 'area_results': 0}
     original = config.prepare_native_area
@@ -27,7 +27,7 @@ def main():
         return result
 
     # The coverage module may import the function directly or inside a call.
-    import coverage_assessment
+    import rf.coverage_assessment as coverage_assessment
     config.prepare_native_area = measured
     if getattr(coverage_assessment, 'prepare_native_area', None) is original:
         coverage_assessment.prepare_native_area = measured

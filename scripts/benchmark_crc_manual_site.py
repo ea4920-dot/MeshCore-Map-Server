@@ -6,9 +6,9 @@ from collections import Counter
 
 def main():
     import app as server
-    import crc_engine_config as config
-    from crc_full_adapter import FullCRC
-    import coverage_assessment
+    import rf.crc_engine_config as config
+    from rf.crc_full_adapter import FullCRC
+    import rf.coverage_assessment as coverage_assessment
     key = 'ab' * 32
     with server.connect() as db:
         db.execute('INSERT INTO repeaters(public_key,name,lat,lon) VALUES(?,?,?,?)', (key,'Benchmark existing',51.58,-1.80))

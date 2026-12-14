@@ -1,8 +1,8 @@
 import unittest
 from unittest import mock
 
-from connectivity_evidence import extract_connectivity_evidence
-from connectivity_graph import (
+from network.connectivity_evidence import extract_connectivity_evidence
+from network.connectivity_graph import (
     MAX_GRAPH_DIAGNOSTIC_REPEATER_KEYS,
     MAX_GRAPH_NEIGHBOR_KEYS_PER_REPEATER,
     build_connectivity_graph,
@@ -346,15 +346,15 @@ class ConnectivityGraphTests(unittest.TestCase):
             [observation(one)],
             [{"public_key": REPEATER_A}, {"public_key": REPEATER_B}],
         )
-        with mock.patch("connectivity_graph.MAX_GRAPH_OBSERVATIONS", 0):
+        with mock.patch("network.connectivity_graph.MAX_GRAPH_OBSERVATIONS", 0):
             with self.assertRaisesRegex(ValueError, "observations exceed"):
                 build_connectivity_graph(evidence)
 
-        with mock.patch("connectivity_graph.MAX_GRAPH_ROUTES", 0):
+        with mock.patch("network.connectivity_graph.MAX_GRAPH_ROUTES", 0):
             with self.assertRaisesRegex(ValueError, "routes exceed"):
                 build_connectivity_graph(evidence)
 
-        with mock.patch("connectivity_graph.MAX_GRAPH_PROVENANCE_RECORDS", 1):
+        with mock.patch("network.connectivity_graph.MAX_GRAPH_PROVENANCE_RECORDS", 1):
             with self.assertRaisesRegex(ValueError, "provenance exceeds"):
                 build_connectivity_graph(extract_connectivity_evidence(
                     [observation(two)],
@@ -365,7 +365,7 @@ class ConnectivityGraphTests(unittest.TestCase):
                     ],
                 ))
 
-        with mock.patch("connectivity_graph.MAX_GRAPH_EDGES", 1):
+        with mock.patch("network.connectivity_graph.MAX_GRAPH_EDGES", 1):
             with self.assertRaisesRegex(ValueError, "graph edges exceed"):
                 build_connectivity_graph(extract_connectivity_evidence(
                     [observation(two)],
@@ -376,7 +376,7 @@ class ConnectivityGraphTests(unittest.TestCase):
                     ],
                 ))
 
-        with mock.patch("connectivity_graph.MAX_GRAPH_OUTPUT_RECORDS", 1):
+        with mock.patch("network.connectivity_graph.MAX_GRAPH_OUTPUT_RECORDS", 1):
             with self.assertRaisesRegex(ValueError, "graph output exceeds"):
                 build_connectivity_graph(evidence)
 

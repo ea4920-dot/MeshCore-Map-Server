@@ -7,9 +7,9 @@ from rasterio.io import MemoryFile
 from rasterio.transform import from_origin
 from rasterio.warp import transform
 
-from location_lab import _sample_elevation
-from repeater_planner import _los
-import repeater_planner as planner
+from planning.location_lab import _sample_elevation
+from planning.repeater_planner import _los
+import planning.repeater_planner as planner
 from scripts.prepare_os_terrain50 import grid_square_origin, tile_bounds
 
 
@@ -346,7 +346,7 @@ class TerrainDataTests(unittest.TestCase):
 
         budget = planner._TerrainWorkBudget()
         with mock.patch(
-            "repeater_planner._sample_path_elevations",
+            "planning.repeater_planner._sample_path_elevations",
             side_effect=AssertionError("over-budget paths must not be sampled"),
         ):
             self.assertIsNone(
@@ -372,7 +372,7 @@ class TerrainDataTests(unittest.TestCase):
         try:
             budget = planner._TerrainWorkBudget(maximum=1)
             with mock.patch(
-                "repeater_planner._sample_path_elevations",
+                "planning.repeater_planner._sample_path_elevations",
                 side_effect=AssertionError("over-budget paths must not be sampled"),
             ):
                 self.assertIsNone(
@@ -413,7 +413,7 @@ class TerrainDataTests(unittest.TestCase):
 
         budget = planner._TerrainWorkBudget()
         with mock.patch(
-            "repeater_planner._sample_path_elevations",
+            "planning.repeater_planner._sample_path_elevations",
             side_effect=AssertionError("over-budget paths must not be sampled"),
         ):
             self.assertIsNone(
@@ -454,11 +454,11 @@ class TerrainDataTests(unittest.TestCase):
 
         clock = iter((100, 100, 100, 100, 102))
         budget = planner._TerrainWorkBudget()
-        with mock.patch("repeater_planner.time.monotonic", side_effect=lambda: next(clock)), mock.patch(
-            "repeater_planner._pixel_coordinates",
+        with mock.patch("planning.repeater_planner.time.monotonic", side_effect=lambda: next(clock)), mock.patch(
+            "planning.repeater_planner._pixel_coordinates",
             return_value=[(10, 10), (11, 10), (12, 10), (13, 10), (14, 10)],
         ), mock.patch(
-            "repeater_planner._sample_path_elevations",
+            "planning.repeater_planner._sample_path_elevations",
             side_effect=AssertionError("deadline must stop before raster sampling"),
         ):
             result = _los(
@@ -474,11 +474,11 @@ class TerrainDataTests(unittest.TestCase):
         self.assertEqual(budget.last_failure_status, "unassessed")
         self.assertEqual(budget.last_failure_reason, "deadline_exhausted")
         clock = iter((100, 100, 100, 100, 102))
-        with mock.patch("repeater_planner.time.monotonic", side_effect=lambda: next(clock)), mock.patch(
-            "repeater_planner._pixel_coordinates",
+        with mock.patch("planning.repeater_planner.time.monotonic", side_effect=lambda: next(clock)), mock.patch(
+            "planning.repeater_planner._pixel_coordinates",
             return_value=[(10, 10), (11, 10), (12, 10), (13, 10), (14, 10)],
         ), mock.patch(
-            "repeater_planner._sample_path_elevations",
+            "planning.repeater_planner._sample_path_elevations",
             side_effect=AssertionError("deadline must stop before raster sampling"),
         ):
             analysis = planner._los_analysis(

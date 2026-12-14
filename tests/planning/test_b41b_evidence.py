@@ -1,5 +1,5 @@
-from stage_b_evidence_weights import assign_evidence_weights
-from stage_b_coverage_adapter import rank_assessed_candidates
+from planning.area_evidence_weights import assign_evidence_weights
+from planning.area_coverage_adapter import rank_assessed_candidates
 
 
 def cell(cid, west, east, proposed='pass', existing='fail'):

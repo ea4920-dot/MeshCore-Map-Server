@@ -5,7 +5,7 @@ import sqlite3
 import sys
 from collections import Counter
 
-from coverage import build_index, classify
+from wardriving.protocol import build_index, classify
 
 old_db, new_db = sys.argv[1:3]
 

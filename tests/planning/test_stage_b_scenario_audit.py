@@ -1,6 +1,6 @@
 import unittest
 from pathlib import Path
-from stage_b_coverage_adapter import rank_assessed_candidates
+from planning.area_coverage_adapter import rank_assessed_candidates
 
 ROOT = Path(__file__).resolve().parents[2]
 

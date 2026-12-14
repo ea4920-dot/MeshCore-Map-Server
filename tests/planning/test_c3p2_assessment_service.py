@@ -3,8 +3,8 @@ import sqlite3
 from pathlib import Path
 import pytest
 
-import stage_c3_assessment_service as service
-from stage_c3_pipeline import run as run_pipeline
+import planning.assessment_service as service
+from planning.pipeline import run as run_pipeline
 
 
 def test_service_no_flask_import():

@@ -19,12 +19,12 @@ import time
 def run(config, db_path, pool_size=12, work_units=800000, total_work=4000000,
         total_seconds=120):
     import app
-    from repeater_planner import (validate_plan_request, collect_planning_evidence,
+    from planning.repeater_planner import (validate_plan_request, collect_planning_evidence,
                                   _valid_directory_positions, MAX_PLANNING_ROWS)
-    from stage_b_search import geographic_exploration
+    from planning.area_search import geographic_exploration
     from planning.candidates import propose_candidate_pool
-    from stage_c3_pool_assessment import assess_candidate_pool
-    from coverage_screening import create_terrain_work_budget
+    from planning.pool_assessment import assess_candidate_pool
+    from rf.coverage_screening import create_terrain_work_budget
 
     planning = validate_plan_request(config['planning'])
     assessment = app.validate_coverage_assessment_request(config['assessment'])

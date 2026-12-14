@@ -1,4 +1,4 @@
-from stage_c3_assessment_service import connected_cells, network_scenario
+from planning.assessment_service import connected_cells, network_scenario
 from planning.practical_selection import select_practical_installations
 
 
@@ -16,7 +16,7 @@ def test_connected_gain_excludes_overlap_and_unknown_without_weak_evidence():
 
 
 def test_directory_only_and_ambiguous_not_selected(monkeypatch):
-    import stage_c3_assessment_service as service
+    import planning.assessment_service as service
     a,b = 'a'*64,'b'*64
     directory=[dict(public_key=a,name='Observed'),dict(public_key=b,name='Directory')]
     monkeypatch.setattr(service,'summarize_observed_repeaters',lambda *args: {'repeaters':[dict(public_key=a,unique_last_hop_observations=3,survey_sessions=2)],'ambiguous_observations':4})

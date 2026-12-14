@@ -9,7 +9,7 @@ _initial_data = tempfile.TemporaryDirectory(prefix="meshcore-lab-import-")
 os.environ["DATA_DIR"] = _initial_data.name
 
 import app as server
-from location_lab import (
+from planning.location_lab import (
     MAX_ESTIMATE_OBSERVATIONS,
     EstimationTimeout,
     InsufficientEvidence,
@@ -346,9 +346,9 @@ class LocationLabTests(unittest.TestCase):
                 pass
 
         with mock.patch(
-            "location_lab._open_dem",
+            "planning.location_lab._open_dem",
             return_value=([FakeDataset()], "Terrain analysis performed", None),
-        ), mock.patch("location_lab._obstruction_fraction", return_value=None):
+        ), mock.patch("planning.location_lab._obstruction_fraction", return_value=None):
             result = estimate_location(synthetic_observations(), grid_size=11, dem_dir="/configured-dem")
         self.assertEqual(result["terrain_status"], "Terrain unavailable")
         self.assertIn("did not cover", " ".join(result["warnings"]))
@@ -459,7 +459,7 @@ class LocationLabTests(unittest.TestCase):
             estimate_location(too_many)
         with self.assertRaisesRegex(ValueError, "grid_size"):
             estimate_location(synthetic_observations(), grid_size=43)
-        with mock.patch("location_lab.CALCULATION_TIME_LIMIT_SECONDS", 0):
+        with mock.patch("planning.location_lab.CALCULATION_TIME_LIMIT_SECONDS", 0):
             with self.assertRaises(EstimationTimeout):
                 estimate_location(synthetic_observations(), grid_size=11)
         unknown_parameter = self.client.post("/api/lab/estimate", json={

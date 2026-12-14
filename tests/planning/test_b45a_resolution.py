@@ -12,8 +12,8 @@ class ResolutionTests(unittest.TestCase):
         self.flask.jsonify = lambda *args, **kwargs: (args[0] if args else kwargs) if not kwargs else (kwargs, 400)
         self.patch = patch.dict(sys.modules, {'flask': self.flask})
         self.patch.start()
-        sys.modules.pop('stage_b_resolution_endpoint', None)
-        self.module = importlib.import_module('stage_b_resolution_endpoint')
+        sys.modules.pop('planning.area_resolution_endpoint', None)
+        self.module = importlib.import_module('planning.area_resolution_endpoint')
         self.routes = {}
         self.app = types.SimpleNamespace(view_functions=self.routes, logger=types.SimpleNamespace(exception=lambda *a: None))
         self.app.post = lambda url: lambda fn: self.routes.setdefault(fn.__name__, fn)
@@ -43,7 +43,7 @@ class ResolutionTests(unittest.TestCase):
                      'proposed_repeater':{'antenna_height_m':8}}
     def tearDown(self):
         self.patch.stop()
-        sys.modules.pop('stage_b_resolution_endpoint', None)
+        sys.modules.pop('planning.area_resolution_endpoint', None)
     def test_single_resolution_and_bounded_budget(self):
         self.doc = {'assessment':self.base, 'resolution_m':1000}
         result = self.endpoint()

@@ -5,8 +5,8 @@ import logging
 import pytest
 from flask import Flask
 
-from stage_c3_planner_response import prepare_public_report, attach_reception_context
-from stage_c3_planner_endpoint import register_c3_planner
+from planning.planner_response import prepare_public_report, attach_reception_context
+from planning.planner_endpoint import register_c3_planner
 
 
 def test_public_report_strips_experimental_data_and_preserves_scores():
@@ -46,7 +46,7 @@ def test_context_failures_are_unknown_and_do_not_leak(failure):
 
 
 def test_endpoint_integration_retains_status_and_budgets(monkeypatch):
-    monkeypatch.setattr('stage_c3_planner_endpoint._validate', lambda body, va: body)
+    monkeypatch.setattr('planning.planner_endpoint._validate', lambda body, va: body)
     app = Flask(__name__)
     app.testing = True
     def runner(*args, **kwargs):
@@ -69,5 +69,5 @@ def test_endpoint_integration_retains_status_and_budgets(monkeypatch):
 def test_docker_copies_all_new_runtime_modules():
     docker=(Path(__file__).resolve().parents[2]/'Dockerfile').read_text()
     for name in ('planning/policy.py','planning/screening_policy.py',
-                 'stage_c3_planner_validation.py','stage_c3_planner_response.py'):
-        assert (f'COPY {name} ./planning/' if name.startswith('planning/') else f'COPY {name} .') in docker
+                 'planning/planner_validation.py','planning/planner_response.py'):
+        assert f'COPY {name} ./{name.split(chr(47))[0]}/' in docker

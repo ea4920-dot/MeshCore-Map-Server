@@ -5,9 +5,9 @@ These are orchestration/regression tests, not real-world RF verification.
 from copy import deepcopy
 import sqlite3
 
-from stage_c3_backhaul_endpoint import compute_site_backhaul
-from stage_c3_pipeline import run as run_c3_pipeline
-from stage_d2_locations import (
+from planning.backhaul_endpoint import compute_site_backhaul
+from planning.pipeline import run as run_c3_pipeline
+from network.locations import (
     ensure_schema, save_confirmation, validate_confirmation, withdraw_confirmation,
 )
 
@@ -199,7 +199,7 @@ def test_c3_site_order_is_not_changed_by_separate_d2_backhaul(tmp_path):
 
 def test_confirmed_heights_reach_real_connection_engine(monkeypatch, tmp_path):
     """Inspect actual LOS-engine call arguments; model outcomes are stubbed."""
-    import repeater_planner as rp
+    import planning.repeater_planner as rp
 
     path, readonly = make_database(tmp_path)
     set_confirmation(path)

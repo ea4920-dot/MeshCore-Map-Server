@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from jinja2 import Environment
 
-from stage_c3_backhaul_endpoint import compute_site_backhaul, register_c3_backhaul
+from planning.backhaul_endpoint import compute_site_backhaul, register_c3_backhaul
 from flask import Flask
 
 

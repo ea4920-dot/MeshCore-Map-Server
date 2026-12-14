@@ -1,6 +1,6 @@
 import sqlite3
 from datetime import datetime, timezone
-import stage_c3_assessment_service as service
+import planning.assessment_service as service
 
 
 def test_dedicated_calibration_scan_balances_and_rejects_ambiguous(monkeypatch):

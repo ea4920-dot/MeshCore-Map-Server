@@ -3,8 +3,8 @@ import sqlite3
 from pathlib import Path
 
 from c3i_synthetic_validation import prepare_fixture, route_payload, summarize
-from coverage import build_index, classify
-from repeater_planner import summarize_observed_repeaters, validate_plan_request
+from wardriving.protocol import build_index, classify
+from planning.repeater_planner import summarize_observed_repeaters, validate_plan_request
 
 
 def test_synthetic_route_payload_is_real_parser_compatible():
