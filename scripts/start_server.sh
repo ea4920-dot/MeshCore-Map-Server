@@ -1,6 +1,8 @@
-
 #!/bin/sh
 set -eu
+
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+PENDING_TERRAIN="${DATA_DIR:-/data}/terrain-pending/uploaded-terrain.tif"
 
 shutdown() {
     trap - TERM INT
@@ -13,8 +15,12 @@ shutdown() {
     wait "$SYNC_PID" 2>/dev/null || true
 }
 
-if [ "${RF_CRC_AUTO_PREPARE:-0}" = 1 ] && [ "${RF_CRC_STARTUP_DONE:-0}" != 1 ]; then
-    exec python /app/scripts/activate_crc_terrain.py
+managed_terrain() {
+    [ "${RF_CRC_AUTO_PREPARE:-0}" = 1 ]
+}
+
+if managed_terrain && [ "${RF_CRC_STARTUP_DONE:-0}" != 1 ]; then
+    exec python "$SCRIPT_DIR/activate_crc_terrain.py"
 fi
 
 python -m scripts.repeater_sync_loop &
@@ -39,6 +45,14 @@ echo "Repeater sync PID: $SYNC_PID"
 while kill -0 "$SERVER_PID" 2>/dev/null &&
       kill -0 "$SYNC_PID" 2>/dev/null
 do
+    # A staged terrain upload is prepared and activated in place: stop the
+    # workers gracefully (the upload response completes first), then rerun
+    # activation, which starts this script again on the new terrain.
+    if managed_terrain && [ -f "$PENDING_TERRAIN" ]; then
+        echo "Terrain upload staged; preparing and activating terrain..."
+        shutdown
+        exec python "$SCRIPT_DIR/activate_crc_terrain.py"
+    fi
     sleep 5
 done
 

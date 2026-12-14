@@ -1,26 +1,55 @@
+# MeshCore Map Server: Docker Compose / Dockge stack.
+#
+# Dockge: create a stack, paste this file, then put the variables from
+# .env.example in the stack's .env editor (at minimum UPLOAD_TOKEN), and Deploy.
+# Terrain is uploaded through the website (Terrain administration) or the API;
+# it is prepared for the native CRC-Covlib engine and activated automatically.
+#
+# To build the image from a source checkout instead of pulling it:
+#   docker compose -f compose.yaml -f compose.build.yaml up -d --build
 services:
   meshmap:
-    build: .
-    image: meshcore-map-server:h7-local
-    cpus: 2.0
-    mem_limit: 1g
-    memswap_limit: 1g
+    image: ghcr.io/ea4920-dot/meshcore-map-server:${MESHCORE_IMAGE_TAG:-network-aware-crc-v0.4.0-rc2}
     restart: unless-stopped
     ports:
-      - "127.0.0.1:8080:8080"
+      # Restrict access to trusted clients; put HTTPS in front for remote use.
+      - "${MESHCORE_PORT:-8086}:8080"
     environment:
-      UPLOAD_TOKEN: ${UPLOAD_TOKEN:?Set UPLOAD_TOKEN in .env}
-      ALLOWED_ORIGIN: https://ea4920-dot.github.io
+      UPLOAD_TOKEN: ${UPLOAD_TOKEN:?Set UPLOAD_TOKEN in the stack .env}
+      ALLOWED_ORIGIN: ${ALLOWED_ORIGIN:-https://ea4920-dot.github.io}
       DATA_DIR: /data
       DEM_DATA_DIR: /data/dem
+      MAX_UPLOAD_BYTES: "104857600"
+      MAX_DEM_UPLOAD_BYTES: ${MAX_DEM_UPLOAD_BYTES:-262144000}
+      COVERAGE_TERRAIN_WORK_UNITS: "800000"
+      # Native CRC-Covlib ITU-R P.1812 engine with automatic terrain management.
+      # For comparison only: RF_PROFILE=legacy and RF_CRC_AUTO_PREPARE=0.
       RF_PROFILE: ${RF_PROFILE:-native}
       RF_CRC_AUTO_PREPARE: ${RF_CRC_AUTO_PREPARE:-1}
       RF_CRC_TERRAIN_DIR: /data/dem-crc
-      RF_CRC_MIN_MARGIN_DB: "10"
+      RF_CRC_MIN_MARGIN_DB: ${RF_CRC_MIN_MARGIN_DB:-10}
+      # Optional ITU digital maps (not distributed; see README). Uncomment this
+      # and the matching volume below once the four map files are present.
+      # RF_CRC_ITU_MAP_DIR: /itu-maps
     volumes:
-      - ./data:/data
+      # A named volume keeps the container user's write permission on /data.
+      - meshmap_data:/data
+      # - ./itu-maps:/itu-maps:ro
+    cpus: 2
+    mem_limit: 1g
+    memswap_limit: 1g
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8080/health',timeout=3)"]
       interval: 30s
       timeout: 5s
       retries: 3
+      # Terrain is prepared before the web server starts.
+      start_period: 5m
+
+volumes:
+  meshmap_data:

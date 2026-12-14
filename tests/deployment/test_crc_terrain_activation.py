@@ -1,3 +1,4 @@
+import json
 import sys
 from pathlib import Path
 import numpy as np
@@ -21,7 +22,11 @@ def test_bootstrap_and_activation(tmp_path):
     assert Path(active['RF_CRC_TERRAIN_DIR'], pending.name).is_file()
     pending.write_bytes(b'invalid')
     assert activate(dict(env))['RF_CRC_TERRAIN_DIR'] == active['RF_CRC_TERRAIN_DIR']
-    assert pending.exists()
+    # A rejected upload is moved aside so automatic activation does not retry it forever.
+    assert not pending.exists()
+    assert pending.with_name('failed-uploaded-terrain.tif').read_bytes() == b'invalid'
+    status = json.loads((tmp_path/'terrain-activation-status.json').read_text())
+    assert status['state'] == 'active' and status['upload_error']
 
 
 def test_retention_after_success_only(tmp_path):
@@ -39,4 +44,47 @@ def test_retention_after_success_only(tmp_path):
     pending.write_bytes(b'invalid')
     assert activate(dict(env))['RF_CRC_TERRAIN_DIR'] == active['RF_CRC_TERRAIN_DIR']
     assert all(p.is_dir() for p in generations[1:])
-    assert pending.exists()
+    assert not pending.exists()
+
+
+def _write_dem(path, elevation=100):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with rasterio.open(path, 'w', driver='GTiff', width=20, height=20, count=1, dtype='float32', crs='EPSG:4326', transform=from_origin(-1.8,51.6,.00045,.00045), nodata=-9999) as d:
+        d.write(np.full((20,20),elevation,dtype='float32'),1)
+
+
+def test_status_reports_awaiting_terrain(tmp_path):
+    env = dict(DATA_DIR=str(tmp_path), DEM_DATA_DIR=str(tmp_path/'dem'), RF_CRC_TERRAIN_DIR=str(tmp_path/'dem-crc'))
+    activate(dict(env))
+    status = json.loads((tmp_path/'terrain-activation-status.json').read_text())
+    assert status['state'] == 'awaiting_terrain'
+    assert status['terrain_error'] is None and status['updated_at']
+
+
+def test_preparation_failure_falls_back_to_bootstrap_instead_of_crashing(tmp_path):
+    """A changed unmanaged DEM used to raise at startup and crash-loop the container."""
+    env = dict(DATA_DIR=str(tmp_path), DEM_DATA_DIR=str(tmp_path/'dem'), RF_CRC_TERRAIN_DIR=str(tmp_path/'dem-crc'),
+               RF_CRC_ENGINE='full', RF_PROPAGATION_MODEL='crc_p1812')
+    _write_dem(tmp_path/'dem'/'a.tif', 100)
+    assert 'RF_CRC_BOOTSTRAP' not in activate(dict(env))
+    _write_dem(tmp_path/'dem'/'a.tif', 120)
+    result = activate(dict(env))
+    assert result['RF_CRC_BOOTSTRAP'] == '1' and result['RF_CRC_ENGINE'] == 'legacy'
+    status = json.loads((tmp_path/'terrain-activation-status.json').read_text())
+    assert status['state'] == 'failed' and 'differs' in status['terrain_error']
+
+
+def test_reactivation_restores_operator_configuration(tmp_path):
+    """Bootstrap downgrades the engine; activating a later upload must restore native mode."""
+    from activate_crc_terrain import restore_original_environment
+    env = dict(DATA_DIR=str(tmp_path), DEM_DATA_DIR=str(tmp_path/'dem'), RF_CRC_TERRAIN_DIR=str(tmp_path/'dem-crc'),
+               RF_CRC_ENGINE='full', RF_PROPAGATION_MODEL='crc_p1812')
+    first = activate(restore_original_environment(dict(env)))
+    assert first['RF_CRC_BOOTSTRAP'] == '1' and first['RF_CRC_ENGINE'] == 'legacy'
+    _write_dem(tmp_path/'terrain-pending'/'uploaded-terrain.tif')
+    second = activate(restore_original_environment(dict(first)))
+    assert 'RF_CRC_BOOTSTRAP' not in second
+    assert second['RF_CRC_ENGINE'] == 'full' and second['RF_PROPAGATION_MODEL'] == 'crc_p1812'
+    assert Path(second['RF_CRC_TERRAIN_DIR'], 'uploaded-terrain.tif').is_file()
+    third = activate(restore_original_environment(dict(second)))
+    assert third['RF_CRC_TERRAIN_DIR'] == second['RF_CRC_TERRAIN_DIR']

@@ -205,3 +205,49 @@ class TerrainUploadTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class ManagedTerrainUploadTests(unittest.TestCase):
+    """With RF_CRC_AUTO_PREPARE=1, uploads are staged and activated automatically."""
+
+    make_geotiff = TerrainUploadTests.make_geotiff
+    upload = TerrainUploadTests.upload
+
+    def setUp(self):
+        TerrainUploadTests.setUp(self)
+        self.env = mock.patch.dict(os.environ, {'RF_CRC_AUTO_PREPARE': '1'})
+        self.env.start()
+
+    def tearDown(self):
+        self.env.stop()
+        TerrainUploadTests.tearDown(self)
+
+    def test_managed_upload_is_staged_for_automatic_activation(self):
+        payload = self.make_geotiff(Path(self.temp.name) / 'source.tif')
+        response = self.upload(payload)
+        self.assertEqual(response.status_code, 202, response.get_json())
+        body = response.get_json()
+        self.assertEqual(body['activation'], 'pending')
+        self.assertTrue(body['automatic_activation'])
+        self.assertFalse(body['restart_required'])
+        self.assertTrue((server.DATA / 'terrain-pending' / server.DEM_FILENAME).is_file())
+        activation = self.client.get('/api/terrain/activation').get_json()
+        self.assertTrue(activation['managed'])
+        self.assertTrue(activation['pending'])
+
+    def test_activation_reports_status_and_engine(self):
+        (server.DATA / 'terrain-activation-status.json').write_text(
+            '{"state": "failed", "terrain_error": "Prepared terrain exists but differs", '
+            '"upload_error": null, "updated_at": "2026-01-01T00:00:00+00:00"}')
+        body = self.client.get('/api/terrain/activation').get_json()
+        self.assertEqual(body['state'], 'failed')
+        self.assertIn('differs', body['terrain_error'])
+        self.assertEqual(body['updated_at'], '2026-01-01T00:00:00+00:00')
+        self.assertFalse(body['pending'])
+        self.assertIn('native_crc_covlib', body['rf_engine'])
+        self.assertIn('itu_digital_maps_configured', body['rf_engine'])
+
+    def test_activation_tolerates_missing_or_corrupt_status(self):
+        self.assertIsNone(self.client.get('/api/terrain/activation').get_json()['state'])
+        (server.DATA / 'terrain-activation-status.json').write_text('not json')
+        self.assertIsNone(self.client.get('/api/terrain/activation').get_json()['state'])

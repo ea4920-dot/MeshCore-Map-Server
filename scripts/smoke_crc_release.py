@@ -47,3 +47,33 @@ assert valid >= 24
 missing = engine.point(a, (51.70, -1.77841))
 assert missing.loss_db is None, missing
 print('Native area and missing terrain smoke PASS', valid)
+
+# Exercise managed terrain activation inside the image: a staged upload in a
+# projected CRS is reprojected, activated and then usable by the native engine.
+import sys
+import tempfile
+sys.path.insert(0, str(Path(__file__).resolve().parent / 'scripts'))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from activate_crc_terrain import activate, restore_original_environment
+from rf.crc_full_adapter import FullCRC
+managed = Path(tempfile.mkdtemp(prefix='crc-smoke-managed-'))
+staged = managed / 'terrain-pending' / 'uploaded-terrain.tif'
+staged.parent.mkdir()
+with rasterio.open(staged, 'w', driver='GTiff', width=200, height=200, count=1,
+                   dtype='float32', crs='EPSG:27700',
+                   transform=from_origin(410000, 190000, 50, 50), nodata=-9999) as dst:
+    dst.write(np.full((200, 200), 120, dtype='float32'), 1)
+activated = activate(restore_original_environment(dict(
+    DATA_DIR=str(managed), DEM_DATA_DIR=str(managed / 'dem'),
+    RF_CRC_TERRAIN_DIR=str(managed / 'dem-crc'),
+    RF_CRC_ENGINE='full', RF_PROPAGATION_MODEL='crc_p1812')))
+assert 'RF_CRC_BOOTSTRAP' not in activated and activated['RF_CRC_ENGINE'] == 'full', activated
+assert not staged.exists()
+managed_engine = FullCRC(activated['RF_CRC_TERRAIN_DIR'])
+with rasterio.open(Path(activated['RF_CRC_TERRAIN_DIR']) / staged.name) as prepared:
+    west, south, east, north = prepared.bounds
+    assert prepared.crs.to_epsg() == 4326
+centre = ((south + north) / 2, (west + east) / 2)
+managed_path = managed_engine.point(centre, (centre[0] + .02, centre[1]))
+assert managed_path.status == 0 and 50 < managed_path.loss_db < 200, managed_path
+print('Managed terrain activation smoke PASS', managed_path)

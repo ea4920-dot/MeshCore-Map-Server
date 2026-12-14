@@ -412,7 +412,10 @@ def upload_terrain():
         temporary_path = None
         metadata.update(filename=DEM_FILENAME, size_bytes=size)
         if managed:
-            metadata.update(restart_required=True, activation="pending")
+            # start_server.sh notices the staged file, prepares the terrain and
+            # restarts the workers on it; no manual container restart is needed.
+            metadata.update(restart_required=False, activation="pending",
+                            automatic_activation=True)
             return jsonify(metadata), 202
         return jsonify(metadata), 201
     except RequestEntityTooLarge:
@@ -437,14 +440,37 @@ def block_unconfigured_rf():
     if os.environ.get('RF_CRC_BOOTSTRAP') == '1' and (
         request.path.startswith('/api/lab/') or request.path.startswith('/api/d3/')
     ):
-        return jsonify(error='Upload terrain and restart the server before RF assessment'), 503
+        return jsonify(error='RF assessment is unavailable until terrain is uploaded and '
+                             'activated; see /api/terrain/activation'), 503
 
 
 @app.get('/api/terrain/activation')
 def terrain_activation():
+    """Report terrain activation and which RF engine this process is using."""
+    try:
+        status = json.loads((DATA / 'terrain-activation-status.json').read_text())
+        if not isinstance(status, dict):
+            status = {}
+    except (OSError, ValueError):
+        status = {}
+    prepared = os.environ.get('RF_CRC_TERRAIN_DIR')
+    manifest = Path(prepared) / 'manifest.json' if prepared else None
+    engine = os.environ.get('RF_CRC_ENGINE', 'legacy')
     return jsonify(managed=os.environ.get('RF_CRC_AUTO_PREPARE') == '1',
                    pending=(DATA / 'terrain-pending' / DEM_FILENAME).is_file(),
-                   bootstrap=os.environ.get('RF_CRC_BOOTSTRAP') == '1')
+                   bootstrap=os.environ.get('RF_CRC_BOOTSTRAP') == '1',
+                   state=status.get('state'),
+                   updated_at=status.get('updated_at'),
+                   upload_error=status.get('upload_error'),
+                   terrain_error=status.get('terrain_error'),
+                   rf_engine={
+                       'profile': os.environ.get('RF_PROFILE', 'custom'),
+                       'propagation_model': os.environ.get('RF_PROPAGATION_MODEL'),
+                       'crc_engine': engine,
+                       'native_crc_covlib': (engine == 'full' and app.extensions.get('crc_full_validation') is not None),
+                       'prepared_terrain_ready': bool(manifest and manifest.is_file()),
+                       'itu_digital_maps_configured': bool(os.environ.get('RF_CRC_ITU_MAP_DIR', '').strip()),
+                   })
 
 
 @app.get('/api/terrain/status')
