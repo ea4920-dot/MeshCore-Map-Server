@@ -1,5 +1,5 @@
 import pytest
-from stage_c3_fixed_optimizer import choose_installations
+from planning.optimizer import choose_installations
 
 
 def opt(site, height, passed, *, ids=('a','b','c')):

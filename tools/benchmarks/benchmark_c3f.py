@@ -22,7 +22,7 @@ def run(config, db_path, pool_size=12, work_units=800000, total_work=4000000,
     from repeater_planner import (validate_plan_request, collect_planning_evidence,
                                   _valid_directory_positions, MAX_PLANNING_ROWS)
     from stage_b_search import geographic_exploration
-    from stage_c3_candidate_pool import propose_candidate_pool
+    from planning.candidates import propose_candidate_pool
     from stage_c3_pool_assessment import assess_candidate_pool
     from coverage_screening import create_terrain_work_budget
 

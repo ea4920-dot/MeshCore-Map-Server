@@ -22,13 +22,13 @@ from coverage_grid import generate_assessment_grid as generate_coverage_grid
 from repeater_planner import (validate_plan_request, collect_planning_evidence,
                               _valid_directory_positions, MAX_PLANNING_ROWS)
 from stage_c3_current_evidence import load_bounded_observations, filter_current_evidence, _observation_query_source  # C3R1_CURRENT_EVIDENCE
-from stage_c3_candidate_pool import propose_candidate_pool
+from planning.candidates import propose_candidate_pool
 from stage_b_evidence_weights import assign_evidence_weights
-from stage_c3_fixed_optimizer import choose_installations
+from planning.optimizer import choose_installations
 from stage_c3_backhaul_evidence import classify_directory_evidence
 from repeater_planner import summarize_observed_repeaters, _parse_time
 from stage_c3_current_evidence import _survey_key, CURRENT_DAYS
-from stage_c3_screening_policy import target_screening_cells, screening_policy_name
+from planning.screening_policy import target_screening_cells, screening_policy_name
 
 
 class _RequestProfileCache(dict):

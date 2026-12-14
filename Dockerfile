@@ -83,7 +83,8 @@ COPY scripts/prepare_crc_startup.py ./scripts/
 COPY scripts/activate_crc_terrain.py ./scripts/
 COPY scripts/start_server.sh ./scripts/
 
-COPY stage_c3_antenna_gain.py .
+COPY planning/__init__.py ./planning/
+COPY planning/antenna.py ./planning/
 COPY stage_c3_assessment_service.py .
 COPY stage_c3_current_evidence.py .
 COPY stage_d3_coverage_confidence.py .
@@ -93,13 +94,13 @@ COPY stage_d2_repeater_evidence.py .
 COPY stage_d2_locations.py .
 COPY stage_c3_backhaul_evidence.py .
 COPY stage_c3_backhaul_integration.py .
-COPY stage_c3_candidate_pool.py .
+COPY planning/candidates.py ./planning/
 COPY stage_c3_evidence.py .
-COPY stage_c3_fixed_optimizer.py .
+COPY planning/optimizer.py ./planning/
 COPY stage_c3_pipeline.py .
-COPY stage_c3_practical_selection.py .
-COPY stage_c3_planner_policy.py .
-COPY stage_c3_screening_policy.py .
+COPY planning/practical_selection.py ./planning/
+COPY planning/policy.py ./planning/
+COPY planning/screening_policy.py ./planning/
 COPY stage_c3_planner_validation.py .
 COPY stage_c3_planner_response.py .
 COPY stage_c3_planner_endpoint.py .

@@ -18,17 +18,21 @@ def imports_in(path):
     names = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
-            names.update(alias.name.split(".")[0] for alias in node.names)
+            names.update(alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
-            names.add(node.module.split(".")[0])
+            names.add(node.module)
     return names
 
 
 def audit(root=ROOT):
     modules = {p.stem: p for p in root.glob("*.py")}
+    modules.update({"planning." + p.stem: p for p in (root / "planning").glob("*.py") if p.stem != "__init__"})
     docker = (root / "Dockerfile").read_text(encoding="utf-8")
     copied = set(re.findall(r"^COPY\s+([A-Za-z_][A-Za-z_0-9]*\.py)\s+\.\s*$", docker, re.M))
     shipped = {name[:-3] for name in copied}
+    shipped.update("planning." + name[:-3] for name in re.findall(r"^COPY planning/([A-Za-z_][A-Za-z_0-9]*\.py) \./planning/\s*$", docker, re.M) if name != "__init__.py")
+    if any(name.startswith("planning.") for name in shipped) and "COPY planning/__init__.py ./planning/" not in docker:
+        raise ValueError("Docker omits planning package initializer")
     roots = {"app"}
     # The sync loop is started by scripts/start_server.sh, not imported by app.
     sync = root / "scripts" / "repeater_sync_loop.py"

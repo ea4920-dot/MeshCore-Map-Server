@@ -3,7 +3,7 @@
 No claim of verified RF reception or MeshCore connectivity is made.
 """
 from math import isfinite
-from stage_c3_fixed_optimizer import margin_quality, marginal_utility, record_utility
+from planning.optimizer import margin_quality, marginal_utility, record_utility
 
 
 def valid_cell_id(value):

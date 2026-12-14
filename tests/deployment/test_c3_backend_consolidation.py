@@ -68,6 +68,6 @@ def test_endpoint_integration_retains_status_and_budgets(monkeypatch):
 
 def test_docker_copies_all_new_runtime_modules():
     docker=(Path(__file__).resolve().parents[2]/'Dockerfile').read_text()
-    for name in ('stage_c3_planner_policy.py','stage_c3_screening_policy.py',
+    for name in ('planning/policy.py','planning/screening_policy.py',
                  'stage_c3_planner_validation.py','stage_c3_planner_response.py'):
-        assert f'COPY {name} .' in docker
+        assert (f'COPY {name} ./planning/' if name.startswith('planning/') else f'COPY {name} .') in docker

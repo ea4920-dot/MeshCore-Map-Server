@@ -1,5 +1,5 @@
 """Ensure the web C3 planner has a single, explicit, bounded resource policy."""
-from stage_c3_planner_policy import (
+from planning.policy import (
     WEB_PER_OPTION_WORK_UNITS, WEB_TOTAL_WORK_UNITS, WEB_TOTAL_SECONDS,
     WEB_PER_OPTION_SECONDS, public_planner_budget,
 )

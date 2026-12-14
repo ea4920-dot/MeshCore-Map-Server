@@ -1,5 +1,5 @@
 import pytest
-from stage_c3_antenna_gain import compare_gain
+from planning.antenna import compare_gain
 
 
 def fixture(terrain='terrain_clear', fresnel='sufficient_fresnel_clearance'):

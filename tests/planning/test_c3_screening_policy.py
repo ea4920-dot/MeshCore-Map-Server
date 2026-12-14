@@ -9,7 +9,7 @@ import sqlite3
 import pytest
 
 from coverage_grid import generate_coverage_grid
-from stage_c3_screening_policy import (
+from planning.screening_policy import (
     LEGACY_TARGET_CELLS,
     WIDE_AREA_TARGET_CELLS,
     screening_policy_name,

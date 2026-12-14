@@ -1,5 +1,5 @@
 import pytest
-from stage_c3_candidate_pool import propose_candidate_pool
+from planning.candidates import propose_candidate_pool
 
 PLAN = {'area': {'south': 51.5, 'north': 51.6, 'west': -1.9, 'east': -1.7},
         'grid_size': 9, 'max_radius_km': 12}

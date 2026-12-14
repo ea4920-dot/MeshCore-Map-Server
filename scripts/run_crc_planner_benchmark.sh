@@ -24,7 +24,7 @@ for ((i=1;i<=runs;i++)); do
     if [ "$mode" = legacy ]; then engine=legacy; fi
     if [ "$mode" = areas ]; then area=1; grid=1; fi
     echo "Run $i | $mode | $arch"
-    mounts=()
+    mounts=(-v "$PWD/planning:/app/planning:ro")
     for f in crc_engine_config.py crc_full_adapter.py repeater_planner.py coverage_assessment.py coverage_grid.py stage_c3_assessment_service.py; do
       mounts+=(-v "$PWD/$f:/app/$f:ro")
     done
@@ -38,7 +38,7 @@ for ((i=1;i<=runs;i++)); do
       -e BENCH_MODE="$mode" -v "$out:/fixture:ro" \
       -v "$PWD/dem-data:/original:ro" -v "$PWD/dem-data-crc-variants/wgs25-nearest:/terrain:ro" \
       "${mounts[@]}" -v "$PWD/scripts/benchmark_crc_planner.py:/app/benchmark_crc_planner.py:ro" \
-      --entrypoint python "meshcore-map-server:stage4f-$arch" /app/benchmark_crc_planner.py \
+      --entrypoint python "${IMAGE:-meshcore-map-server:consolidation03-$arch}" /app/benchmark_crc_planner.py \
       | tee "$out/$mode-$i.log"
   done
 done

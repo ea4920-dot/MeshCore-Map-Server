@@ -6,7 +6,7 @@ import sys
 
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from stage_c3_antenna_gain import compare_gain
+from planning.antenna import compare_gain
 
 
 def main():

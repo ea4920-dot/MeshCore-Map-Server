@@ -32,7 +32,7 @@ class NativeGridTests(unittest.TestCase):
         self.assertIsNotNone(exact_regular_grid([(c['sample_point']['lat'], c['sample_point']['lon']) for c in grid['cells']]))
 
     def test_stress_policy_opt_in(self):
-        from stage_c3_planner_policy import planner_work_limits, public_planner_budget
+        from planning.policy import planner_work_limits, public_planner_budget
         for mode, flag, expected in [('legacy','1',(120000,2000000)), ('full','0',(120000,2000000)), ('full','1',(600000,10000000))]:
             with patch.dict(os.environ, {'RF_CRC_ENGINE':mode,'RF_CRC_NATIVE_STRESS':flag}):
                 self.assertEqual(planner_work_limits(), expected)

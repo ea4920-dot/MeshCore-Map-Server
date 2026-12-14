@@ -98,3 +98,7 @@ CRC-Covlib is MIT-licensed except for components identified in its third-party l
 - `tests/helpers/`: frontend regression helpers.
 - `scripts/`: existing operational and build scripts (unchanged).
 - Root Python modules: existing runtime architecture, pending a separate refactor.
+
+### Planning package
+
+`planning/` contains antenna gain comparison, candidate selection, optimisation and planning policies. The remaining runtime modules retain their existing paths during this incremental refactor. Historical benchmark overlay scripts now default to `meshcore-map-server:consolidation03-$arch`; build the current Dockerfile for the target architecture before running them.

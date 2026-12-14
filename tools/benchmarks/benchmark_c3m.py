@@ -9,13 +9,13 @@ import sys
 
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from stage_c3_practical_selection import select_practical_installations
+from planning.practical_selection import select_practical_installations
 
 
 def run(config, database, *, pool_size=6, heights=(5,8,12), max_height=12,
         retain_fraction=.95, with_backhaul=False, **budgets):
     import benchmark_c3l
-    from stage_c3_fixed_optimizer import choose_installations
+    from planning.optimizer import choose_installations
     captured={}
     original=benchmark_c3l.choose_installations
     def capture(options,weights,**kwargs):

@@ -5,8 +5,8 @@ of the underlying C3-L/M/N modules remain in effect.
 """
 from copy import deepcopy
 
-from stage_c3_practical_selection import select_practical_installations
-from stage_c3_antenna_gain import compare_gain
+from planning.practical_selection import select_practical_installations
+from planning.antenna import compare_gain
 
 
 def run(config, database, *, pool_size=6, heights=(5, 8, 12), max_height=12,

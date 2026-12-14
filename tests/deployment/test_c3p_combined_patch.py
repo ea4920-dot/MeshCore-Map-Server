@@ -13,7 +13,7 @@ def test_recommendations_hotfix_is_present():
     assert "No complete RF site-height assessments" in source
     assert "No recommendations available" in source
     assert "for height in sorted(heights, reverse=True):" in service
-    from stage_c3_screening_policy import target_screening_cells
+    from planning.screening_policy import target_screening_cells
     assert target_screening_cells(180) == 180
     assert target_screening_cells(181) == 72
     assert "target_screening_cells(approx_area_km2)" in service

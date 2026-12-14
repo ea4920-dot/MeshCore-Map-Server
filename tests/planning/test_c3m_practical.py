@@ -1,5 +1,5 @@
 import pytest
-from stage_c3_practical_selection import select_practical_installations as select
+from planning.practical_selection import select_practical_installations as select
 
 
 def opt(site,h,passes):

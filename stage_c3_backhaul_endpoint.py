@@ -13,7 +13,7 @@ from repeater_planner import (validate_plan_request, validate_connection_request
                               MAX_PLANNING_ROWS, PlanningLimitError)
 from stage_c3_backhaul_integration import summarize_selected_paths, join_directory_keys
 from stage_c3_current_evidence import load_bounded_observations
-from stage_c3_antenna_gain import compare_gain
+from planning.antenna import compare_gain
 from stage_d2_locations import list_confirmations
 
 MAX_BODY_BYTES = 64000

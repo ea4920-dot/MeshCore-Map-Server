@@ -1,5 +1,5 @@
 from stage_c3_assessment_service import connected_cells, network_scenario
-from stage_c3_practical_selection import select_practical_installations
+from planning.practical_selection import select_practical_installations
 
 
 def test_connected_gain_excludes_overlap_and_unknown_without_weak_evidence():

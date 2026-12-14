@@ -4,7 +4,7 @@ Never modifies RF rankings or scores. Context failures remain explicitly unknown
 """
 import sqlite3
 
-from stage_c3_planner_policy import public_planner_budget
+from planning.policy import public_planner_budget
 
 
 def backhaul_assessment_status(report):

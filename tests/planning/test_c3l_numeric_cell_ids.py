@@ -1,4 +1,4 @@
-from stage_c3_fixed_optimizer import choose_installations
+from planning.optimizer import choose_installations
 
 
 def test_numeric_rf_cell_ids_and_weights():

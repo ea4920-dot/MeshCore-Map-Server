@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from coverage_grid import generate_coverage_grid
-from stage_c3_screening_policy import target_screening_cells
+from planning.screening_policy import target_screening_cells
 
 AREAS = {
     "small": {"south": 51.52, "north": 51.61, "west": -1.83, "east": -1.67},

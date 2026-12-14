@@ -19,7 +19,7 @@ def test_docker_has_complete_static_runtime_graph():
     result = load_audit().audit(ROOT)
     assert 'app' in result['runtime_modules']
     assert 'stage_c3_planner_endpoint' in result['runtime_modules']
-    assert 'stage_c3_screening_policy' in result['runtime_modules']
+    assert 'planning.screening_policy' in result['runtime_modules']
     assert not result['missing_docker_modules']
     assert not result['non_runtime_docker_modules']
 

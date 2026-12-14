@@ -1,5 +1,5 @@
-from stage_c3_fixed_optimizer import choose_installations
-from stage_c3_practical_selection import select_practical_installations
+from planning.optimizer import choose_installations
+from planning.practical_selection import select_practical_installations
 import pytest
 
 @pytest.mark.parametrize('select', [choose_installations, select_practical_installations])

@@ -12,7 +12,7 @@ from stage_d4_planner_evidence import assess_planner_context
 from flask import jsonify, request
 from stage_c3_assessment_service import assess_fixed_pool
 from stage_c3_pipeline import run as run_pipeline
-from stage_c3_planner_policy import (
+from planning.policy import (
     planner_work_limits, WEB_TOTAL_SECONDS,
 )
 from stage_c3_planner_validation import (

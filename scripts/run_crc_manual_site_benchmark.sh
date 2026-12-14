@@ -14,8 +14,8 @@ for span in ${HEIGHTS:-12}; do
     fast_areas) site=1; fast=1;;
     *) exit 2;;
    esac
-   mounts=()
-   for f in app.py crc_engine_config.py crc_full_adapter.py repeater_planner.py coverage_assessment.py coverage_screening.py coverage_grid.py stage_c3_assessment_service.py stage_c3_planner_policy.py stage_c3_planner_endpoint.py; do
+   mounts=(-v "$PWD/planning:/app/planning:ro")
+   for f in app.py crc_engine_config.py crc_full_adapter.py repeater_planner.py coverage_assessment.py coverage_screening.py coverage_grid.py stage_c3_assessment_service.py stage_c3_planner_endpoint.py; do
     test -f "$f"
     mounts+=(-v "$PWD/$f:/app/$f:ro")
    done
@@ -30,7 +30,7 @@ for span in ${HEIGHTS:-12}; do
     -e BENCH_MODE="$mode" -e SITE_HEIGHT="$span" \
     -v "$PWD/dem-data:/original:ro" -v "$PWD/dem-data-crc-variants/wgs25-nearest:/terrain:ro" \
     "${mounts[@]}" -v "$PWD/scripts/benchmark_crc_manual_site.py:/app/benchmark_crc_manual_site.py:ro" \
-    --entrypoint python "meshcore-map-server:stage4f-$arch" /app/benchmark_crc_manual_site.py > "$out/$span-$mode-$i.log" 2>&1 || { cat "$out/$span-$mode-$i.log"; echo "Failed: $out"; exit 1; }
+    --entrypoint python "${IMAGE:-meshcore-map-server:consolidation03-$arch}" /app/benchmark_crc_manual_site.py > "$out/$span-$mode-$i.log" 2>&1 || { cat "$out/$span-$mode-$i.log"; echo "Failed: $out"; exit 1; }
    python3 - "$out/$span-$mode-$i.log" <<'PY'
 import json,sys
 for line in open(sys.argv[1]):
