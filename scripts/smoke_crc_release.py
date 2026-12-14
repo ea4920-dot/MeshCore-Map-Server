@@ -31,3 +31,19 @@ assert client.get('/health').get_json() == {'status': 'ok'}
 for path in ('/', '/static/css/tactical-workbench.css', '/static/js/repeater-planner.js', '/static/js/terrain-admin.js'):
     assert client.get(path).status_code == 200, path
 print('Native synthetic terrain smoke PASS', p, rf.cpu_geometry_features())
+
+# Exercise the actual native area API, not just library loading.
+area = engine.area(a, (51.55, -1.80, 51.59, -1.76), 5, 5)
+assert len(area.rows) == 25
+valid = 0
+for lat, lon, result in area.rows:
+    reference = engine.point(a, (lat, lon))
+    assert (result.loss_db is None) == (reference.loss_db is None)
+    if result.loss_db is not None:
+        assert abs(result.loss_db - reference.loss_db) < .01
+        valid += 1
+assert valid >= 24
+# Outside the synthetic DEM, a path must not be reported as valid.
+missing = engine.point(a, (51.70, -1.77841))
+assert missing.loss_db is None, missing
+print('Native area and missing terrain smoke PASS', valid)

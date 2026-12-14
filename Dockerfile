@@ -87,6 +87,7 @@ COPY scripts/activate_crc_terrain.py ./scripts/
 COPY scripts/start_server.sh ./scripts/
 
 COPY planning/__init__.py ./planning/
+COPY planning/site_assessment.py ./planning/
 COPY planning/antenna.py ./planning/
 COPY planning/assessment_service.py ./planning/
 COPY network/current_evidence.py ./network/

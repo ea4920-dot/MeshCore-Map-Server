@@ -97,12 +97,14 @@ CRC-Covlib is MIT-licensed except for components identified in its third-party l
 - `tools/validation/`: standalone synthetic validation tools.
 - `tests/helpers/`: frontend regression helpers.
 - `scripts/`: existing operational and build scripts (unchanged).
-- Root Python modules: existing runtime architecture, pending a separate refactor.
+- `app.py`: Flask/Gunicorn entry point and API wiring.
 
 ### Planning package
 
-`planning/` contains antenna gain comparison, candidate selection, optimisation and planning policies. The remaining runtime modules retain their existing paths during this incremental refactor. Historical benchmark overlay scripts now default to `meshcore-map-server:consolidation03-$arch`; build the current Dockerfile for the target architecture before running them.
+`planning/` contains antenna gain comparison, candidate selection, optimisation and planning policies. Historical benchmark overlay scripts now default to `meshcore-map-server:consolidation03-$arch`; build the current Dockerfile for the target architecture before running them.
 
 ### Runtime layout
 
 `app.py` remains the Flask/Gunicorn entry point. `planning/` contains site selection and planning services; `rf/` contains propagation, terrain and coverage; `network/` contains directory and network evidence; `wardriving/` contains packet decoding and reception analysis. The legacy and native RF modes are retained. Rebuild benchmark images after relocating packages.
+
+Manual Site Assessment orchestration lives in `planning/site_assessment.py`; the Flask route remains in `app.py` and passes its dependencies explicitly.
