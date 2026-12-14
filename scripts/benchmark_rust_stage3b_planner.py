@@ -32,7 +32,7 @@ def peak_rss_mib():
 
 
 def fixture_module():
-    path = Path('tests/test_repeater_planner.py').resolve()
+    path = Path('tests/planning/test_repeater_planner.py').resolve()
     spec = importlib.util.spec_from_file_location('stage3b_fixture', path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

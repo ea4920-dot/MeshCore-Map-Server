@@ -3,7 +3,7 @@ from pathlib import Path
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'tests'))
+sys.path.insert(0, str(ROOT / 'tests/network'))
 sys.path.insert(0, str(ROOT))
 
 from test_d3_synthetic_comparison import scenario, evidence_rows, assess, selected
