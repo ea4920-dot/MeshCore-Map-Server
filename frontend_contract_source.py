@@ -8,7 +8,7 @@ def combined_source():
     html = (ROOT / 'templates/index.html').read_text(encoding='utf-8')
     css = (ROOT / 'static/css/tactical-workbench.css').read_text(encoding='utf-8')
 
-    css_ref = '<link rel="stylesheet" href="/static/css/tactical-workbench.css?v=consolidation-p4">'
+    css_ref = '<link rel="stylesheet" href="/static/css/tactical-workbench.css?v=mapstyle-1">'
     assert html.count(css_ref) == 1
     html = html.replace(css_ref, '<style>' + css + '</style>')
 
@@ -17,7 +17,7 @@ def combined_source():
         'repeater-planner.js',
         'tactical-inspector.js',
     ):
-        ref = f'<script src="/static/js/{filename}?v=consolidation-p4"></script>'
+        ref = f'<script src="/static/js/{filename}?v=mapstyle-1"></script>'
         assert html.count(ref) == 1
         js = (ROOT / 'static/js' / filename).read_text(encoding='utf-8')
         html = html.replace(ref, '<script>' + js + '</script>')

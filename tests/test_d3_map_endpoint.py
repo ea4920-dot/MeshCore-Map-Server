@@ -119,3 +119,33 @@ def test_endpoint_is_read_only(tmp_path, monkeypatch):
         assert db.execute(
             'SELECT COUNT(*) FROM observations'
         ).fetchone()[0] == 0
+
+
+def ui_boundary(cell_size_m):
+    """The same area the map UI requests for each square size (12 cells across, 10 km at 1 km)."""
+    half_km = (10 if cell_size_m >= 1000 else cell_size_m * 12 / 1000) / 2
+    lat, lon = 51.55, -1.77
+    import math
+    d_lat = half_km / 111.195
+    d_lon = half_km / (111.195 * math.cos(math.radians(lat)))
+    return {'south': lat - d_lat, 'north': lat + d_lat, 'west': lon - d_lon, 'east': lon + d_lon}
+
+
+@pytest.mark.parametrize('cell_size_m', [1000, 500, 250])
+def test_smaller_squares_stay_within_the_ui_budget(tmp_path, monkeypatch, cell_size_m):
+    monkeypatch.setattr(server, 'DB', tmp_path / 'wardriver.sqlite')
+    server.init()
+    response = server.app.test_client().post('/api/d3/coverage-confidence', json=payload(
+        boundary=ui_boundary(cell_size_m), cell_size_m=cell_size_m))
+    assert response.status_code == 200, response.get_json()
+    result = response.get_json()
+    assert 0 < len(result['cells']) <= server.D3_UI_MAX_CELLS
+    assert result['assessment']['cell_size_m'] == cell_size_m
+
+
+def test_unsupported_square_size_is_rejected(tmp_path, monkeypatch):
+    monkeypatch.setattr(server, 'DB', tmp_path / 'wardriver.sqlite')
+    server.init()
+    response = server.app.test_client().post('/api/d3/coverage-confidence',
+                                             json=payload(cell_size_m=750))
+    assert response.status_code == 400

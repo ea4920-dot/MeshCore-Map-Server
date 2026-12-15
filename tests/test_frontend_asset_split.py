@@ -24,8 +24,8 @@ def test_external_assets_and_script_order():
     html = HTML.read_text()
     Environment().parse(html)
     assert '<style>' not in html and re.search(r'<script>\s*[^<]', html) is None
-    assert html.count('/static/css/tactical-workbench.css?v=consolidation-p4') == 1
-    positions = [html.index('/static/js/' + f + '?v=consolidation-p4') for f in SCRIPTS]
+    assert html.count('/static/css/tactical-workbench.css?v=mapstyle-1') == 1
+    positions = [html.index('/static/js/' + f + '?v=mapstyle-1') for f in SCRIPTS]
     assert positions == sorted(positions)
     assert html.index('leaflet@1.9.4/dist/leaflet.js') < positions[0]
     assert all((ROOT / 'static/js' / f).is_file() for f in SCRIPTS)

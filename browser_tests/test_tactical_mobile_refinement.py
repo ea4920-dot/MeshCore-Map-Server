@@ -39,10 +39,10 @@ def test_phone_portrait_reception_controls_do_not_clip(page, width, height):
     assert measurements["inspectorOverflow"] == "auto"
     assert measurements["bodyOverflow"] == "hidden"
     assert measurements["documentWidth"] <= width + 2
-    assert len(measurements["buttons"]) == 3
-    assert all(b["width"] >= 65 and b["height"] >= 36 and not b["clipped"] for b in measurements["buttons"])
-    for text in ("Heatmap", "Dots", "Both"):
-        assert page.get_by_role("button", name=text, exact=True).is_visible()
+    # Receptions are always drawn as dots; there is no heatmap/dots/both switch.
+    assert measurements["buttons"] == []
+    for text in ("Heatmap", "Both"):
+        assert page.get_by_role("button", name=text, exact=True).count() == 0
 
 
 @pytest.mark.parametrize("width,height", [(320, 640), (375, 812), (667, 375)])

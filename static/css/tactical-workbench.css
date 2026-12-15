@@ -327,3 +327,15 @@ p { margin: 0 0 12px; }
 #coverageEvidenceSummary { grid-column:1 / -1; color:var(--cyan); font:500 11px/1.4 var(--font-mono); overflow-wrap:anywhere; }
 #mapView .coverage-evidence-toolbar .hint { grid-column:1 / -1; margin:0; }
 #mapView .choice .swatch, #mapView .chip .swatch { border:1px solid #0B0D10; box-shadow:0 0 0 1px #64748B; }
+
+/* Heard repeaters: short-ID tags and zoomed-out groups (MeshMapper-style) */
+.rp-tag { position: absolute; transform: translate(-50%, -50%); display: inline-block; padding: 3px 7px; border-radius: 9px; border: 2px solid #101820; background: #F59E0B; color: #101820; font: 700 12px/1.1 ui-monospace, 'JetBrains Mono', monospace; letter-spacing: .02em; white-space: nowrap; box-shadow: 0 1px 4px rgba(0,0,0,.45); cursor: pointer; }
+.rp-tag--eligible { border-color: #fff; }
+.rp-tag--confirmed { background: #00E599; }
+.rp-cluster { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border-radius: 50%; background: #1F2933; border: 3px solid #F59E0B; color: #F3F5F8; box-shadow: 0 1px 6px rgba(0,0,0,.5); cursor: pointer; }
+.rp-cluster b { font: 700 13px/1 ui-monospace, 'JetBrains Mono', monospace; }
+.rp-pips { display: flex; gap: 2px; }
+.rp-pip { width: 5px; height: 5px; border-radius: 50%; }
+.rp-pip--confirmed { background: #00E599; }
+.rp-pip--eligible { background: #fff; }
+.rp-pip--heard { background: #F59E0B; }

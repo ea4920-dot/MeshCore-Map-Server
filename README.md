@@ -9,7 +9,9 @@ Stage D4 adds read-only, bounded nearby-reception annotations to existing C3 sit
 ## What's new
 
 - Combined reception map across uploaded sessions; session selector still works.
-- Heatmap / Dots / Both display. The heatmap is an aggregation of **measured** GPS/RSSI samples into map-scale cells; it does **not** predict unsurveyed coverage.
+- Reception dots: one dot per measured GPS/RSSI sample. Zoomed out, samples closer than about 4 screen pixels merge into one dot (mean RSSI). Dots do **not** predict unsurveyed coverage.
+- Heard repeaters are labelled with the shortest unique public-key prefix (1–3 bytes, e.g. `D2`, `4A69`). Below zoom 12, nearby repeaters group into a numbered circle; tap it to zoom in.
+- Coverage confidence can use 1 km, 500 m or 250 m squares. Each check stays within the same 200-square budget, so smaller squares cover a smaller area (10, 6 or 3 km across).
 - Server-side MeshCore flood-route **likely last-hop** matching using 1-, 2-, or 3-byte routing hashes from uploaded `payload_hex`.
 - Alphabetically sorted, searchable **heard-only** repeater multi-selection (up to 8), populated from uniquely attributed receptions. Each repeater has a consistent colour within the selected dataset, with opacity determined by measured RSSI. Other directory repeaters are retained for lookup, not listed as heard.
 - Optional observed-overlap outlines for sampled map cells containing uniquely attributed receptions from two or more selected repeaters. These do not imply predicted coverage.
@@ -113,7 +115,7 @@ If the exported JSON is only on a phone, transfer it securely to the server admi
 
 - **All sessions** combines recorded reception dots across uploads.
 - **Heard repeaters** shows only repeaters uniquely matched as *likely last-hop* in the selected dataset. Search names or public-key prefixes, then select up to eight. Click a selected chip to remove it or Clear to return to all receptions.
-- **Heatmap** displays averaged RSSI near measured points; **Dots** displays each received packet; **Both** overlays both.
+- **Dots** display each received packet (merged into one dot when closer than ~4 px at the current zoom).
 - When one or more repeaters are selected, the map shows only their uniquely attributed receptions; unknown and ambiguous packets are excluded. General reception view includes them. RSSI controls opacity within each repeater colour; the optional overlap outline marks sampled cells with at least two selected repeater identities.
 - Colour assignment is deterministic for a given heard-repeater list, but can change when the directory or session filter changes. The displayed legend/chips are authoritative.
 - Overlap depends on map zoom/grid size and survey density. It is not proof of continuous coverage. All selected repeater signals are measured at the receiving WarDriver node.

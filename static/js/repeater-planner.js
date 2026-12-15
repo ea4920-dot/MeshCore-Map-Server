@@ -453,24 +453,54 @@
   if(!el('d2HeardLayer').checked)return;
   const shown=new Map();
   for(const r of heardRows){if(selectedKeys.size&&!selectedKeys.has(r.public_key))continue;shown.set(r.public_key,r)}
-  // D2-only heard repeaters may be absent from the bounded reception heatmap.
+  // D2-only heard repeaters may be absent from the bounded reception sample.
   // Never show directory-only or confirmed-only records without packet evidence.
   if(!selectedKeys.size&&!el('session').value&&state.loaded){
    for(const e of state.rows.values()){
     if(e.likely_packet_count>0&&!shown.has(e.public_key))shown.set(e.public_key,{public_key:e.public_key,name:e.name,lat:e.published_lat,lon:e.published_lon,likely_count:e.likely_packet_count});
    }
   }
+  // Each repeater is labelled with the shortest public-key prefix (1, 2 or 3
+  // bytes) that tells it apart from the other repeaters shown. Zoomed out,
+  // repeaters closer than ~44 px are grouped into a numbered circle.
+  const items=[];
   for(const r of shown.values()){
    const e=evidence(r.public_key),confirmed=e?.confirmed_location;
    const lat=confirmed?.lat??r.lat,lon=confirmed?.lon??r.lon;
    if(!validPoint(lat,lon))continue;
-   const tint=confirmed?'#F59E0B':e?.eligible_for_location_confirmation?'#F59E0B':e?'#F59E0B':'#F59E0B';
-   let marker;
-   if(confirmed){marker=L.marker([lat,lon],{icon:L.divIcon({className:'',html:'<span class="d2-pin" aria-label="Location confirmed">✓</span>',iconSize:[24,24],iconAnchor:[12,12]})})}
-   else marker=L.circleMarker([lat,lon],{radius:e?.eligible_for_location_confirmation?9:7,color:'#fff',fillColor:tint,fillOpacity:.9,weight:2});
-   marker.bindPopup(popupFor(r,e)).addTo(layer);
-   if(confirmed&&validPoint(r.lat,r.lon)&&(r.lat!==lat||r.lon!==lon)){
-    L.polyline([[r.lat,r.lon],[lat,lon]],{color:'#F59E0B',dashArray:'4 5',weight:2,opacity:.7}).addTo(layer);
+   items.push({r,e,confirmed,lat,lon});
+  }
+  const keys=items.map(x=>String(x.r.public_key||'').toUpperCase());
+  const shortId=key=>{
+   for(const n of [2,4,6]){const p=key.slice(0,n);if(keys.filter(k=>k.startsWith(p)).length<=1)return p}
+   return key.slice(0,8);
+  };
+  const status=x=>x.confirmed?'confirmed':x.e?.eligible_for_location_confirmation?'eligible':'heard';
+  const groups=[],radius=44,clusterBelowZoom=12,zoom=map.getZoom();
+  for(const x of items){
+   const pt=map.project([x.lat,x.lon],zoom);
+   const g=zoom<clusterBelowZoom&&groups.find(g=>g.pt.distanceTo(pt)<radius);
+   if(g)g.members.push(x);else groups.push({pt,members:[x]});
+  }
+  for(const g of groups){
+   if(g.members.length>1){
+    const bounds=L.latLngBounds(g.members.map(x=>[x.lat,x.lon]));
+    const kinds=['confirmed','eligible','heard'].filter(k=>g.members.some(x=>status(x)===k));
+    const pips=kinds.map(k=>'<i class="rp-pip rp-pip--'+k+'"></i>').join('');
+    const size=g.members.length>=100?44:g.members.length>=10?40:36;
+    L.marker(bounds.getCenter(),{icon:L.divIcon({className:'',html:'<span class="rp-cluster" style="width:'+size+'px;height:'+size+'px"><b>'+g.members.length+'</b><span class="rp-pips">'+pips+'</span></span>',iconSize:[size,size],iconAnchor:[size/2,size/2]}),
+     title:g.members.length+' heard repeaters — tap to zoom in',keyboard:true})
+     .on('click',()=>map.fitBounds(bounds.pad(.4),{maxZoom:Math.max(zoom+2,clusterBelowZoom)}))
+     .addTo(layer);
+    continue;
+   }
+   const x=g.members[0],id=shortId(String(x.r.public_key||'').toUpperCase()),kind=status(x);
+   const label=(x.confirmed?'✓ ':'')+id;
+   const marker=L.marker([x.lat,x.lon],{icon:L.divIcon({className:'',html:'<span class="rp-tag rp-tag--'+kind+'">'+escapeHTML(label)+'</span>',iconSize:null,iconAnchor:[0,0]}),
+    title:(x.r.name||id)+' ('+id+')',keyboard:true});
+   marker.bindPopup(popupFor(x.r,x.e)).addTo(layer);
+   if(x.confirmed&&validPoint(x.r.lat,x.r.lon)&&(x.r.lat!==x.lat||x.r.lon!==x.lon)){
+    L.polyline([[x.r.lat,x.r.lon],[x.lat,x.lon]],{color:'#F59E0B',dashArray:'4 5',weight:2,opacity:.7}).addTo(layer);
    }
   }
  };

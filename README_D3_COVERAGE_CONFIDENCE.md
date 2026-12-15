@@ -74,7 +74,7 @@ repeater at the **current map centre** in a 10 km by 10 km box, using 3 dBi
 antenna assumptions, a user-selectable 1–30 m model height and the existing
 869.618 MHz radio model. Zoom to at least level 10, open the control and select
 **Assess map centre**. The overlay is separate from the normal reception dots,
-heatmap, heard repeater markers and C3 Repeater Planner. Its cells can be
+reception dots, heard repeater markers and C3 Repeater Planner. Its cells can be
 hidden or cleared without changing existing map layers or C3 ranking.
 
 The four colour categories distinguish observed reception, theoretical model

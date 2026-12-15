@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MeshCore Coverage Map - Repeater Planner</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<link rel="stylesheet" href="/static/css/tactical-workbench.css?v=consolidation-p4"></head><body>
+<link rel="stylesheet" href="/static/css/tactical-workbench.css?v=mapstyle-1"></head><body>
 <header class="command-bar">
   <div class="brand"><span class="brand-mark" aria-hidden="true"></span><strong class="brand-title">MeshCore Coverage Map</strong><span class="version-badge">STAGE D</span></div>
   <nav class="tabs" aria-label="Application views"><button id="mapTab" type="button" class="active">Coverage Map</button><button id="labTab" type="button">Repeater Planner</button></nav>
@@ -25,9 +25,10 @@
       <div id="coverageEvidenceSummary" role="status" aria-live="polite">Loading D1 survey evidence…</div>
       <p class="hint">D1-tagged GPS observations are shown by default; this is not the same as C3 ranking eligibility. Historical records are retained.</p>
     </div>
-    <div class="toolbar reception-layer-toolbar"><span class="layer-mode-label">Layer:</span><button data-layer="heatmap" class="active">Heatmap</button><button data-layer="dots">Dots</button><button data-layer="both">Both</button><label><input type="checkbox" id="overlap" checked> Highlight overlap</label><label><input type="checkbox" id="d2HeardLayer" checked> Heard repeaters</label><button id="d2Open" type="button" aria-expanded="false" aria-controls="d2MapPanel">Repeater locations</button><details id="d3ConfidenceControls"><summary>Coverage confidence</summary><div class="d3-options">
- <p class="hint">Assess a hypothetical repeater at the current map centre (10 km × 10 km, 1 km RF cells). This is not an existing repeater or verified coverage.</p>
+    <div class="toolbar reception-layer-toolbar"><label><input type="checkbox" id="overlap" checked> Highlight overlap</label><label><input type="checkbox" id="d2HeardLayer" checked> Heard repeaters</label><button id="d2Open" type="button" aria-expanded="false" aria-controls="d2MapPanel">Repeater locations</button><details id="d3ConfidenceControls"><summary>Coverage confidence</summary><div class="d3-options">
+ <p class="hint">Assess a hypothetical repeater at the current map centre (<span id="d3AreaText">10 km × 10 km, 1 km RF cells</span>). This is not an existing repeater or verified coverage.</p>
  <label for="d3Height">Model antenna height (m) <input id="d3Height" type="number" min="1" max="30" step="1" value="12"></label>
+ <label for="d3CellSize">Square size <select id="d3CellSize"><option value="1000" selected>1 km (10 km area)</option><option value="500">500 m (6 km area)</option><option value="250">250 m (3 km area)</option></select></label>
  <button id="d3Assess" type="button">Assess map centre</button>
  <label><input id="d3Visible" type="checkbox" checked> Show confidence cells</label>
  <button id="d3Clear" type="button">Clear confidence</button>
@@ -53,7 +54,7 @@
  </section>
  <p class="hint">Original directory coordinates are preserved. Confirmation is user-reported and is not a verified radio link or RF-model input yet.</p>
 </aside>
-    <div id="notice">Likely last-hop identifications are estimates, not confirmed RF transmitters. Heatmap only covers sampled locations.</div>
+    <div id="notice">Likely last-hop identifications are estimates, not confirmed RF transmitters. Dots show sampled locations only.</div>
 
   </aside>
 </main>
@@ -149,7 +150,7 @@
  </div>
 </section>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="/static/js/reception-map.js?v=consolidation-p4"></script>
-<script src="/static/js/repeater-planner.js?v=consolidation-p4"></script>
-<script src="/static/js/tactical-inspector.js?v=consolidation-p4"></script>
+<script src="/static/js/reception-map.js?v=mapstyle-1"></script>
+<script src="/static/js/repeater-planner.js?v=mapstyle-1"></script>
+<script src="/static/js/tactical-inspector.js?v=mapstyle-1"></script>
 </body></html>

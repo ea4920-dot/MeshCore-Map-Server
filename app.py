@@ -2100,6 +2100,8 @@ def lab_coverage_assessment():
 # D3-dev.4: bounded, read-only, opt-in confidence inspection of a proposed
 # repeater scenario. No inference of RF absence from missing packet receptions.
 D3_UI_MAX_CELLS = 200
+# Smaller cells keep the same 200-cell / 400-path budget by covering a smaller area.
+D3_UI_CELL_SIZES_M = (1000, 500, 250)
 D3_UI_OBSERVATION_LIMIT = 10000
 
 
@@ -2110,8 +2112,8 @@ def d3_coverage_confidence():
         settings = validate_coverage_assessment_request(document)
         if settings['active_repeater_ids'] is not None:
             raise ValueError('D3 map confidence supports only an unconnected proposed-site scenario')
-        if settings['cell_size_m'] != 1000:
-            raise ValueError('D3 map confidence uses a fixed 1000 m RF grid')
+        if settings['cell_size_m'] not in D3_UI_CELL_SIZES_M:
+            raise ValueError('D3 map confidence uses a 1000, 500 or 250 m RF grid')
         if settings['max_cells'] > D3_UI_MAX_CELLS or settings['max_path_evaluations'] > 400:
             raise PlanningLimitError('D3 map confidence exceeds the bounded RF assessment limits')
         boundary = settings['boundary']
