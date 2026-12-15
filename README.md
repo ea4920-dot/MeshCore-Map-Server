@@ -1,4 +1,6 @@
-# MeshCore Map Server v0.4.1-dev — Docker
+# kingnode map
+
+Part of [kingnode.uk](https://kingnode.uk). Formerly *MeshCore Map Server v0.4.1-dev — Docker*.
 
 A compatible update to the original WarDriver map server. It keeps the existing `/api/sessions` upload contract, session IDs, SQLite tables, and persistent `./data` directory.
 
@@ -9,6 +11,7 @@ Stage D4 adds read-only, bounded nearby-reception annotations to existing C3 sit
 ## What's new
 
 - Combined reception map across uploaded sessions; session selector still works.
+- kingnode.uk look: lower-case kingnode name and three-node mark, `#0b0c12` background, purple–pink–orange gradient for primary buttons, `#c084fc` accent. The planner's green (clear / modelled pass) and red (blocked) keep their meaning.
 - Reception dots: one dot per measured GPS/RSSI sample. Zoomed out, samples closer than about 4 screen pixels merge into one dot (mean RSSI). Dots do **not** predict unsurveyed coverage.
 - Heard repeaters are labelled with the shortest unique public-key prefix (1–3 bytes, e.g. `D2`, `4A69`). Below zoom 12, nearby repeaters group into a numbered circle; tap it to zoom in.
 - Coverage confidence can use 1 km, 500 m or 250 m squares. Each check stays within the same 200-square budget, so smaller squares cover a smaller area (10, 6 or 3 km across).
