@@ -61,7 +61,7 @@ def compare_gain(report, *, gains=(3.0, 6.0), feeder_loss_db=0.5):
                     rmargin = _number(reverse.get('link_margin_db'), 'reverse margin') + delta
                     margin = min(fmargin, rmargin)
                     record.update(minimum_margin_db=round(margin, 4),
-                                  screened_plausible=(path.get('terrain_status') == 'terrain_clear'
+                                  screened_plausible=(margin >= rf['required_link_margin_db'] if rf.get('propagation_model') == 'crc_p1812' else path.get('terrain_status') == 'terrain_clear'
                                      and path.get('fresnel_status') == 'sufficient_fresnel_clearance'
                                      and margin >= 0))
                 summaries.append(record)

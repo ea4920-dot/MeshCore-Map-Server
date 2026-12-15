@@ -51,9 +51,11 @@ def _fake_coverage(request, **kwargs):
                       for i in range(6)]}
 
 
+@pytest.mark.parametrize('network_mode', ['0', '1'])
 @pytest.mark.parametrize('concentrated', [False, True],
                          ids=['balanced-survey', 'concentrated-survey'])
-def test_oversized_survey_returns_five_sites_through_http(tmp_path, monkeypatch, concentrated):
+def test_oversized_survey_returns_five_sites_through_http(tmp_path, monkeypatch, concentrated, network_mode):
+    monkeypatch.setenv('RF_C3_NETWORK_AWARE', network_mode)
     path = tmp_path / 'wardrive.sqlite'
     _database(path, concentrated)
     monkeypatch.setattr(service, 'validate_plan_request',
@@ -74,7 +76,7 @@ def test_oversized_survey_returns_five_sites_through_http(tmp_path, monkeypatch,
         assess_coverage=_fake_coverage)
     response = app.test_client().post(
         '/api/lab/plan/c3',
-        json={'planning': {'candidate_height_m': 12}, 'assessment': {}})
+        json={'planning': {'candidate_height_m': 12, 'area': BOUNDS}, 'assessment': {}})
     assert response.status_code == 200, response.get_json()
     body = response.get_json()
     assert body['planner_engine'] == 'C3'
@@ -84,7 +86,10 @@ def test_oversized_survey_returns_five_sites_through_http(tmp_path, monkeypatch,
     assert body['observation_sampling']['rows_used'] == 10000
     assert body['observation_sampling']['coverage_completeness'] == 'partial'
     assert body['current_evidence']['current_supported_cells'] > 0
-    assert body['backhaul_assessment'] == 'not_assessed_in_web_request'
+    assert body['backhaul_assessment'] == (
+        'insufficient_evidence' if network_mode == '1' else 'not_assessed_in_web_request')
+    if network_mode == '1':
+        assert all(site['backhaul_state'] == 'unknown_unverified' for site in body['recommendations'])
     with sqlite3.connect(path) as db:
         assert db.execute('SELECT COUNT(*) FROM observations').fetchone()[0] == 12000
 

@@ -193,6 +193,41 @@ class CoverageAssessmentComparisonApiTests(unittest.TestCase):
             cell_count * 3 + 2,
         )
 
+    def test_native_comparison_shares_site_scope_and_baseline(self):
+        from crc_engine_config import native_area_enabled, native_grid_enabled
+        repeater_key = "ab" * 32
+        with server.connect() as connection:
+            connection.execute(
+                "INSERT INTO repeaters(public_key,name,lat,lon) VALUES(?,?,?,?)",
+                (repeater_key, "Selected active repeater", 0.03, 0.03),
+            )
+        document = self.body()
+        document["assessment"].update({
+            "active_repeater_ids": [repeater_key],
+            "existing_antenna_height_m": 12,
+            "existing_radio_profiles": {repeater_key: radio_profile()},
+        })
+        def scoped_screen(**kwargs):
+            self.assertTrue(native_area_enabled())
+            self.assertTrue(native_grid_enabled())
+            return passing_screen(**kwargs)
+
+        env = dict(RF_CRC_ENGINE="full", RF_PROPAGATION_MODEL="crc_p1812",
+                   RF_CRC_SITE_AREA="1", RF_CRC_NATIVE_AREA="0",
+                   RF_CRC_NATIVE_GRID="0")
+        with mock.patch.dict(os.environ, env), mock.patch(
+            "app._open_dem", return_value=([], "Terrain unavailable", None),
+        ), mock.patch("crc_engine_config.prepare_native_area", return_value=None), mock.patch(
+            "coverage_assessment.screen_radio_path", side_effect=scoped_screen,
+        ):
+            response = self.client.post("/api/lab/coverage-assessment/compare", json=document)
+            self.assertFalse(native_area_enabled())
+            self.assertFalse(native_grid_enabled())
+        self.assertEqual(response.status_code, 200, response.get_json())
+        first, second = [c["assessment"] for c in response.get_json()["candidates"]]
+        self.assertEqual(first["grid"], second["grid"])
+        self.assertEqual(second["existing_state_cache_hits"], first["cell_count"])
+
     def test_small_medium_and_large_comparisons_stay_bounded_and_conserve_domain(self):
         cases = ((5_000, 1), (1_000, 20), (150, 800))
 

@@ -711,3 +711,65 @@ def generate_coverage_grid(
         ),
         "cells": cells,
     }
+
+
+def generate_assessment_grid(boundary, cell_size_m, *, max_cells=MAX_GRID_CELLS,
+                             dem_resolution_m=None, include_geometry=False):
+    """Opt-in rectangular geographic grid; polygons retain clipped LAEA cells.
+
+    Cell centres are regular in degrees, while weights are exact spherical
+    rectangle areas. Resolution is nominal at the boundary midpoint.
+    """
+    import os
+    from crc_engine_config import native_grid_enabled
+    if not (os.environ.get('RF_CRC_ENGINE') == 'full' and native_grid_enabled()):
+        return generate_coverage_grid(boundary, cell_size_m, max_cells=max_cells,
+            dem_resolution_m=dem_resolution_m, include_geometry=include_geometry)
+    kind, ring, center = _parse_boundary(boundary)
+    if kind != 'bounding_box':
+        return generate_coverage_grid(boundary, cell_size_m, max_cells=max_cells,
+            dem_resolution_m=dem_resolution_m, include_geometry=include_geometry)
+    _validate_projection_extent(ring, center)
+    size = _finite_number(cell_size_m, 'cell_size_m')
+    if not 0 < size <= MAX_CELL_SIZE_M:
+        raise ValueError('invalid cell size')
+    if type(max_cells) is not int or not 1 <= max_cells <= MAX_GRID_CELLS:
+        raise ValueError('invalid max_cells')
+    if dem_resolution_m is not None:
+        dem_resolution_m = _finite_number(dem_resolution_m, 'dem_resolution_m')
+        if not 0 < dem_resolution_m <= size:
+            raise ValueError('invalid DEM resolution for cell size')
+    west, south = ring[0]
+    east, north = ring[2]
+    r = AUTHALIC_EARTH_RADIUS_M
+    nx = max(1, math.ceil(r * math.radians(east-west) * math.cos(math.radians(center[1])) / size))
+    ny = max(1, math.ceil(r * math.radians(north-south) / size))
+    if nx * ny > max_cells:
+        raise ValueError('boundary exceeds cell limit')
+    dx, dy = (east-west)/nx, (north-south)/ny
+    def area(a, b):
+        return r*r * math.radians(dx) * (math.sin(math.radians(b))-math.sin(math.radians(a)))
+    cells = []
+    for row in range(ny):
+        a, b = south+row*dy, south+(row+1)*dy
+        weight = area(a,b)
+        for col in range(nx):
+            l, h = west+col*dx, west+(col+1)*dx
+            cell = dict(cell_id=(row,col), grid_row=row, grid_column=col,
+                        area_m2=weight, sample_weight_m2=weight,
+                        sample_point=dict(lat=south+(row+.5)*dy, lon=west+(col+.5)*dx),
+                        clipped=False, below_dem_resolution=(weight < dem_resolution_m**2 if dem_resolution_m is not None else None))
+            if include_geometry:
+                cell['geometry'] = {'type':'MultiPolygon','coordinates':[[[[l,a],[h,a],[h,b],[l,b],[l,a]]]]}
+            cells.append(cell)
+    boundary_area = r*r*math.radians(east-west)*(math.sin(math.radians(north))-math.sin(math.radians(south)))
+    total = math.fsum(c['area_m2'] for c in cells)
+    tolerance = max(_AREA_ABSOLUTE_TOLERANCE_M2, boundary_area*_AREA_RELATIVE_TOLERANCE)
+    if abs(total-boundary_area) > tolerance:
+        raise RuntimeError('geographic grid failed area conservation')
+    return dict(boundary_type=kind, projection='regular_geographic_spherical',
+                projection_center=dict(lon=center[0],lat=center[1]), cell_size_m=size,
+                dem_resolution_m=dem_resolution_m, dem_resolution_compatible=dem_resolution_m is not None,
+                cell_count=len(cells), boundary_area_m2=boundary_area, grid_area_m2=total,
+                area_conservation_error_m2=total-boundary_area, area_conservation_tolerance_m2=tolerance,
+                sample_weighting='Spherical rectangle area per geographic cell centre.', cells=cells)

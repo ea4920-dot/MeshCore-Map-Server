@@ -7,6 +7,8 @@ from collections.abc import Mapping
 from datetime import datetime
 from itertools import islice
 
+from terrain_window_sampler import sample_missed_cells
+
 from location_lab import (
     EARTH_RADIUS_M,
     _finite_number,
@@ -771,7 +773,8 @@ def _pixel_coordinates(dataset, first, second, fractions):
             [point[0] for point in points],
         )
         inverse = ~dataset.transform
-        pixels = [inverse @ (x, y) for x, y in zip(eastings, northings)]
+        from rf_native import geometry_pixels
+        pixels = geometry_pixels(inverse, eastings, northings)
     except (RasterioError, ValueError, TypeError, ZeroDivisionError):
         return None
     if any(not (math.isfinite(col) and math.isfinite(row)) for col, row in pixels):
@@ -787,6 +790,7 @@ def _los_sampling_fractions(datasets, first, second, budget, deadline=None):
     The route itself remains the existing linear interpolation in latitude and
     longitude. Curvature is applied separately to the Earth-referenced ray.
     """
+    sample_limit = getattr(budget, "path_sample_limit", MAX_LOS_SAMPLES_PER_PATH)
     if not datasets:
         budget.mark_unavailable("dem_missing")
         return None
@@ -854,12 +858,12 @@ def _los_sampling_fractions(datasets, first, second, budget, deadline=None):
                     start_fraction
                     + (end_fraction - start_fraction) * step / intervals
                 )
-                if len(fractions) > MAX_LOS_SAMPLES_PER_PATH:
+                if len(fractions) > sample_limit:
                     budget.mark_unassessed("sample_limit_exhausted")
                     return None
 
     while True:
-        if len(fractions) > MAX_LOS_SAMPLES_PER_PATH:
+        if len(fractions) > sample_limit:
             budget.mark_unassessed("sample_limit_exhausted")
             return None
         if not budget.check_deadline(deadline):
@@ -888,7 +892,7 @@ def _los_sampling_fractions(datasets, first, second, budget, deadline=None):
                     addition = (ordered[index] + ordered[index + 1]) / 2
                     if addition not in fractions:
                         additions.add(addition)
-                        if len(fractions) + len(additions) > MAX_LOS_SAMPLES_PER_PATH:
+                        if len(fractions) + len(additions) > sample_limit:
                             budget.mark_unassessed("sample_limit_exhausted")
                             return None
 
@@ -954,11 +958,11 @@ def _sample_path_elevations(datasets, points, *, budget=None, deadline=None):
                     misses.setdefault(key, (x, y, []))[2].append(index)
             for (key, (_, _, indices)), sample in zip(
                 misses.items(),
-                dataset.sample((x, y) for x, y, _ in misses.values()),
+                sample_missed_cells(dataset, misses, active_budget),
             ):
                 if not active_budget.check_deadline(deadline):
                     return elevations
-                value = _finite_number(sample[0])
+                value = _finite_number(sample)
                 if value is None or (
                     dataset.nodata is not None and value == dataset.nodata
                 ):
@@ -1014,6 +1018,112 @@ def _unassessed_los_analysis(budget):
         "minimum_fresnel_clearance_ratio": None,
         "terrain_failure_reason": budget.last_failure_reason,
     }
+
+
+def _evaluate_sampled_los_profile(
+    first, second, fractions, elevations, first_height, second_height,
+    radio_frequency_mhz, fresnel_clearance_fraction, calculate_fresnel,
+    active_budget, deadline,
+):
+    """Numerical-only phase after ordered DEM sampling and budget charging.
+
+    No DEM handles or mutable sampling cache are accessed here. Keep deadline
+    semantics identical to the sequential reference until a later batch phase.
+    """
+    distance_m = distance_km(first[0], first[1], second[0], second[1]) * 1000
+    first_elevation, second_elevation = elevations[0], elevations[-1]
+    curvature_radius = EARTH_EFFECTIVE_RADIUS_M
+    import os
+    if os.environ.get("RF_PROPAGATION_MODEL") == "crc_p1812" and calculate_fresnel:
+        from crc_propagation import basic_loss
+        if not active_budget.check_deadline(deadline):
+            return _unassessed_los_analysis(active_budget)
+        result = _bullington_profile(fractions, elevations, distance_m, first_height,
+                                    second_height, radio_frequency_mhz,
+                                    fresnel_clearance_fraction, curvature_radius) if distance_m > 0 else {}
+        loss = basic_loss(first, second, fractions, elevations, distance_m,
+                          first_height, second_height, radio_frequency_mhz)
+        if not active_budget.check_deadline(deadline):
+            return _unassessed_los_analysis(active_budget)
+        result.pop("diffraction_loss_db", None)
+        if loss is None:
+            return dict(geometric_los=None, fresnel_status="unassessed",
+                        minimum_fresnel_clearance_m=None, minimum_fresnel_clearance_ratio=None,
+                        terrain_failure_reason="crc_profile_outside_supported_range")
+        result["basic_transmission_loss_db"] = loss
+        return result
+    # Opt-in basic Bullington diffraction (ITU-R P.526), not delta-Bullington.
+    import os
+    if os.environ.get("RF_PROPAGATION_MODEL") == "bullington" and calculate_fresnel and distance_m > 0:
+        if not active_budget.check_deadline(deadline):
+            return _unassessed_los_analysis(active_budget)
+        result = _bullington_profile(fractions, elevations, distance_m, first_height,
+                                    second_height, radio_frequency_mhz,
+                                    fresnel_clearance_fraction, curvature_radius)
+        if not active_budget.check_deadline(deadline):
+            return _unassessed_los_analysis(active_budget)
+        return result
+    # Stage 2: optional native numerical kernel. The default remains the
+    # reference Python implementation until equivalence and Docker validation.
+    from rf_native import native_los_profile
+    native_result = native_los_profile(
+        fractions, elevations, distance_m, first_height, second_height,
+        radio_frequency_mhz, fresnel_clearance_fraction, calculate_fresnel,
+        curvature_radius, active_budget, deadline,
+    )
+    if native_result is not None:
+        return native_result
+    minimum_clearance_m = None
+    minimum_clearance_ratio = None
+    for fraction, terrain in zip(fractions[1:-1], elevations[1:-1]):
+        if not active_budget.check_deadline(deadline):
+            return _unassessed_los_analysis(active_budget)
+        line_height = first_elevation + first_height + (
+            second_elevation + second_height - first_elevation - first_height
+        ) * fraction
+        curvature_drop = (
+            distance_m * fraction * distance_m * (1 - fraction)
+            / (2 * curvature_radius)
+        )
+        if terrain > line_height - curvature_drop:
+            return {
+                "geometric_los": False,
+                "fresnel_status": "geometric_los_blocked",
+                "minimum_fresnel_clearance_m": None,
+                "minimum_fresnel_clearance_ratio": None,
+                "terrain_failure_reason": None,
+            }
+        clearance_m = line_height - curvature_drop - terrain
+        if not calculate_fresnel or distance_m <= 0:
+            continue
+        radius_m = _fresnel_radius_m(distance_m, fraction, radio_frequency_mhz)
+        if radius_m > 0:
+            clearance_ratio = clearance_m / radius_m
+            if minimum_clearance_m is None or clearance_m < minimum_clearance_m:
+                minimum_clearance_m = clearance_m
+            if (
+                minimum_clearance_ratio is None
+                or clearance_ratio < minimum_clearance_ratio
+            ):
+                minimum_clearance_ratio = clearance_ratio
+    if not active_budget.check_deadline(deadline):
+        return _unassessed_los_analysis(active_budget)
+    if minimum_clearance_ratio is None:
+        fresnel_status = "unassessed"
+    elif minimum_clearance_ratio >= fresnel_clearance_fraction:
+        fresnel_status = "sufficient_fresnel_clearance"
+    else:
+        fresnel_status = "insufficient_fresnel_clearance"
+    return {
+        "geometric_los": True,
+        "fresnel_status": fresnel_status,
+        "minimum_fresnel_clearance_m": minimum_clearance_m,
+        "minimum_fresnel_clearance_ratio": minimum_clearance_ratio,
+        "terrain_failure_reason": None,
+    }
+
+
+import os
 
 
 def _los_analysis(
@@ -1082,12 +1192,57 @@ def _los_analysis(
         active_budget.mark_unassessed("invalid_fresnel_configuration")
         return _unassessed_los_analysis(active_budget)
 
+    # Native point routing is opt-in. Geometric-only calls retain legacy sampling.
+    if os.environ.get("RF_CRC_ENGINE") == "full" and calculate_fresnel:
+        from crc_engine_config import native_point_profile
+        native = native_point_profile(first, second, first_height, second_height,
+                                      radio_frequency_mhz, active_budget, deadline)
+        if native is None:
+            return _unassessed_los_analysis(active_budget)
+        loss, elevations = native
+        fractions = [i / (len(elevations) - 1) for i in range(len(elevations))]
+        result = _bullington_profile(fractions, elevations,
+                                    distance_km(*first, *second) * 1000,
+                                    first_height, second_height, radio_frequency_mhz,
+                                    fresnel_clearance_fraction, EARTH_EFFECTIVE_RADIUS_M)
+        result.pop("diffraction_loss_db", None)
+        result["basic_transmission_loss_db"] = loss
+        if not active_budget.check_deadline(deadline):
+            return _unassessed_los_analysis(active_budget)
+        return result
+
+    # C3 may attach a bounded cache shared only by options in this request.
+    # Heights and radio settings do not affect the sampled ground profile.
+    profile_cache = getattr(active_budget, "c3_profile_cache", None)
+    key = (tuple(id(ds) for ds in datasets), first, second)
+    cached = profile_cache.get(key) if profile_cache is not None else None
+    if cached is not None:
+        fractions, elevations, cost = cached
+        # Replay the original logical work charge. If insufficient, execute
+        # the original path so partial charges and failure reasons stay intact.
+        # CRC mode reuses sampled terrain without repeating raster work.
+        # Retain a bounded charge for processing the cached profile.
+        cached_cost = (
+            len(fractions)
+            if os.environ.get("RF_PROPAGATION_MODEL") == "crc_p1812"
+            else cost
+        )
+        if cached_cost <= active_budget.remaining:
+            if not active_budget.check_deadline(deadline):
+                return _unassessed_los_analysis(active_budget)
+            active_budget.charge(cached_cost)
+            return _evaluate_sampled_los_profile(
+                first, second, fractions, elevations, first_height, second_height,
+                radio_frequency_mhz, fresnel_clearance_fraction, calculate_fresnel,
+                active_budget, deadline,
+            )
+    initial_remaining = active_budget.remaining
     fractions = _los_sampling_fractions(
         datasets, first, second, active_budget, deadline
     )
     if fractions is None:
         return _unassessed_los_analysis(active_budget)
-    if len(fractions) > MAX_LOS_SAMPLES_PER_PATH:
+    if len(fractions) > getattr(active_budget, "path_sample_limit", MAX_LOS_SAMPLES_PER_PATH):
         active_budget.mark_unassessed("sample_limit_exhausted")
         return _unassessed_los_analysis(active_budget)
     if not active_budget.charge(len(fractions) * len(datasets)):
@@ -1106,57 +1261,21 @@ def _los_analysis(
             active_budget.mark_unavailable()
         return _unassessed_los_analysis(active_budget)
 
-    distance_m = distance_km(first[0], first[1], second[0], second[1]) * 1000
-    first_elevation, second_elevation = elevations[0], elevations[-1]
-    curvature_radius = EARTH_EFFECTIVE_RADIUS_M
-    minimum_clearance_m = None
-    minimum_clearance_ratio = None
-    for fraction, terrain in zip(fractions[1:-1], elevations[1:-1]):
-        if not active_budget.check_deadline(deadline):
-            return _unassessed_los_analysis(active_budget)
-        line_height = first_elevation + first_height + (
-            second_elevation + second_height - first_elevation - first_height
-        ) * fraction
-        curvature_drop = (
-            distance_m * fraction * distance_m * (1 - fraction)
-            / (2 * curvature_radius)
-        )
-        if terrain > line_height - curvature_drop:
-            return {
-                "geometric_los": False,
-                "fresnel_status": "geometric_los_blocked",
-                "minimum_fresnel_clearance_m": None,
-                "minimum_fresnel_clearance_ratio": None,
-                "terrain_failure_reason": None,
-            }
-        clearance_m = line_height - curvature_drop - terrain
-        if not calculate_fresnel or distance_m <= 0:
-            continue
-        radius_m = _fresnel_radius_m(distance_m, fraction, radio_frequency_mhz)
-        if radius_m > 0:
-            clearance_ratio = clearance_m / radius_m
-            if minimum_clearance_m is None or clearance_m < minimum_clearance_m:
-                minimum_clearance_m = clearance_m
-            if (
-                minimum_clearance_ratio is None
-                or clearance_ratio < minimum_clearance_ratio
-            ):
-                minimum_clearance_ratio = clearance_ratio
-    if not active_budget.check_deadline(deadline):
-        return _unassessed_los_analysis(active_budget)
-    if minimum_clearance_ratio is None:
-        fresnel_status = "unassessed"
-    elif minimum_clearance_ratio >= fresnel_clearance_fraction:
-        fresnel_status = "sufficient_fresnel_clearance"
-    else:
-        fresnel_status = "insufficient_fresnel_clearance"
-    return {
-        "geometric_los": True,
-        "fresnel_status": fresnel_status,
-        "minimum_fresnel_clearance_m": minimum_clearance_m,
-        "minimum_fresnel_clearance_ratio": minimum_clearance_ratio,
-        "terrain_failure_reason": None,
-    }
+    if profile_cache is not None and cached is None:
+        # At most 250,000 pairs of Python floats plus tuple/key overhead.
+        # Never retain missing, failed or partial terrain profiles.
+        count = len(fractions)
+        if (len(profile_cache) < 2048 and
+                profile_cache.sample_count + count <= 250_000):
+            profile_cache[key] = (tuple(fractions), tuple(elevations),
+                                  initial_remaining - active_budget.remaining)
+            profile_cache.sample_count += count
+
+    return _evaluate_sampled_los_profile(
+        first, second, fractions, elevations, first_height, second_height,
+        radio_frequency_mhz, fresnel_clearance_fraction, calculate_fresnel,
+        active_budget, deadline,
+    )
 
 
 def _los(
@@ -1234,6 +1353,43 @@ def _terrain_los_status(visible, failure_reason=None):
     ):
         return "unassessed"
     return "terrain_unavailable"
+
+
+def _crc_connection_diagnostics(first, second, first_height, second_height,
+                                key, configuration, analysis, budget, deadline):
+    from coverage_screening import screen_radio_path
+    def profile(entry):
+        if not entry or entry['missing_parameters']:
+            return None
+        v = entry['values']
+        return dict(transmit_power_dbm=v['transmit_power_dbm'],
+                    transmit_antenna_gain_dbi=v['antenna_gain_dbi'],
+                    receive_antenna_gain_dbi=v['antenna_gain_dbi'],
+                    transmit_system_loss_db=v['system_loss_db'],
+                    receive_system_loss_db=v['system_loss_db'],
+                    receiver_sensitivity_dbm=v['receiver_sensitivity_dbm'])
+    config = configuration or {}
+    candidate = config.get('candidate')
+    existing = config.get('existing_repeaters', {}).get(key)
+    result = screen_radio_path(first, second, first_height, second_height,
+        radio_frequency_mhz=config.get('frequency_mhz'),
+        transmitter_radio_profile=profile(candidate), receiver_radio_profile=profile(existing),
+        required_link_margin_db=0, fresnel_clearance_fraction=0.6,
+        network_assumptions_available=True, budget=budget, deadline=deadline,
+        terrain_evaluator=lambda **kwargs: analysis)
+    rf = dict(propagation_model='crc_p1812', screening_state=result['state'],
+              required_link_margin_db=result['required_link_margin_db'],
+              basic_transmission_loss_db=result.get('basic_transmission_loss_db'),
+              minimum_bidirectional_margin_db=result['minimum_link_margin_db'],
+              status='unassessed', reason='; '.join(result['unassessed_reasons'] + result['unknown_reasons']),
+              radio_parameters={'candidate': (candidate or {}).get('values', {}),
+                                'existing_repeater': (existing or {}).get('values', {})})
+    if result['state'] in ('pass', 'fail') and result.get('basic_transmission_loss_db') is not None and result['minimum_link_margin_db'] is not None:
+        rf['status'] = 'calculated'
+        for target, source in [('candidate_to_repeater','transmitter_to_receiver'), ('repeater_to_candidate','receiver_to_transmitter')]:
+            d = result['directional_results'][source]
+            rf[target] = dict(link_margin_db=d['link_margin_db'], received_signal_power_dbm=d['predicted_received_power_dbm'], receiver_sensitivity_dbm=d['receiver_sensitivity_dbm'])
+    return rf
 
 
 def _rf_path_diagnostics(
@@ -1534,17 +1690,24 @@ def assess_candidate_connections(candidate, directory, request, dem_dir=None):
                         detail="Required DEM elevation is missing at an endpoint or along the path.",
                     )
             visible = analysis["geometric_los"]
-            connection["rf_diagnostics"] = _rf_path_diagnostics(
-                repeater["distance_km"] * 1000,
-                repeater["_public_key"],
-                request["rf_configuration"],
-                _terrain_los_status(
-                    visible, analysis["terrain_failure_reason"]
-                ),
-                analysis["fresnel_status"],
-                terrain_failure_reason=analysis["terrain_failure_reason"],
-                deadline=deadline,
-            )
+            import os
+            if os.environ.get('RF_PROPAGATION_MODEL') == 'crc_p1812':
+                connection['rf_diagnostics'] = _crc_connection_diagnostics(
+                    (candidate['lat'], candidate['lon']), (repeater['lat'], repeater['lon']),
+                    request['candidate_height_m'], repeater['_existing_height_m'],
+                    repeater['_public_key'], request['rf_configuration'], analysis, work_budget, deadline)
+            else:
+                connection["rf_diagnostics"] = _rf_path_diagnostics(
+                    repeater["distance_km"] * 1000,
+                    repeater["_public_key"],
+                    request["rf_configuration"],
+                    _terrain_los_status(
+                        visible, analysis["terrain_failure_reason"]
+                    ),
+                    analysis["fresnel_status"],
+                    terrain_failure_reason=analysis["terrain_failure_reason"],
+                    deadline=deadline,
+                )
             connection.update(
                 fresnel_status=analysis["fresnel_status"],
                 minimum_fresnel_clearance_m=analysis["minimum_fresnel_clearance_m"],
@@ -2563,3 +2726,46 @@ def plan_repeater_sites(
             else {}
         ),
     }
+
+
+def _bullington_profile(fractions, elevations, distance_m, first_height,
+                        second_height, frequency_mhz, clearance_fraction, radius):
+    """Basic Bullington construction on curvature-adjusted terrain, P.526.
+
+    Distances in metres; Bullington empirical correction uses kilometres.
+    Not the complete delta-Bullington or P.1812 model.
+    """
+    ht, hr = elevations[0]+first_height, elevations[-1]+second_height
+    d = distance_m
+    wavelength = 299792458.0/(frequency_mhz*1e6)
+    points = [(f*d, h+d*d*f*(1-f)/(2*radius))
+              for f,h in zip(fractions[1:-1], elevations[1:-1]) if 0 < f < 1]
+    if not points:
+        return dict(geometric_los=None, fresnel_status="unassessed",
+                    minimum_fresnel_clearance_m=None, minimum_fresnel_clearance_ratio=None,
+                    terrain_failure_reason="diffraction_profile_unavailable")
+    slope = (hr-ht)/d
+    st = max((h-ht)/x for x,h in points)
+    clearances = [(ht+slope*x-h, math.sqrt(wavelength*x*(d-x)/d)) for x,h in points]
+    ratio = min(c/r for c,r in clearances)
+    clearance = min(c for c,r in clearances)
+    if st < slope:
+        nu = -math.sqrt(2)*ratio
+    else:
+        sr = max((h-hr)/(d-x) for x,h in points)
+        denom = st+sr
+        if denom <= 0:
+            nu = -math.sqrt(2)*ratio
+        else:
+            x = (hr-ht+sr*d)/denom
+            if not 0 < x < d:
+                nu = -math.sqrt(2)*ratio
+            else:
+                nu = (ht+st*x-(ht+slope*x))*math.sqrt(2*d/(wavelength*x*(d-x)))
+    j = 0.0 if nu <= -0.78 else 6.9+20*math.log10(math.sqrt((nu-0.1)**2+1)+nu-0.1)
+    loss = j+(1-math.exp(-j/6))*(10+0.02*d/1000)
+    return dict(geometric_los=clearance>=0,
+                fresnel_status=("geometric_los_blocked" if clearance<0 else
+                    "sufficient_fresnel_clearance" if ratio>=clearance_fraction else "insufficient_fresnel_clearance"),
+                minimum_fresnel_clearance_m=clearance, minimum_fresnel_clearance_ratio=ratio,
+                terrain_failure_reason=None, diffraction_loss_db=loss)

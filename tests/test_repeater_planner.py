@@ -1582,6 +1582,8 @@ class RepeaterPlannerTests(unittest.TestCase):
         values = np.indices((100, 100))[0].astype("float32") + 120
         values[:, 50:] = -9999
         dataset.write(values, 1)
+        dataset.close()
+        dataset = memory.open()
         west, south, east, north = transform_bounds(
             "EPSG:27700", "EPSG:4326", 400_000, 215_000, 405_000, 220_000
         )

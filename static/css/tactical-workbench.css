@@ -333,7 +333,7 @@ p { margin: 0 0 12px; }
 #mapView .coverage-evidence-toolbar .coverage-evidence-toggle { grid-column:1 / -1; display:flex; align-items:center; gap:8px; white-space:normal; }
 #coverageEvidenceSummary { grid-column:1 / -1; color:var(--cyan); font:500 11px/1.4 var(--font-mono); overflow-wrap:anywhere; }
 #mapView .coverage-evidence-toolbar .hint { grid-column:1 / -1; margin:0; }
-#mapView .choice .swatch, #mapView .chip .swatch { border:1px solid #0B0D10; box-shadow:0 0 0 1px #64748B; }
+#mapView .choice .swatch, #mapView .chip .swatch { border:1px solid var(--canvas); box-shadow:0 0 0 1px #64748B; }
 
 /* Heard repeaters: short-ID tags and zoomed-out groups (MeshMapper-style) */
 .rp-tag { position: absolute; transform: translate(-50%, -50%); display: inline-block; padding: 3px 7px; border-radius: 9px; border: 2px solid #0b0c12; background: #fbbf24; color: #0b0c12; font: 700 12px/1.1 ui-monospace, 'JetBrains Mono', monospace; letter-spacing: .02em; white-space: nowrap; box-shadow: 0 1px 4px rgba(0,0,0,.45); cursor: pointer; }
@@ -346,3 +346,15 @@ p { margin: 0 0 12px; }
 .rp-pip--confirmed { background: var(--ok); }
 .rp-pip--eligible { background: #fff; }
 .rp-pip--heard { background: #fbbf24; }
+
+/* Compact planner popups; reception map unaffected. */
+#labMap .leaflet-popup-content { margin: 10px 24px 10px 12px; font-size: 12px; line-height: 1.35; overflow-wrap: anywhere; }
+#labMap .leaflet-popup-content p { margin: 4px 0; }
+#plannerStatus[hidden] { display: none !important; }
+
+#manualSiteView:not([hidden]) { display:grid; grid-template-columns:minmax(0,1fr) minmax(260px,340px); height:calc(100dvh - 70px); }
+#manualSiteMap { min-height:0; width:100%; }
+#manualSitePanel { overflow:auto; padding:12px; }
+#manualSitePanel label { display:block; margin:8px 0; }
+#manualSiteDiagnostics { white-space:pre-wrap; overflow-wrap:anywhere; }
+@media(max-width:900px){ #manualSiteView:not([hidden]) {grid-template-columns:1fr;grid-template-rows:minmax(0,55fr) minmax(0,45fr);} }

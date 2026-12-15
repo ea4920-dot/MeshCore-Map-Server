@@ -41,7 +41,7 @@ def test_api_payload_and_limits():
     assert 'payload.active_repeater_ids=[...compareSelected].sort()' in html
     assert 'payload.existing_antenna_height_m=UK_RADIO.existing_height_m' in html
     assert 'payload.existing_radio_profiles=Object.fromEntries(' in html
-    assert 'MAX_COMPARE_SELECTED=5' in html
+    assert 'MAX_COMPARE_SELECTED=8' in html
     assert 'compareSelected.size>=MAX_COMPARE_SELECTED' in html
     assert 'if(version!==inspectionId)return;' in html
     assert 'result.status' in html
@@ -84,7 +84,7 @@ check('pass','fail','existing');
 check('unknown','pass','proposed',true);
 check('unassessed','pass','proposed',true);
 check('fail','fail','none');
-check('unknown','unknown','unknown');
+check('unknown','unknown','unknown',true);
 '''
     result = subprocess.run(['node', '-e', js + '\n' + harness],
                             capture_output=True, text=True)
