@@ -33,7 +33,7 @@ def test_tactical_template_renders_and_keeps_core_controls():
         "d3ConfidenceControls", "plannerToolbar", "plannerMetrics", "planButton",
     ):
         assert key in parser.ids
-    assert parser.layers == ["heatmap", "dots", "both"]
+    assert parser.layers == []  # heatmap/both removed; dots only
 
 
 def test_mobile_control_grid_and_single_viewport_are_explicit():
