@@ -364,6 +364,7 @@ p { margin: 0 0 12px; }
 .site-legend em { font-style:normal; }
 .site-legend small { display:flex; align-items:center; gap:6px; margin-top:5px; font-size:10.5px; }
 .site-legend u { flex:none; width:18px; height:10px; border-radius:2px; background:linear-gradient(#111827,#111827) center/100% 2px no-repeat #7fcf9b; }
+.site-legend s { flex:none; width:18px; height:10px; border-radius:2px; background:#f3d3bd; }
 #manualSiteRun { width:100%; min-height:44px; margin:8px 0; }
 #manualSiteDiagnostics { white-space:pre-wrap; overflow-wrap:anywhere; }
 @media(max-width:900px){ #manualSiteView:not([hidden]) {grid-template-columns:1fr;grid-template-rows:minmax(0,55fr) minmax(0,45fr);} }

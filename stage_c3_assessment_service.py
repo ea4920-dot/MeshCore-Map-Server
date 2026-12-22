@@ -38,7 +38,7 @@ class _RequestProfileCache(dict):
         self.sample_count = 0
 
 
-def network_scenario(observations, directory, nearby, bounds, settings, now=None, matcher=None):
+def network_scenario(observations, directory, nearby, bounds, settings, now=None, matcher=None, limit=None):
     """Bounded recent probabilistic matches; never infer verified connectivity."""
     now = time.time() if now is None else now
     rows = []
@@ -56,7 +56,7 @@ def network_scenario(observations, directory, nearby, bounds, settings, now=None
     eligible = [r['public_key'] for r in nearby if r['public_key'] in supported
                 and re.fullmatch('[0-9a-f]{64}', r['public_key'])
                 and (explicit is None or r['public_key'] in explicit)]
-    limit = 8 if os.environ.get("RF_PROPAGATION_MODEL") == "crc_p1812" else 5
+    limit = limit or (8 if os.environ.get("RF_PROPAGATION_MODEL") == "crc_p1812" else 5)
     ids = eligible[:limit]
     return ids, {'policy': 'recent_repeated_probabilistic_last_hop',
                  'eligible_count': len(eligible), 'selected_ids': ids,
@@ -66,7 +66,7 @@ def network_scenario(observations, directory, nearby, bounds, settings, now=None
                  'selected_repeaters': [{'public_key': k, 'name': supported[k]['name']} for k in ids]}
 
 
-def load_calibration_packets(db, bounds, directory, ids, limit=20000, matcher=None):
+def load_calibration_packets(db, bounds, directory, ids, limit=20000, matcher=None, max_paths=80):
     """Separate bounded packet-only scan, balanced by repeater and survey/bin.
 
     Decode against the full directory: never resolve a collision by filtering IDs.
@@ -110,9 +110,9 @@ def load_calibration_packets(db, bounds, directory, ids, limit=20000, matcher=No
         status = 'deadline'
     finally:
         db.set_progress_handler(None, 0)
-    # Round robin across repeaters; reserve equal shares of the 80 terrain calls.
+    # Round robin across repeaters; reserve equal shares of the terrain calls.
     rows = []
-    quota = max(1, 80 // max(1, len(ids)))
+    quota = max(1, max_paths // max(1, len(ids)))
     for key in ids:
         by_survey = {}
         for row in groups[key].values():
@@ -128,7 +128,7 @@ def load_calibration_packets(db, bounds, directory, ids, limit=20000, matcher=No
     return balanced, {'status': status, 'scanned': scanned, 'selected': len(balanced)}
 
 
-def calibrate_existing_profiles(observations, directory, ids, settings, bounds, now=None, terrain_loss=None, matcher=None):
+def calibrate_existing_profiles(observations, directory, ids, settings, bounds, now=None, terrain_loss=None, matcher=None, max_paths=80):
     """Conservative excess-loss estimate from positive probabilistic receptions.
 
     Equal weight per survey and 250 m spatial bin; no inference from silence.
@@ -167,7 +167,7 @@ def calibrate_existing_profiles(observations, directory, ids, settings, bounds, 
             else:
                 cache_key = (key, lat, lon)
                 if cache_key not in terrain_cache:
-                    if len(terrain_cache) >= 80:
+                    if len(terrain_cache) >= max_paths:
                         continue
                     path_loss = terrain_loss(rec, lat, lon)
                     terrain_cache[cache_key] = path_loss

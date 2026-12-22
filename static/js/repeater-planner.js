@@ -651,34 +651,33 @@ function meshcoreRfAssessmentNotice(result) {
   }requestAnimationFrame(()=>map.invalidateSize());
  };
  for(const [id,getLayer] of toggles)$(id).onchange=()=>{if(map){const layer=getLayer();if($(id).checked)layer.addTo(map);else layer.remove();}};
- $('manualSiteHeat').onchange=$('manualSiteAdjust').onchange=()=>showHeat();
+ $('manualSiteType').onchange=()=>showHeat();
  function clearResults(){
   for(const layer of [wide,near,detailLayer,linkLayer])layer.clearLayers();
   if(heat){heat.layer?.remove();heat.ring.remove();heat.legend.remove();heat=null}
-  $('manualSiteAdjustRow').hidden=true;$('manualSiteCoverage').replaceChildren();
+  $('manualSiteCoverage').replaceChildren();
  }
  // Redraw from values already on the page, so switching options is instant.
  function showHeat(){
   if(!heat)return;
-  const {data,grid}=heat,adjust=$('manualSiteAdjust').checked,b=data.bounds;
-  heat.layer?.remove();heat.layer=null;heat.ring.remove();heat.legend.remove();
-  if($('manualSiteHeat').checked){
-   heat.layer=L.imageOverlay(siteHeatmap.paint(data,grid,adjust),[[b.south,b.west],[b.north,b.east]],{interactive:false}).addTo(map);
-   heat.ring.addTo(map);heat.legend.addTo(map);
-  }
-  const area=siteHeatmap.summary(data,grid,adjust),box=$('manualSiteCoverage');box.replaceChildren();
+  const {data,grid}=heat,b=data.bounds,type=$('manualSiteType').value,basis=data.site_types?.[type];
+  heat.layer?.remove();heat.legend?.remove();
+  heat.layer=L.imageOverlay(siteHeatmap.paint(data,grid,type),[[b.south,b.west],[b.north,b.east]],{interactive:false}).addTo(map);
+  heat.legend=siteHeatmap.legend(basis?.extra_loss_db>0).addTo(map);heat.ring.addTo(map);
+  const area=siteHeatmap.summary(data,grid,type),box=$('manualSiteCoverage');box.replaceChildren();
   const km2=n=>Math.round(n).toLocaleString()+' km²';
-  for(const value of ['Dependable coverage: '+km2(area.dependable_km2),'Weaker, patchy coverage beyond that: '+km2(area.weak_km2)]){const p=document.createElement('p');p.textContent=value;box.append(p)}
+  const names=basis?.repeaters||[],shown=names.slice(0,3).join(', ')+(names.length>3?' and '+(names.length-3)+' more':'');
+  const note=basis?'Based on your drives past '+shown+': '+(basis.extra_loss_db>0?'signals there are about '+basis.extra_loss_db+' dB weaker than terrain alone predicts.':'signals there match what terrain alone predicts.')
+   :type==='terrain'?'Full coverage from hills alone. Buildings and trees are ignored, so real coverage will be smaller.'
+   :'Not enough drives near here to adjust for real conditions, so this is terrain only. Real coverage will be smaller.';
+  for(const value of ['Dependable coverage: '+km2(area.dependable_km2),'Weaker, patchy coverage beyond that: '+km2(area.weak_km2),note]){const p=document.createElement('p');p.textContent=value;box.append(p)}
  }
  async function loadHeat(body,token){
   const response=await fetch('/api/lab/site-heatmap',{method:'POST',headers:{'Content-Type':'application/json'},body});
   const data=await response.json();if(token!==generation)return false;
   if(!response.ok)throw Error(data.detail||data.error||'Coverage picture failed');
-  heat={data,grid:siteHeatmap.decode(data),legend:siteHeatmap.legend(),
+  heat={data,grid:siteHeatmap.decode(data),
    ring:L.circle(point,{radius:data.radius_km*1000,color:'#475569',weight:1,dashArray:'4 6',fill:false,interactive:false})};
-  const c=data.survey_correction,useful=Number.isFinite(c?.excess_loss_db)&&c.excess_loss_db>0;
-  $('manualSiteAdjustRow').hidden=!useful;
-  if(useful)text('manualSiteAdjustText','Match real drives nearby (signals are typically '+c.excess_loss_db+' dB weaker than terrain alone predicts, from '+c.repeater_count+(c.repeater_count===1?' repeater)':' repeaters)'));
   showHeat();map.fitBounds(heat.ring.getBounds());return true;
  }
  function draw(result,layer,screening=false){if(!result)return;for(const c of result.cells||[]){if(!c.geometry)continue;let color='#64748B',label='Uncertain coverage';const e=c.existing_state,p=c.proposed_local_state,d=c.predicted_margin_improvement_db;

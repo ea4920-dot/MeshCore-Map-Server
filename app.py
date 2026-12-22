@@ -2660,13 +2660,37 @@ def _site_survey_evidence(bounds, datasets, budget, deadline):
                 calibration=calibration, sampling=sampling, calibration_sampling=calibration_sampling)
 
 
+def _site_type_losses(bounds, config, deadline):
+    """Survey-based extra loss for well-placed and in-town repeaters nearby."""
+    from stage_c3_assessment_service import (network_scenario, load_calibration_packets,
+        calibrate_existing_profiles)
+    from stage_c3_current_evidence import load_bounded_observations
+    from repeater_planner import _valid_directory_positions
+    from site_heatmap import (EVIDENCE_PATHS, EVIDENCE_REPEATERS, native_evidence_losses, site_types)
+    with closing(connect_readonly()) as db:
+        directory = [dict(r) for r in db.execute('SELECT public_key,name,lat,lon FROM repeaters ORDER BY public_key LIMIT 10001')]
+        if len(directory)>10000:
+            raise ValueError('Directory scan limit reached')
+        observations, _ = load_bounded_observations(db,bounds,10000)
+        matcher = load_matcher(db, directory)
+        ids, network = network_scenario(observations,directory,_valid_directory_positions(directory,bounds,120),
+                                        bounds,{},matcher=matcher,limit=EVIDENCE_REPEATERS)
+        packets, _ = load_calibration_packets(db,bounds,directory,ids,matcher=matcher,max_paths=EVIDENCE_PATHS)
+    losses = native_evidence_losses(config,packets,directory,matcher,869.618,min(deadline,time.monotonic()+3))
+    settings = dict(existing_radio_profiles={k:_site_radio(3) for k in ids},
+                    receiver_radio_profile=_site_radio(3),radio_frequency_mhz=869.618)
+    _, calibration = calibrate_existing_profiles(packets,directory,ids,settings,bounds,matcher=matcher,
+        max_paths=EVIDENCE_PATHS,
+        terrain_loss=lambda rec,y,x: losses.get((rec['public_key'],y,x)))
+    return site_types(calibration, {r['public_key']:r['name'] for r in network['selected_repeaters']})
+
+
 @app.post('/api/lab/site-heatmap')
 def lab_site_heatmap():
     """Predicted signal around one proposed site, for the coverage picture."""
     from stage_c3_planner_endpoint import _busy
-    from stage_c3_assessment_service import _RequestProfileCache
-    from crc_engine_config import EngineConfig, native_site_scope
-    from site_heatmap import HeatmapUnavailable, encode, native_signal_grid, survey_correction
+    from crc_engine_config import EngineConfig
+    from site_heatmap import HeatmapUnavailable, encode, native_signal_grid
     values, failure = _site_request()
     if failure:
         return failure
@@ -2683,18 +2707,14 @@ def lab_site_heatmap():
         bounds, problem = _site_bounds(datasets, lat, lon)
         if problem:
             return jsonify(error=problem), 422
-        deadline = time.monotonic()+25
-        budget = create_terrain_work_budget(maximum=100000)
-        budget.path_sample_limit = 16384
-        budget.c3_profile_cache = _RequestProfileCache()
-        # The scope owns the native engine lock, so leave it before drawing.
-        with native_site_scope():
-            evidence = _site_survey_evidence(bounds, datasets, budget, deadline)
+        deadline = time.monotonic()+30
+        config = EngineConfig.from_env()
+        types = _site_type_losses(bounds, config, deadline)
         here, walker = _site_radio(gain), _site_radio(3)
         fixed = (here['transmit_power_dbm'] + here['transmit_antenna_gain_dbi'] - here['transmit_system_loss_db']
                  + walker['receive_antenna_gain_dbi'] - walker['receive_system_loss_db'])
-        grid = native_signal_grid(EngineConfig.from_env(), lat, lon, height, fixed, 869.618, deadline)
-        return jsonify(**encode(grid), survey_correction=survey_correction(evidence['calibration']),
+        grid = native_signal_grid(config, lat, lon, height, fixed, 869.618, deadline)
+        return jsonify(**encode(grid), site_types=types,
             reliability_reserve_db=float(os.environ.get('RF_CRC_MIN_MARGIN_DB', '10')),
             receiver_height_m=2, assessed_height=height, verified_connectivity=False)
     except HeatmapUnavailable as error:
