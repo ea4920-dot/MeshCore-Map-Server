@@ -7,8 +7,9 @@ from unittest.mock import patch
 import pytest
 
 import app as server
-from site_heatmap import (GRID_SIZES, MISSING, HeatmapUnavailable, encode,
-                          signal_grid, survey_correction)
+from site_heatmap import (GRID_SIZES, MAX_RADIUS_KM, MIN_RADIUS_KM, MISSING, HeatmapUnavailable,
+                          encode, find_reach, signal_grid, site_types)
+from location_lab import distance_km
 
 SITE = (51.46, -1.47)
 BODY = {'lat': SITE[0], 'lon': SITE[1], 'height': 5, 'gain': 3}
@@ -49,7 +50,7 @@ def test_no_terrain_at_all_is_an_error_not_a_blank_map():
         build(lambda lat, lon: None)
 
 
-@pytest.mark.parametrize('seconds,size', [(1e-5, GRID_SIZES[0]), (5e-4, 101), (1, GRID_SIZES[-1])])
+@pytest.mark.parametrize('seconds,size', [(1e-5, GRID_SIZES[0]), (3e-4, 121), (1, GRID_SIZES[-1])])
 def test_slow_servers_get_a_coarser_complete_grid(seconds, size):
     clock = Clock()
 
@@ -77,11 +78,32 @@ def test_encoding_round_trips_as_little_endian():
     assert isinstance(grid['values'], array)
 
 
-def test_correction_uses_only_repeaters_with_enough_evidence():
-    report = {'a': dict(status='estimated', excess_loss_db=4), 'b': dict(status='estimated', excess_loss_db=10),
-              'c': dict(status='estimated', excess_loss_db=6), 'd': dict(status='insufficient_evidence', excess_loss_db=0)}
-    assert survey_correction(report) == {'excess_loss_db': 6, 'repeater_count': 3}
-    assert survey_correction({}) == {'excess_loss_db': None, 'repeater_count': 0}
+def estimate(loss, status='estimated'):
+    return dict(status=status, raw_median_residual_db=loss)
+
+
+def test_site_types_separate_well_placed_from_in_town_repeaters():
+    report = {key: estimate(loss) for key, loss in
+              dict(a=-4, b=6, c=20, d=24, e=60, f=30).items()}
+    report['g'] = dict(status='insufficient_evidence', raw_median_residual_db=None)
+    types = site_types(report, {'a': 'Hilltop', 'b': 'Mast', 'e': 'Loft', 'f': 'Terrace'})
+    assert types['open'] == {'extra_loss_db': 3.0, 'repeaters': ['Hilltop', 'Mast']}
+    assert types['town'] == {'extra_loss_db': 37.5, 'repeaters': ['Loft', 'Terrace']}
+
+
+def test_site_types_need_three_measured_repeaters():
+    assert site_types({'a': estimate(3), 'b': estimate(9)}, {}) == {}
+
+
+@pytest.mark.parametrize('reach,radius', [(3, MIN_RADIUS_KM), (42, 45), (500, MAX_RADIUS_KM)])
+def test_radius_grows_to_hold_all_usable_signal(reach, radius):
+    loss = lambda lat, lon: 120 if distance_km(*SITE, lat, lon) <= reach else 200
+    assert find_reach(loss, *SITE, 27) == radius
+
+
+def test_one_stray_far_sample_does_not_stretch_the_picture():
+    calls = iter(range(10**6))
+    assert find_reach(lambda lat, lon: 120 if next(calls) == 0 else None, *SITE, 27) == MIN_RADIUS_KM
 
 
 def test_endpoint_validates_and_needs_the_native_engine(monkeypatch):

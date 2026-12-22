@@ -3,7 +3,7 @@
 // first and coloured second, so colour edges follow the signal, not the grid.
 (()=>{
  const STOPS=[[-125,[220,38,38]],[-115,[249,115,22]],[-105,[250,204,21]],[-90,[34,197,94]],[-75,[4,120,87]]];
- const ALPHA=150,EDGE_FADE_DB=2,PIXELS=720;
+ const ALPHA=150,PALE=.38,EDGE_FADE_DB=2,PIXELS=720;
  function decode(data){
   const raw=atob(data.values),view=new DataView(new ArrayBuffer(raw.length));
   for(let i=0;i<raw.length;i++)view.setUint8(i,raw.charCodeAt(i));
@@ -35,12 +35,12 @@
   }
   return out;
  }
- function limits(data,adjust){
-  const extra=adjust?data.survey_correction?.excess_loss_db||0:0;
+ function limits(data,type){
+  const extra=data.site_types?.[type]?.extra_loss_db||0;
   return {extra,edge:data.sensitivity_dbm,dependable:data.sensitivity_dbm+data.reliability_reserve_db};
  }
- function paint(data,grid,adjust){
-  const {extra,edge,dependable}=limits(data,adjust),n=data.size,b=data.bounds;
+ function paint(data,grid,type){
+  const {extra,edge,dependable}=limits(data,type),n=data.size,b=data.bounds;
   const canvas=document.createElement('canvas');canvas.width=canvas.height=PIXELS;
   const context=canvas.getContext('2d'),image=context.createImageData(PIXELS,PIXELS);
   const top=mercator(b.north),span=mercator(b.south)-top,field=new Float32Array(PIXELS*PIXELS),outline=new Float32Array(PIXELS*PIXELS),smoothed=smooth(grid,n);
@@ -54,31 +54,35 @@
    }
   }
   for(let i=0;i<field.length;i++){
-   const v=field[i];if(!(v>=edge))continue;
+   const v=field[i],o=i*4;if(v!==v||v+extra<edge)continue;
+   // Always colour the full terrain-only reach. A site type only pales the
+   // parts it probably would not reach, and moves the dependable outline.
+   const full=v+extra,strength=v>=edge?1:PALE;
    const inside=outline[i]>=dependable,right=outline[i+1],below=outline[i+PIXELS];
    const line=(right===right&&(right>=dependable)!==inside)||(below===below&&(below>=dependable)!==inside);
-   const [r,g,bl]=line?[17,24,39]:colour(v),o=i*4;
+   const [r,g,bl]=line?[17,24,39]:colour(full);
    image.data[o]=r;image.data[o+1]=g;image.data[o+2]=bl;
-   image.data[o+3]=line?210:Math.round(ALPHA*Math.min(1,.35+(v-edge)/EDGE_FADE_DB));
+   image.data[o+3]=line?210:Math.round(ALPHA*strength*Math.min(1,.35+(full-edge)/EDGE_FADE_DB));
   }
   context.putImageData(image,0,0);return canvas.toDataURL();
  }
- function summary(data,grid,adjust){
-  const {extra,edge,dependable}=limits(data,adjust),n=data.size,cell=(2*data.radius_km/(n-1))**2;
+ function summary(data,grid,type){
+  const {extra,edge,dependable}=limits(data,type),n=data.size,cell=(2*data.radius_km/(n-1))**2;
   let good=0,weak=0;
   for(let i=0;i<grid.length;i++){
    if(Math.hypot(1-2*Math.floor(i/n)/(n-1),2*(i%n)/(n-1)-1)>1)continue;
    const v=grid[i]-extra;if(v>=dependable)good++;else if(v>=edge)weak++}
   return {dependable_km2:good*cell,weak_km2:weak*cell};
  }
- function legend(){
+ function legend(paled){
   const control=L.control({position:'bottomleft'});
   control.onAdd=()=>{
    const box=L.DomUtil.create('div','site-legend');
    const low=STOPS[0][0],high=STOPS[STOPS.length-1][0];
    const ramp=STOPS.map(([v,c])=>`rgb(${c}) ${Math.round((v-low)/(high-low)*100)}%`).join(',');
    box.innerHTML='<b>Predicted signal</b><i style="background:linear-gradient(90deg,'+ramp+')"></i>'
-    +'<span><em>Edge</em><em>Weak</em><em>Good</em><em>Strong</em></span><small><u></u>Dependable inside this line</small>';
+    +'<span><em>Edge</em><em>Weak</em><em>Good</em><em>Strong</em></span><small><u></u>Dependable inside this line</small>'
+    +(paled?'<small><s></s>Paler: probably out of reach</small>':'');
    return box;
   };
   return control;

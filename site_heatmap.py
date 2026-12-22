@@ -5,14 +5,21 @@ import math
 from statistics import median
 import time
 
-RADIUS_KM = 30.0
-GRID_SIZES = (181, 141, 101, 61)
-TARGET_SECONDS = 7.0
+MIN_RADIUS_KM = 15
+MAX_RADIUS_KM = 80
+RADIUS_STEP_KM = 5
+REACH_BEARINGS = 72
+GRID_SIZES = (241, 201, 161, 121, 81)
+TARGET_SECONDS = 5.0
 MIN_MODEL_DISTANCE_M = 250.0
 RECEIVER_HEIGHT_M = 2
 CIRCLE_MARGIN = 1.05
 MISSING = -32768            # terrain unavailable, or outside the circle
 SENSITIVITY_DBM = -125
+EVIDENCE_REPEATERS = 30
+EVIDENCE_PATHS = 300
+EXISTING_HEIGHT_M = 10
+MAX_EXTRA_LOSS_DB = 45.0
 _KM_PER_DEGREE = 111.195
 
 
@@ -32,8 +39,24 @@ def _choose_size(seconds_per_point):
     return GRID_SIZES[-1]
 
 
+def find_reach(loss_at, lat, lon, fixed_gain_db):
+    """Radius that contains all usable signal, ignoring a single stray sample."""
+    east_scale = math.cos(math.radians(lat))
+    for radius in range(MAX_RADIUS_KM, MIN_RADIUS_KM, -RADIUS_STEP_KM):
+        usable = 0
+        for step in range(REACH_BEARINGS):
+            angle = 2*math.pi*step/REACH_BEARINGS
+            loss = loss_at(lat + radius*math.cos(angle)/_KM_PER_DEGREE,
+                           lon + radius*math.sin(angle)/_KM_PER_DEGREE/east_scale)
+            usable += (loss is not None and math.isfinite(loss) and loss > 0
+                       and fixed_gain_db - loss >= SENSITIVITY_DBM)
+            if usable >= 2:
+                return min(MAX_RADIUS_KM, radius + RADIUS_STEP_KM)
+    return MIN_RADIUS_KM
+
+
 def signal_grid(loss_at, lat, lon, fixed_gain_db, frequency_mhz, deadline,
-                *, radius_km=RADIUS_KM, clock=time.monotonic):
+                *, radius_km=30, clock=time.monotonic):
     """Fill a north-to-south grid of received dBm in tenths.
 
     loss_at(lat, lon) returns path loss in dB, or None where terrain is missing.
@@ -83,15 +106,49 @@ def native_signal_grid(config, lat, lon, height_m, fixed_gain_db, frequency_mhz,
         def loss_at(y, x):
             loss = simulation.GenerateReceptionPointResult(y, x)
             return None if simulation.GetGenerateStatus() & 3 else loss
-        return signal_grid(loss_at, lat, lon, fixed_gain_db, frequency_mhz, deadline)
+        radius = find_reach(loss_at, lat, lon, fixed_gain_db)
+        return signal_grid(loss_at, lat, lon, fixed_gain_db, frequency_mhz, deadline, radius_km=radius)
 
 
-def survey_correction(calibration):
-    """Typical extra loss seen in real drives, or None without enough evidence."""
-    losses = [item['excess_loss_db'] for item in calibration.values()
-              if item.get('status') == 'estimated']
-    return dict(excess_loss_db=round(median(losses), 1) if losses else None,
-                repeater_count=len(losses))
+def native_evidence_losses(config, packets, directory, matcher, frequency_mhz, deadline):
+    """Modelled loss for each reception, one simulation per heard repeater."""
+    from crc_engine_config import _locked_simulation
+    positions = {row['public_key']: (row['lat'], row['lon']) for row in directory}
+    wanted = {}
+    for row in packets:
+        key = matcher.classify(row.get('payload_hex'), row['lat'], row['lon'])['repeater_key']
+        if key:
+            wanted.setdefault(key, set()).add((row['lat'], row['lon']))
+    losses = {}
+    for key, places in wanted.items():
+        if time.monotonic() >= deadline:
+            break
+        with _locked_simulation(config, positions[key], EXISTING_HEIGHT_M, RECEIVER_HEIGHT_M, frequency_mhz) as pair:
+            if pair is None:
+                break
+            engine, simulation = pair
+            for place in places:
+                losses[(key, *place)] = engine._point(simulation, positions[key], place).loss_db
+    return losses
+
+
+def site_types(calibration, names):
+    """Extra loss beyond terrain at the best and worst placed heard repeaters.
+
+    Well-placed and in-town repeaters differ too much to share one average.
+    Returns an empty mapping when there is too little evidence to separate them.
+    """
+    ranked = sorted(
+        (min(MAX_EXTRA_LOSS_DB, max(0.0, item['raw_median_residual_db'])), key)
+        for key, item in calibration.items() if item.get('status') == 'estimated')
+    if len(ranked) < 3:
+        return {}
+    share = math.ceil(len(ranked) / 3)
+
+    def describe(group):
+        return dict(extra_loss_db=round(median(loss for loss, _ in group), 1),
+                    repeaters=[names.get(key) or key[:8] for _, key in group])
+    return dict(open=describe(ranked[:share]), town=describe(ranked[-share:][::-1]))
 
 
 def encode(grid):
