@@ -23,7 +23,7 @@ Self-hosted reception mapping, terrain-aware RF coverage analysis and network-aw
 
 ## Self-hosting quick start
 
-Docker Engine and Docker Compose on 64-bit Linux (AMD64 or ARM64). The tested development resource target is two CPU equivalents and 1 GiB RAM, with no additional swap. Native Intel and Orange Pi hardware validation is pending.
+Docker Engine and Docker Compose on 64-bit Linux. The `v0.9.0` image supports AMD64 (Intel/AMD) and ARM64. Later images may be AMD64 only, because ARM64 is now an option when running *Publish Docker Image*; on ARM64, check the image tag supports it or build from source. The tested development resource target is two CPU equivalents and 1 GiB RAM, with no additional swap. Native Intel and Orange Pi hardware validation is pending.
 
 1. Copy `compose.release-candidate.yaml` into a new stack directory as `compose.yaml` (or paste into Dockge). It uses the published `v0.9.0` image. Keep any existing production stack separate.
 2. Create a private `.env` containing `UPLOAD_TOKEN=<strong random secret>`; generate a secret with `openssl rand -hex 32`. Restrict file permissions. Set `ALLOWED_ORIGIN` to the actual trusted WarDriver web origin if different from the example. CORS is not authentication.
