@@ -3,7 +3,7 @@
 // first and coloured second, so colour edges follow the signal, not the grid.
 (()=>{
  const STOPS=[[-125,[220,38,38]],[-115,[249,115,22]],[-105,[250,204,21]],[-90,[34,197,94]],[-75,[4,120,87]]];
- const ALPHA=165,EDGE_FADE_DB=2,PIXELS=1000;
+ const EDGE_FADE_DB=2,PIXELS=1000,SPECK_CELLS=40,DEFAULT_STRENGTH=45;
  function decode(data){
   const raw=atob(data.values),view=new DataView(new ArrayBuffer(raw.length));
   for(let i=0;i<raw.length;i++)view.setUint8(i,raw.charCodeAt(i));
@@ -35,10 +35,26 @@
   }
   return out;
  }
+ // Remove islands and holes too small to matter from the outline.
+ function despeckle(values,n,line){
+  const seen=new Uint8Array(values.length);
+  for(let start=0;start<values.length;start++){
+   if(seen[start]||values[start]!==values[start])continue;
+   const inside=values[start]>=line,group=[start];seen[start]=1;
+   for(let k=0;k<group.length;k++){
+    const i=group[k],c=i%n;
+    for(const j of [c?i-1:-1,c<n-1?i+1:-1,i-n,i+n])if(j>=0&&j<values.length&&!seen[j]&&values[j]===values[j]&&(values[j]>=line)===inside){seen[j]=1;group.push(j)}
+   }
+   if(group.length<SPECK_CELLS)for(const i of group)values[i]=inside?line-.5:line+.5;
+  }
+  return values;
+ }
  // Terrain only: the line keeps a reserve for obstacles the model cannot see.
  // Site types: obstacles are already in the measured loss, so the line is where
  // signal is about as likely as not.
+ // The planner lowers the values first and draws the line at good signal.
  function limits(data,type){
+  if(Number.isFinite(data.line_dbm))return {edge:data.sensitivity_dbm,line:data.line_dbm,adjusted:true};
   const basis=data.site_types?.[type],edge=data.sensitivity_dbm;
   return {edge,line:basis?edge+basis.extra_loss_db:edge+data.reliability_reserve_db,adjusted:Boolean(basis)};
  }
@@ -46,7 +62,7 @@
   const {edge,line}=limits(data,type),n=data.size,b=data.bounds;
   const canvas=document.createElement('canvas');canvas.width=canvas.height=PIXELS;
   const context=canvas.getContext('2d'),image=context.createImageData(PIXELS,PIXELS);
-  const top=mercator(b.north),span=mercator(b.south)-top,outline=new Float32Array(PIXELS*PIXELS),smoothed=smooth(grid,n);
+  const top=mercator(b.north),span=mercator(b.south)-top,outline=new Float32Array(PIXELS*PIXELS),smoothed=despeckle(smooth(grid,n),n,line);
   for(let y=0;y<PIXELS;y++){
    // Leaflet stretches the picture in Web Mercator; the grid is even in latitude.
    const lat=inverse(top+span*(y+.5)/PIXELS),row=(b.north-lat)/(b.north-b.south)*(n-1),north=1-2*row/(n-1);
@@ -55,22 +71,44 @@
     if(Math.hypot(north,2*col/(n-1)-1)>1){outline[i]=NaN;continue}
     const v=sample(grid,n,row,col);outline[i]=sample(smoothed,n,row,col);
     // The full terrain-only picture is the same for every site type.
-    if(v>=edge){const [r,g,bl]=colour(v);image.data[o]=r;image.data[o+1]=g;image.data[o+2]=bl;image.data[o+3]=Math.round(ALPHA*Math.min(1,.45+(v-edge)/EDGE_FADE_DB))}
-    else if(v!==v&&(x+y)%14<3){image.data[o]=71;image.data[o+1]=85;image.data[o+2]=105;image.data[o+3]=120}
+    if(v>=edge){const [r,g,bl]=colour(v);image.data[o]=r;image.data[o+1]=g;image.data[o+2]=bl;image.data[o+3]=Math.round(255*Math.min(1,.45+(v-edge)/EDGE_FADE_DB))}
+    else if(v!==v&&(x+y)%14<3){image.data[o]=71;image.data[o+1]=85;image.data[o+2]=105;image.data[o+3]=200}
    }
   }
   context.putImageData(image,0,0);
+  // The line is a separate picture, so fading the colours leaves it readable.
+  const lines=document.createElement('canvas');lines.width=lines.height=PIXELS;const pen=lines.getContext('2d');
   const edges=[];
   for(let y=0;y<PIXELS-1;y++)for(let x=0;x<PIXELS-1;x++){
    const i=y*PIXELS+x,v=outline[i],right=outline[i+1],below=outline[i+PIXELS];
    if(v===v&&((right===right&&(right>=line)!==(v>=line))||(below===below&&(below>=line)!==(v>=line))))edges.push(x,y);
   }
   // White casing keeps the dark line readable over both map and colour.
-  for(const [fill,width] of [['rgba(255,255,255,.85)',7],['#111827',3]]){
-   context.fillStyle=fill;
-   for(let k=0;k<edges.length;k+=2)context.fillRect(edges[k]-(width>>1),edges[k+1]-(width>>1),width,width);
+  for(const [fill,width] of [['rgba(255,255,255,.7)',5],['#111827',2]]){
+   pen.fillStyle=fill;
+   for(let k=0;k<edges.length;k+=2)pen.fillRect(edges[k]-(width>>1),edges[k+1]-(width>>1),width,width);
   }
-  return canvas.toDataURL();
+  return {colours:canvas.toDataURL(),line:lines.toDataURL()};
+ }
+ // Colours multiply with the map below, so roads and names stay readable.
+ let strength=DEFAULT_STRENGTH;
+ try{const saved=Number(localStorage.getItem('coverageStrength'));if(saved>=10&&saved<=100)strength=saved}catch{/* Storage is optional. */}
+ const panes=new Set(),sliders=new Set();
+ function pane(map){
+  let node=map.getPane('coverageColours');
+  if(!node){node=map.createPane('coverageColours');node.style.zIndex=250;node.style.mixBlendMode='multiply';node.style.pointerEvents='none';panes.add(node)}
+  node.style.opacity=strength/100;return 'coverageColours';
+ }
+ function strengthSlider(input){
+  sliders.add(input);input.value=strength;
+  input.addEventListener('input',()=>{
+   strength=Number(input.value);for(const node of panes)node.style.opacity=strength/100;for(const other of sliders)other.value=strength;
+   try{localStorage.setItem('coverageStrength',String(strength))}catch{/* Storage is optional. */}
+  });
+ }
+ function overlay(map,data,grid,type){
+  const b=data.bounds,box=[[b.south,b.west],[b.north,b.east]],picture=paint(data,grid,type);
+  return L.layerGroup([L.imageOverlay(picture.colours,box,{interactive:false,pane:pane(map)}),L.imageOverlay(picture.line,box,{interactive:false})]).addTo(map);
  }
  function summary(data,grid,type){
   const {edge,line,adjusted}=limits(data,type),n=data.size,b=data.bounds,cell=(2*data.radius_km/(n-1))**2;
@@ -88,18 +126,20 @@
   const view=total?[[b.north-(b.north-b.south)*at(rows,.99),b.west+(b.east-b.west)*at(cols,.01)],[b.north-(b.north-b.south)*at(rows,.01),b.west+(b.east-b.west)*at(cols,.99)]]:null;
   return {inside_km2:inside*cell,total_km2:total*cell,missing_share:missing/circle,view,adjusted};
  }
- function legend(adjusted,missing){
+ // Realistic copy: every value reduced by the loss measured on real drives.
+ function reduced(data,grid,lossDb,lineDbm){return {data:{...data,line_dbm:lineDbm},grid:grid.map(v=>v-lossDb)}}
+ function legend(adjusted,missing,label){
   const control=L.control({position:'bottomleft'});
   control.onAdd=()=>{
    const box=L.DomUtil.create('div','site-legend');
    const low=STOPS[0][0],high=STOPS[STOPS.length-1][0];
    const ramp=STOPS.map(([v,c])=>`rgb(${c}) ${Math.round((v-low)/(high-low)*100)}%`).join(',');
    box.innerHTML='<i style="background:linear-gradient(90deg,'+ramp+')"></i>'
-    +'<span><em>Edge</em><em>Weak</em><em>Good</em><em>Strong</em></span><small><u></u>'+(adjusted?'Likely reach':'Dependable')+'</small>'
+    +'<span><em>Edge</em><em>Weak</em><em>Good</em><em>Strong</em></span><small><u></u>'+(label||(adjusted?'Likely reach':'Dependable'))+'</small>'
     +(missing?'<small><s></s>No terrain data</small>':'');
    return box;
   };
   return control;
  }
- window.siteHeatmap={decode,paint,summary,legend,colour};
+ window.siteHeatmap={decode,overlay,reduced,strengthSlider,summary,legend,colour};
 })();

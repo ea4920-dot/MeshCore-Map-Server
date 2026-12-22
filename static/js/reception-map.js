@@ -3,7 +3,7 @@
 const $=id=>document.getElementById(id);
 const map=L.map('map',{preferCanvas:true}).setView([54.5,-2.5],6);
 L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap contributors'}).addTo(map);
-const dotLayer=L.layerGroup().addTo(map),overlapLayer=L.layerGroup().addTo(map),repeaterLayer=L.layerGroup().addTo(map);
+const dotLayer=L.featureGroup().addTo(map),overlapLayer=L.featureGroup().addTo(map),repeaterLayer=L.layerGroup().addTo(map);
 const d3ConfidenceLayer=L.layerGroup().addTo(map);
 // SVG, not canvas: the canvas renderer leaves hairline artefacts between small filled cells.
 const d3Renderer=L.svg({padding:.3});
@@ -35,52 +35,71 @@ function escapeHTML(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':
 function evidenceLabel(p){const by=p.match_method==='location'?' (ID and distance)':p.match_method==='id'?' (unique ID)':'';return p.evidence+by}
 // Fixed squares of about 100 m, so totals do not change with zoom.
 const CELL_LAT=.0009,CELL_LON=.00145;
+// Totals depend on the data and filter only; drawing depends on the view. Keeping
+// them apart, and drawing only what is near the view, keeps zooming fast.
+let visiblePoints=[],overlapCells=[],drawnZoom=null,drawnBounds=null;
 function render(){
- dotLayer.clearLayers();overlapLayer.clearLayers();repeaterLayer.clearLayers();
- const points=allPoints.filter(p=>Number.isFinite(p.rssi)&&(!selected.size||selected.has(p.repeater_key)));
- const cells=new Map();
- for(const p of points){
+ map.closePopup();
+ visiblePoints=allPoints.filter(p=>Number.isFinite(p.rssi)&&(!selected.size||selected.has(p.repeater_key)));
+ const cells=new Map();let sum=0;
+ for(const p of visiblePoints){
+  sum+=p.rssi;
   const key=Math.floor(p.lat/CELL_LAT)+','+Math.floor(p.lon/CELL_LON);
-  let c=cells.get(key);if(!c){c={lat:0,lon:0,sum:0,count:0,perRepeater:new Map()};cells.set(key,c)}
-  c.lat+=p.lat;c.lon+=p.lon;c.sum+=p.rssi;c.count++;
-  if(p.repeater_key){let x=c.perRepeater.get(p.repeater_key);if(!x){x={sum:0,count:0};c.perRepeater.set(p.repeater_key,x)}x.sum+=p.rssi;x.count++}
+  let c=cells.get(key);if(!c){c={lat:0,lon:0,count:0,repeaters:new Set()};cells.set(key,c)}
+  c.lat+=p.lat;c.lon+=p.lon;c.count++;if(p.repeater_key)c.repeaters.add(p.repeater_key);
  }
+ overlapCells=selected.size>1?[...cells.values()].filter(c=>c.repeaters.size>1):[];
+ const avg=visiblePoints.length?(sum/visiblePoints.length).toFixed(1):'--';
+ $('summary').textContent=visiblePoints.length+' receptions in '+cells.size+' squares (100 m) · average '+avg+' dBm';
+ $('overlapCount').textContent=selected.size>1?overlapCells.length+' squares heard two or more chosen repeaters':'';
+ drawReceptions();drawRepeaters();
+}
+function dotPopup(d){
+ const p=d.first;
+ return d.count===1
+  ?'RSSI: '+p.rssi+' dBm<br>SNR: '+(p.snr??'--')+' dB<br>Evidence: '+escapeHTML(evidenceLabel(p))+'<br>Hash width: '+(p.hash_width??'--')+' bytes<br>Time: '+escapeHTML(p.ts||'--')
+  :d.count+' receptions here<br>Mean RSSI: '+(d.sum/d.count).toFixed(1)+' dBm<br>Zoom in to see each reception.';
+}
+function overlapPopup(c){
+ const names=[...c.repeaters].map(key=>{const r=known.get(key);return r?displayName(r):key.slice(0,8)});
+ return 'Observed overlap: '+names.length+' repeaters heard within about 100 m.<br>'+names.map(escapeHTML).join('<br>')+'<br>Not a predicted coverage area.';
+}
+function drawReceptions(){
+ dotLayer.clearLayers();overlapLayer.clearLayers();
+ drawnZoom=map.getZoom();drawnBounds=map.getBounds().pad(.5);
+ const south=drawnBounds.getSouth(),north=drawnBounds.getNorth(),west=drawnBounds.getWest(),east=drawnBounds.getEast();
+ const near=(lat,lon)=>lat>=south&&lat<=north&&lon>=west&&lon<=east;
  // Receptions are drawn as dots. Points closer together than ~4 screen pixels
  // are merged into one dot (mean RSSI), so a zoomed-out map stays fast and
  // readable; zoomed in, every reception has its own dot.
- const dotDeg=4*360/(256*Math.pow(2,map.getZoom())),dots=new Map();
- for(const p of points){
+ const dotDeg=4*360/(256*Math.pow(2,drawnZoom)),dots=new Map();
+ for(const p of visiblePoints){
+  if(!near(p.lat,p.lon))continue;
   const key=Math.floor(p.lat/dotDeg)+','+Math.floor(p.lon/dotDeg)+','+(selected.size?p.repeater_key:'');
   const d=dots.get(key);
   if(d){d.lat+=p.lat;d.lon+=p.lon;d.sum+=p.rssi;d.count++;continue}
   dots.set(key,{lat:p.lat,lon:p.lon,sum:p.rssi,count:1,first:p});
  }
  for(const d of dots.values()){
-  const p=d.first,avg=d.sum/d.count;
-  const tint=selected.size?repeaterColor(p.repeater_key):color(avg);
-  const popup=d.count===1
-   ?'RSSI: '+p.rssi+' dBm<br>SNR: '+(p.snr??'--')+' dB<br>Evidence: '+escapeHTML(evidenceLabel(p))+'<br>Hash width: '+(p.hash_width??'--')+' bytes<br>Time: '+escapeHTML(p.ts||'--')
-   :d.count+' receptions here<br>Mean RSSI: '+avg.toFixed(1)+' dBm<br>Zoom in to see each reception.';
-  L.circleMarker([d.lat/d.count,d.lon/d.count],{radius:selected.size?4:3,color:'#101820',fillColor:tint,fillOpacity:selected.size?opacity(avg):.8,weight:1.25,renderer:canvas})
-   .bindPopup(popup).addTo(dotLayer);
+  const avg=d.sum/d.count,tint=selected.size?repeaterColor(d.first.repeater_key):color(avg);
+  const marker=L.circleMarker([d.lat/d.count,d.lon/d.count],{radius:selected.size?4:3,color:'#101820',fillColor:tint,fillOpacity:selected.size?opacity(avg):.8,weight:1.25,renderer:canvas});
+  marker.popupText=()=>dotPopup(d);dotLayer.addLayer(marker);
  }
- let overlaps=0;const rings=[];
- if(selected.size>1){
-  for(const c of cells.values()){
-   if(c.perRepeater.size<2)continue;
-   overlaps++;
-   if($('overlap').checked){
-    const lat=c.lat/c.count,lon=c.lon/c.count;
-    const names=[...c.perRepeater.keys()].map(key=>{const r=known.get(key);return r?displayName(r):key.slice(0,8)});
-    // Cells can be smaller than a ring on screen, so do not stack rings.
-    const at=map.project([lat,lon]);
-    if(rings.some(other=>other.distanceTo(at)<OVERLAP_SPACING_PX))continue;
-    rings.push(at);
-    L.circleMarker([lat,lon],{radius:8,color:OVERLAP_COLOR,weight:2,fill:false,renderer:canvas})
-     .bindPopup('Observed overlap: '+c.perRepeater.size+' repeaters heard within about 100 m.<br>'+names.map(escapeHTML).join('<br>')+'<br>Not a predicted coverage area.').addTo(overlapLayer);
-   }
-  }
+ if(!$('overlap').checked)return;
+ const rings=[];
+ for(const c of overlapCells){
+  const lat=c.lat/c.count,lon=c.lon/c.count;
+  if(!near(lat,lon))continue;
+  // Squares can be smaller than a ring on screen, so do not stack rings.
+  const at=map.project([lat,lon]);
+  if(rings.some(other=>other.distanceTo(at)<OVERLAP_SPACING_PX))continue;
+  rings.push(at);
+  const ring=L.circleMarker([lat,lon],{radius:8,color:OVERLAP_COLOR,weight:2,fill:false,renderer:canvas});
+  ring.popupText=()=>overlapPopup(c);overlapLayer.addLayer(ring);
  }
+}
+function drawRepeaters(){
+ repeaterLayer.clearLayers();
  // Heard-only markers; location confirmations never change the planner.
  if(window.d2MapUI)window.d2MapUI.renderMarkers(repeaterLayer,heard,selected);
  else for(const r of heard){
@@ -89,10 +108,13 @@ function render(){
   L.circleMarker([r.lat,r.lon],{radius:6,color:'#101820',fillColor:'#F59E0B',fillOpacity:.9,weight:2})
    .bindPopup(escapeHTML(r.name)+'<br>Likely last-hop reception (not verified)').addTo(repeaterLayer);
  }
- const avg=points.length?(points.reduce((s,p)=>s+p.rssi,0)/points.length).toFixed(1):'--';
- $('summary').textContent=points.length+' receptions in '+cells.size+' squares (100 m) · average '+avg+' dBm';
- $('overlapCount').textContent=selected.size>1?overlaps+' squares heard two or more chosen repeaters':'';
 }
+// One popup, filled when a dot is tapped, instead of one prepared for every dot.
+function openReception(e){
+ L.DomEvent.stopPropagation(e);
+ L.popup().setLatLng(e.layer.getLatLng()).setContent(e.layer.popupText()).openOn(map);
+}
+dotLayer.on('click',openReception);overlapLayer.on('click',openReception);
 function renderSelected(){
  const container=$('selected');container.replaceChildren();
  if(!selected.size){const t=document.createElement('span');t.className='muted';t.textContent='All receptions (no repeater filter)';container.appendChild(t)}
@@ -260,8 +282,12 @@ $('repeaterChooser').addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('cho
 $('search').oninput=renderChoices;$('search').onfocus=renderChoices;
 document.addEventListener('click',e=>{if(!$('repeaterChooser').contains(e.target))closeChoices()});
 $('clear').onclick=()=>{selected.clear();$('search').value='';closeChoices();$('limitNote').textContent='';renderSelected();render()};
-$('overlap').onchange=render;
-map.on('zoomend',render);
+$('overlap').onchange=drawReceptions;
+map.on('moveend',()=>{
+ const zoomed=map.getZoom()!==drawnZoom;
+ if(zoomed||!drawnBounds?.contains(map.getBounds()))drawReceptions();
+ if(zoomed)drawRepeaters();
+});
 (async()=>{
  try{const drives=await fetchDrives();showDrives(drives);if(await load())drivesSignature=signatureOf(drives)}
  catch(e){$('status').textContent=e.message}

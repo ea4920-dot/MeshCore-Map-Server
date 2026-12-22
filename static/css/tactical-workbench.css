@@ -371,3 +371,8 @@ p { margin: 0 0 12px; }
 #manualSiteRun { width:100%; min-height:44px; margin:8px 0; }
 #manualSiteDiagnostics { white-space:pre-wrap; overflow-wrap:anywhere; }
 @media(max-width:900px){ #manualSiteView:not([hidden]) {grid-template-columns:1fr;grid-template-rows:minmax(0,55fr) minmax(0,45fr);} }
+.strength { display:flex; align-items:center; gap:8px; }
+.strength input { flex:1; min-width:80px; accent-color:#a78bfa; }
+#plannerPictureNote:empty { display:none; }
+/* Clear of the planner's stats bar. */
+#labMap .site-legend { margin-bottom:74px; }

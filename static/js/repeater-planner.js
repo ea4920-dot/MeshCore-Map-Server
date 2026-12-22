@@ -46,6 +46,9 @@ function meshcoreRfAssessmentNotice(result) {
   let lastCoverageResult=null,coverageVersion=0;
  let directoryRepeaters=[],directoryLoaded=false;
   const siteMarkers=new Map();
+  // Driven squares sit under the pins and links.
+  const drivenLayer=L.layerGroup().addTo(labMap);
+  let picture=null,pictureRun=0,signalReport=null;
   let lastBackhaul=null;
  let bounds=null,draw=false,first=null,runId=0,inspectionId=0,selectedSite=null,running=false;
  function status(message,error=false){$('plannerStatus').hidden=false;$('plannerStatus').textContent=message;$('plannerStatus').style.color=error?'#EF4444':''}
@@ -59,7 +62,36 @@ function meshcoreRfAssessmentNotice(result) {
   areaLayer.clearLayers();L.rectangle([[s,w],[n,e]],{color:'#F59E0B',weight:2,dashArray:'6 4',fillOpacity:.04}).addTo(areaLayer);
   labMap.fitBounds([[s,w],[n,e]],{padding:[20,20],maxZoom:13});$('planButton').disabled=false;status('Area selected. Review radio settings, then find locations.');
  }
-  function clearResults(){$('plannerTechnicalSummary').textContent='';++runId;++inspectionId;++coverageVersion;selectedSite=null;lastBackhaul=null;lastCoverageResult=null;if(networkReport)compareSelected.clear();networkReport=null;evidenceSelected.clear();compareOverride=false;renderCompareRepeaterList();siteMarkers.clear();pins.clearLayers();coverage.clearLayers();connectionPathsLayer.clearLayers();compareExistingLayer.clearLayers();compareOverlapLayer.clearLayers();compareUnknownLayer.clearLayers();compareWardriveLayer.clearLayers();$('c3PlannerSites').replaceChildren();$('siteBackhaulResults').replaceChildren();$('siteBackhaulMessage').textContent='Select a numbered recommendation to assess paths to existing repeaters.';inspectionNote('Select a recommendation to inspect its 1 km RF cells.');$('compareStatus').textContent='Select a candidate to assess the selected network scenario.';for(const id of ['compareExistingArea','compareProposedArea','compareOverlapArea','compareAdditionalArea','compareImprovementArea'])$(id).textContent='—';note('Select an area and choose Find best locations.');}
+  function clearPicture(){++pictureRun;picture?.layer?.remove();picture?.legend?.remove();picture=null;$('plannerPictureNote').textContent=''}
+  // The same coverage picture as Site Assessment, for the chosen recommendation.
+  async function showPicture(site){
+   clearPicture();if(!$('showSiteCoverage').checked||!site.squares_fixed)return;
+   const run=pictureRun;$('plannerPictureNote').textContent='Drawing the coverage picture…';
+   try{
+    const body=JSON.stringify({lat:site.lat,lon:site.lon,height:site.height_m,gain:num('candidateGain')});
+    let response,data;
+    for(let attempt=0;attempt<4;attempt++){
+     response=await fetch('/api/lab/site-heatmap',{method:'POST',headers:{'Content-Type':'application/json'},body});
+     data=await response.json();if(run!==pictureRun)return;
+     if(response.status!==429&&response.status!==503)break;
+     await new Promise(done=>setTimeout(done,1500));if(run!==pictureRun)return;
+    }
+    if(!response.ok)throw Error(data.detail||data.error||'HTTP '+response.status);
+    const real=siteHeatmap.reduced(data,siteHeatmap.decode(data),signalReport.extra_loss_db,signalReport.good_dbm),area=siteHeatmap.summary(real.data,real.grid);
+    picture={layer:siteHeatmap.overlay(labMap,real.data,real.grid),legend:siteHeatmap.legend(true,area.missing_share>.01,'Good signal').addTo(labMap)};
+    $('plannerPictureNote').textContent='Site #'+site.rank+': '+'good signal is likely inside the line, about '+Math.round(area.inside_km2).toLocaleString()+' km². Weaker colours beyond it may still work.';
+   }catch(error){if(run===pictureRun)$('plannerPictureNote').textContent='No coverage picture: '+error.message}
+  }
+  const SQUARE_STYLE={good:'#16A34A',weak:'#DC2626',silent:'#7C3AED'};
+  function drawDriven(){
+   drivenLayer.clearLayers();if(!signalReport||!$('showDrivenSquares').checked)return;
+   for(const q of signalReport.squares){
+    const [s,w,n,e]=q.bounds,tint=SQUARE_STYLE[q.state],by=q.fixed_by?'<br>Site #'+Number(q.fixed_by)+' should give good signal here.':'';
+    L.rectangle([[s,w],[n,e]],{color:tint,weight:q.fixed_by?2:1,opacity:q.state==='good'?.45:.95,fillColor:tint,fillOpacity:q.state==='good'?.08:.28})
+     .bindPopup((q.state==='silent'?'Driven, but nothing heard':q.state==='weak'?'Weak: best repeater '+Number(q.signal_dbm)+' dBm':'Good: best repeater '+Number(q.signal_dbm)+' dBm')+'<br>Driven on '+Number(q.days)+' day'+(q.days===1?'':'s')+by).addTo(drivenLayer);
+   }
+  }
+  function clearResults(){clearPicture();signalReport=null;drivenLayer.clearLayers();$('plannerTechnicalSummary').textContent='';++runId;++inspectionId;++coverageVersion;selectedSite=null;lastBackhaul=null;lastCoverageResult=null;if(networkReport)compareSelected.clear();networkReport=null;evidenceSelected.clear();compareOverride=false;renderCompareRepeaterList();siteMarkers.clear();pins.clearLayers();coverage.clearLayers();connectionPathsLayer.clearLayers();compareExistingLayer.clearLayers();compareOverlapLayer.clearLayers();compareUnknownLayer.clearLayers();compareWardriveLayer.clearLayers();$('c3PlannerSites').replaceChildren();$('siteBackhaulResults').replaceChildren();$('siteBackhaulMessage').textContent='Select a numbered recommendation to assess paths to existing repeaters.';inspectionNote('Select a recommendation to inspect its 1 km RF cells.');$('compareStatus').textContent='Select a candidate to assess the selected network scenario.';for(const id of ['compareExistingArea','compareProposedArea','compareOverlapArea','compareAdditionalArea','compareImprovementArea'])$(id).textContent='—';note('Select an area and choose Find best locations.');}
  $('drawArea').onclick=()=>{draw=!draw;first=null;$('drawArea').classList.toggle('active',draw);status(draw?'Click two opposite corners on the map.':'Area selection cancelled.');};
  labMap.on('click',e=>{if(!draw)return;if(!first){first=e.latlng;status('Click the opposite corner.');return;}try{setBounds(Math.min(first.lat,e.latlng.lat),Math.min(first.lng,e.latlng.lng),Math.max(first.lat,e.latlng.lat),Math.max(first.lng,e.latlng.lng));clearResults();}catch(err){status(err.message,true)}finally{draw=false;first=null;$('drawArea').classList.remove('active')}});
  $('applyBounds').onclick=()=>{try{setBounds(num('areaSouth'),num('areaWest'),num('areaNorth'),num('areaEast'));clearResults()}catch(err){status(err.message,true)}};
@@ -293,10 +325,20 @@ function meshcoreRfAssessmentNotice(result) {
  $('showConnectionPaths').onchange=()=>{if($('showConnectionPaths').checked)connectionPathsLayer.addTo(labMap);else labMap.removeLayer(connectionPathsLayer)};
  $('showAllConnectionPaths').onchange=()=>drawBackhaulPaths();
  function compactSitePopup(site){
+  if(site.squares_fixed)return signalSitePopup(site);
   const box=document.createElement('div');const title=document.createElement('strong');title.textContent='Recommended site #'+site.rank;box.append(title);
   const name=networkReport?.selected_repeaters?.find(r=>r.public_key===site.network_backhaul?.preferred_repeater_id)?.name;
   const connection=site.backhaul_state==='modelled_pass_unverified'?'Likely connection'+(name?' to '+name:''):site.backhaul_state==='modelled_fail_requires_relay'?'Connection unlikely':'Connection uncertain';
   for(const text of [site.height_m+' m antenna height',km2(site.marginal_modelled_local_area_m2)+' potential improvement area',connection,'Predicted only; see sidebar']){const p=document.createElement('p');p.textContent=text;box.append(p);}return box;
+ }
+ function linkText(site){
+  const link=site.network_backhaul||{},name=link.preferred_repeater_name;
+  return link.state==='pass'?'Likely link to '+name:link.state==='fail'?'No likely link; needs another repeater between':name?'Possible link to '+name:'Link not assessed';
+ }
+ function signalSitePopup(site){
+  const box=document.createElement('div');const title=document.createElement('strong');title.textContent='Suggested site #'+site.rank;box.append(title);
+  for(const text of ['Good signal in '+site.squares_fixed+' weak squares, typically '+site.typical_signal_dbm+' dBm',site.height_m+' m antenna on ground '+site.ground_m+' m high',linkText(site),'Predicted, not measured']){const p=document.createElement('p');p.textContent=text;box.append(p)}
+  return box;
  }
  function networkExplanation(site){
   if(!site.network_backhaul)return '';
@@ -386,7 +428,9 @@ function meshcoreRfAssessmentNotice(result) {
  async function selectSite(site){
   const version=++inspectionId;
    selectedSite=site;renderCompareRepeaterList();drawCompareWardrive();document.querySelectorAll('.c3-site').forEach(x=>x.setAttribute('aria-pressed',String(Number(x.dataset.rank)===site.rank)));
-  labMap.setView([site.lat,site.lon],Math.max(labMap.getZoom(),12));
+  if(site.squares_fixed){if(!labMap.getBounds().contains([site.lat,site.lon]))labMap.panTo([site.lat,site.lon])}
+  else labMap.setView([site.lat,site.lon],Math.max(labMap.getZoom(),12));
+  void showPicture(site);
   // Each inspection uses the selected site's own height and rank.
   inspect(site);inspectBackhaul(site,version);
  }
@@ -394,7 +438,7 @@ function meshcoreRfAssessmentNotice(result) {
    const version=++coverageVersion;selectedSite=site;lastCoverageResult=null;clearCompareLayers();
    inspectionNote('Assessing conditional RF coverage at '+site.height_m+' m…');$('compareStatus').textContent='Calculating RF coverage…';
    try{
-     if(!$('showSiteCoverage').checked){inspectionNote('Coverage overlay hidden.');return}
+     if(!(site.squares_fixed?$('showCompareSquares'):$('showSiteCoverage')).checked){inspectionNote(site.squares_fixed?'Tick “1 km comparison squares” to compare this site with existing repeaters.':'Coverage overlay hidden.');$('compareStatus').textContent=site.squares_fixed?'Comparison squares are off.':'';return}
      const {area,cellSize}=compareBoundary(site);
      const payload=buildAssessment(area,[site.lat,site.lon],site.height_m);
      payload.cell_size_m=cellSize;
@@ -409,13 +453,40 @@ function meshcoreRfAssessmentNotice(result) {
      lastCoverageResult=result;drawCompareCoverage(result);
    }catch(err){if(version===coverageVersion){$('compareStatus').textContent='Comparison unavailable: '+err.message;inspectionNote('RF inspection unavailable: '+err.message,true)}}
  }
-  $('showSiteCoverage').onchange=()=>{++inspectionId;clearCompareLayers();updateCompareVisibility();if(selectedSite){const site=selectedSite;inspect(site);inspectBackhaul(site,inspectionId)}else inspectionNote('Coverage overlay hidden.');};
+  $('showDrivenSquares').onchange=drawDriven;
+  $('showCompareSquares').onchange=()=>{clearCompareLayers();if(selectedSite)inspect(selectedSite)};
+  $('plannerSiteType').addEventListener('change',settingsChanged);
+  siteHeatmap.strengthSlider($('plannerStrength'));
+  $('showSiteCoverage').onchange=()=>{if(selectedSite?.squares_fixed){void showPicture(selectedSite);return}++inspectionId;clearCompareLayers();updateCompareVisibility();if(selectedSite){const site=selectedSite;inspect(site);inspectBackhaul(site,inspectionId)}else inspectionNote('Coverage overlay hidden.');};
  // Results belong to the settings they were calculated with.
- for(const id of ['candidateGain','maxCandidateHeight'])$(id).addEventListener('change',()=>{
+ for(const id of ['candidateGain','maxCandidateHeight'])$(id).addEventListener('change',settingsChanged);
+ function settingsChanged(){
   if(!running&&!siteMarkers.size)return;
   clearResults();$('plannerStatus').hidden=false;
   note('Settings changed. Find locations again to update the recommendations.');status('Settings changed. Find locations again.');
- });
+ }
+ function showSignalPlan(report,sites){
+  signalReport=report;drawDriven();
+  const s=report.summary,weak=s.weak+s.silent,basis=report.extra_loss_basis;
+  $('plannerTechnicalSummary').textContent=s.driven+' squares driven in the last 180 days ('+s.good+' good, '+s.weak+' weak, '+s.silent+' silent) · '+s.places_considered+' high points modelled · predictions reduced by '+report.extra_loss_db+' dB '+(basis?'measured at '+basis.slice(0,3).join(', '):'(assumed: too few surveyed repeaters here)')+(s.complete?'':' · time limit reached, so some places were not checked');
+  for(const site of sites){
+   const pin=L.marker([site.lat,site.lon],{icon:L.divIcon({className:'',html:'<div class="c3-ranked-pin">'+Number(site.rank)+'</div>',iconSize:[26,26],iconAnchor:[13,13]})}).bindPopup(signalSitePopup(site),{maxWidth:250,autoPanPaddingTopLeft:[12,85]}).addTo(pins);
+   siteMarkers.set(Number(site.rank),pin);pin.on('click',()=>selectSite(site));
+   const row=document.createElement('button');row.type='button';row.className='c3-site';row.dataset.rank=String(site.rank);row.setAttribute('aria-pressed','false');
+   const title=document.createElement('strong');title.textContent='#'+site.rank+' · good signal in '+site.squares_fixed+' weak squares';
+   const detail=document.createElement('small');detail.textContent=site.lat.toFixed(5)+', '+site.lon.toFixed(5)+' · '+site.height_m+' m antenna, ground '+site.ground_m+' m';
+   const link=document.createElement('small');link.textContent=linkText(site)+' (predicted)';
+   row.append(title,detail,link);row.onclick=()=>{pin.openPopup();selectSite(site)};$('c3PlannerSites').append(row);
+  }
+  if(sites.length){
+   note('Together these sites should give good signal in '+Math.min(weak,s.fixed)+' of the '+weak+' weak squares you have driven. Places you have not driven are not counted. Check access and permission before planning a site.');
+   labMap.fitBounds(L.latLngBounds(report.squares.filter(q=>q.fixed_by).flatMap(q=>[[q.bounds[0],q.bounds[1]],[q.bounds[2],q.bounds[3]]]).concat(sites.map(x=>[x.lat,x.lon]))).pad(.1),{maxZoom:13});
+   status(sites.length+(sites.length===1?' location':' locations')+' ready.');$('plannerStatus').hidden=true;void selectSite(sites[0]);
+  }else{
+   note(!s.driven?'No drives in this area in the last 180 days. Drive it with WarDriver first, so the planner knows where signal is weak.':!weak?'Every square you have driven here already has good signal.':'There are '+weak+' weak squares here, but no single place would fix at least two of them. Try a taller antenna or a wider area.',true);
+   status('No sites suggested; see the explanation in Candidates.',true);
+  }
+ }
  $('planButton').onclick=async()=>{
   if(!bounds||running)return;
   const version=++runId;running=true;$('planButton').disabled=true;clearResults();const current=runId;
@@ -424,11 +495,17 @@ function meshcoreRfAssessmentNotice(result) {
    const payload={planning:planning(area),assessment:buildAssessment(area,center,num('maxCandidateHeight'))};
    await loadPlannerDirectory();drawExistingRepeaters();
    note('Calculating terrain and RF assessments across the selected area…');status('Finding repeater locations…');
-   const response=await fetch('/api/lab/plan/c3',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
-   const report=await response.json();if(current!==runId)return;
+   let response=await fetch('/api/lab/plan/signal',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({area,height:num('maxCandidateHeight'),gain:num('candidateGain'),site_type:$('plannerSiteType').value})});
+   let report=await response.json();if(current!==runId)return;
+   // Servers without the native radio engine keep the earlier planner.
+   if(report.code==='native_required'){
+    response=await fetch('/api/lab/plan/c3',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+    report=await response.json();if(current!==runId)return;
+   }
    if(!response.ok)throw Error(report.detail||report.error||'Planner HTTP '+response.status);
    const sites=Array.isArray(report.recommendations)?report.recommendations:[];
-   if(report.network_aware){networkReport=report.network_aware;compareOverride=false;compareSelected.clear();evidenceSelected.clear();for(const id of networkReport.selected_ids||[]){if(/^[0-9a-f]{64}$/.test(id)&&evidenceSelected.size<MAX_COMPARE_SELECTED){evidenceSelected.add(id);compareSelected.add(id);}}renderCompareRepeaterList();$('compareShowWardrive').checked=true;drawCompareWardrive();}
+   if(report.network_aware){networkReport=report.network_aware;compareOverride=false;compareSelected.clear();evidenceSelected.clear();for(const id of networkReport.selected_ids||[]){if(/^[0-9a-f]{64}$/.test(id)&&evidenceSelected.size<MAX_COMPARE_SELECTED){evidenceSelected.add(id);compareSelected.add(id);}}renderCompareRepeaterList();if(!report.squares){$('compareShowWardrive').checked=true;drawCompareWardrive()}}
+   if(report.squares){showSignalPlan(report,sites);return}
    const summary=report.assessment_summary||{};
    const evidenceWarning=(report.reception_context_summary?.sampled?' · Nearby evidence is sampled and incomplete.':'')+(report.reception_context_summary?.status==='unavailable'?' · Nearby evidence unavailable.':'')+(report.observation_sampling?.sampled?' · Partial wardriving sample; unsampled areas are unknown.':'')+(report.current_evidence?.stale_cells?' · '+report.current_evidence.stale_cells+' stale survey cells excluded.':'')+(report.current_evidence?.insufficient_recent_cells?' · '+report.current_evidence.insufficient_recent_cells+' cells have insufficient recent evidence.':'');
    const weighted=sites.reduce((s,x)=>s+(Number(x.weighted_marginal_area_m2_equivalent)||0),0);
@@ -658,7 +735,7 @@ function meshcoreRfAssessmentNotice(result) {
   }requestAnimationFrame(()=>map.invalidateSize());
  };
  for(const [id,getLayer] of toggles)$(id).onchange=()=>{if(map){const layer=getLayer();if($(id).checked)layer.addTo(map);else layer.remove();}};
- $('manualSiteType').onchange=()=>showHeat();
+ $('manualSiteType').onchange=()=>showHeat();siteHeatmap.strengthSlider($('manualSiteStrength'));
  // A picture belongs to the height and antenna it was calculated with.
  for(const id of ['manualSiteHeight','manualSiteGain'])$(id).addEventListener('change',()=>{
   if(!point||(!busy&&!assessed))return;
@@ -673,9 +750,9 @@ function meshcoreRfAssessmentNotice(result) {
  // Redraw from values already on the page, so switching options is instant.
  function showHeat(){
   if(!heat)return;
-  const {data,grid}=heat,b=data.bounds,type=$('manualSiteType').value,basis=data.site_types?.[type];
+  const {data,grid}=heat,type=$('manualSiteType').value,basis=data.site_types?.[type];
   heat.layer?.remove();heat.legend?.remove();
-  heat.layer=L.imageOverlay(siteHeatmap.paint(data,grid,type),[[b.south,b.west],[b.north,b.east]],{interactive:false}).addTo(map);
+  heat.layer=siteHeatmap.overlay(map,data,grid,type);
   const area=siteHeatmap.summary(data,grid,type),box=$('manualSiteCoverage');box.replaceChildren();
   heat.legend=siteHeatmap.legend(area.adjusted,area.missing_share>.01).addTo(map);heat.ring.addTo(map);
   const km2=n=>Math.round(n).toLocaleString()+' km²';
