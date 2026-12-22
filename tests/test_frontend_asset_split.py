@@ -59,7 +59,6 @@ def test_reconstructed_contract_source_has_full_logic():
     text = combined_source()
     # Preserve the runtime reconstruction contract, not an obsolete exact SHA.
     assert '<style>' in text and 'id="coveragePeriod"' in text
-    assert 'id="showOtherEvidence"' in text
     for name in SCRIPTS:
         assert (ROOT / 'static/js' / name).read_text() in text
     assert "fetch('/api/lab/plan/c3'" in text

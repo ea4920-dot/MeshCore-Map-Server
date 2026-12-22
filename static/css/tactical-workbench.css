@@ -332,13 +332,16 @@ p { margin: 0 0 12px; }
 #mapView .coverage-evidence-toolbar { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; gap:8px; }
 #mapView .coverage-evidence-toolbar > label:first-child { color:var(--muted); }
 #coveragePeriod { width:100%; min-width:0; }
-#mapView .coverage-evidence-toolbar .coverage-evidence-toggle { grid-column:1 / -1; display:flex; align-items:center; gap:8px; white-space:normal; }
 #coverageEvidenceSummary { grid-column:1 / -1; color:var(--cyan); font:500 11px/1.4 var(--font-mono); overflow-wrap:anywhere; }
 #mapView .coverage-evidence-toolbar .hint { grid-column:1 / -1; margin:0; }
+#mapView .inspector > .toolbar { flex-shrink: 0; }
 #mapView .choice .swatch, #mapView .chip .swatch { border:1px solid var(--canvas); box-shadow:0 0 0 1px #64748B; }
 
 /* Heard repeaters: short-ID tags and zoomed-out groups (MeshMapper-style) */
 .rp-tag { position: absolute; transform: translate(-50%, -50%); display: inline-block; padding: 3px 7px; border-radius: 9px; border: 2px solid #0b0c12; background: #fbbf24; color: #0b0c12; font: 700 12px/1.1 ui-monospace, 'JetBrains Mono', monospace; letter-spacing: .02em; white-space: nowrap; box-shadow: 0 1px 4px rgba(0,0,0,.45); cursor: pointer; }
+/* Sits above its position, so it does not hide the receptions around it. */
+.rp-tag--chosen { transform: translate(-50%, calc(-100% - 9px)); border-color: var(--chosen); }
+.rp-tag--chosen::after { content: ''; position: absolute; left: 50%; top: 100%; width: 3px; height: 9px; margin-left: -1.5px; background: var(--chosen); }
 .rp-tag--eligible { border-color: #fff; }
 .rp-tag--confirmed { background: var(--ok); }
 .rp-cluster { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border-radius: 50%; background: #1a1c28; border: 3px solid #e2489c; color: #f5f5fa; box-shadow: 0 1px 6px rgba(0,0,0,.5); cursor: pointer; }

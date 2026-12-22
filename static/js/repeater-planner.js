@@ -75,20 +75,20 @@ function meshcoreRfAssessmentNotice(result) {
  };}
  function planning(area){return {area,candidate_height_m:num('maxCandidateHeight'),existing_height_m:UK_RADIO.existing_height_m,max_radius_km:UK_RADIO.search_radius_km,recommendation_count:5,grid_size:11,radio_frequency_mhz:UK_RADIO.frequency_mhz,fresnel_clearance_fraction:0.6};}
  function km2(n){return Number.isFinite(n)?(n/1e6).toFixed(2)+' km²':'unresolved'}
- // D4: contextual reception near candidate coordinates, NOT candidate RF proof.
+ // Contextual reception near candidate coordinates, NOT candidate RF proof.
  function d4ContextText(site){
   const c=site.reception_context;
   if(!c||c.evidence_quality==='unavailable')return 'nearby reception context unavailable';
   const labels={
    repeated_recent_reception:'repeated recent nearby receiver receptions',
    limited_recent_survey_evidence:'limited recent nearby receiver receptions',
-   recent_legacy_or_unidentified_survey:'recent legacy nearby receiver receptions',
+   recent_legacy_or_unidentified_survey:'recent nearby receiver receptions',
    historical_reception_only:'historical nearby receiver receptions',
    no_spatially_qualified_reception:'no GPS-qualified reception in supplied scan (unknown)'
   };
   return (labels[c.evidence_quality]||'nearby reception evidence unknown')+
    ' · '+(Number(c.recent_packet_count)||0)+' recent packets · '+
-   (Number(c.recent_distinct_d1_surveys)||0)+' D1 surveys · NOT proposed-site RF proof';
+   (Number(c.recent_distinct_d1_surveys)||0)+' separate drives · NOT proposed-site RF proof';
  }
  function inspectionBounds(site){
   // A 20 km by 20 km footprint fits the RF engine's 1000-cell cap at 1 km.
@@ -224,15 +224,15 @@ function meshcoreRfAssessmentNotice(result) {
     inspectionNote(compareSelected.size?drawn+' modelled comparison cells displayed. Existing, proposed and crossover are conditional; backhaul and actual reception unverified.':drawn+' '+(result.grid?.cell_size_m===1000?'local 1 km RF pass cells displayed (up to 10 km from site).':'modelled RF pass cells displayed within the assessed boundary.')+' Existing coverage unknown; backhaul and actual reception unverified.');
     updateCompareVisibility();
   }
-  // The Coverage Map's 7/30-day and D1 visibility filters are display-only.
+  // The Coverage Map's period filter is display-only.
   // Keep the planner's contextual WarDriven overlay on an independent lifetime
-  // sample. Neither overlay is the actual C3 ranking input selection.
+  // sample. Neither overlay is the actual ranking input selection.
   let plannerWardrivePoints=[],plannerWardriveLoaded=false,plannerWardriveLoading=false;
   async function loadPlannerWardriveEvidence(){
     if(plannerWardriveLoaded||plannerWardriveLoading)return;
     plannerWardriveLoading=true;
     try{
-      const response=await fetch('/api/coverage?period=all&d1_only=0',{cache:'no-store'});
+      const response=await fetch('/api/coverage?period=all',{cache:'no-store'});
       if(!response.ok)throw Error('HTTP '+response.status);
       const data=await response.json();
       plannerWardrivePoints=Array.isArray(data.points)?data.points:[];
@@ -387,7 +387,7 @@ function meshcoreRfAssessmentNotice(result) {
   const version=++inspectionId;
    selectedSite=site;renderCompareRepeaterList();drawCompareWardrive();document.querySelectorAll('.c3-site').forEach(x=>x.setAttribute('aria-pressed',String(Number(x.dataset.rank)===site.rank)));
   labMap.setView([site.lat,site.lon],Math.max(labMap.getZoom(),12));
-  // Each inspection uses the selected site's own height and C3 rank.
+  // Each inspection uses the selected site's own height and rank.
   inspect(site);inspectBackhaul(site,version);
  }
   async function inspect(site){
@@ -410,6 +410,12 @@ function meshcoreRfAssessmentNotice(result) {
    }catch(err){if(version===coverageVersion){$('compareStatus').textContent='Comparison unavailable: '+err.message;inspectionNote('RF inspection unavailable: '+err.message,true)}}
  }
   $('showSiteCoverage').onchange=()=>{++inspectionId;clearCompareLayers();updateCompareVisibility();if(selectedSite){const site=selectedSite;inspect(site);inspectBackhaul(site,inspectionId)}else inspectionNote('Coverage overlay hidden.');};
+ // Results belong to the settings they were calculated with.
+ for(const id of ['candidateGain','maxCandidateHeight'])$(id).addEventListener('change',()=>{
+  if(!running&&!siteMarkers.size)return;
+  clearResults();$('plannerStatus').hidden=false;
+  note('Settings changed. Find locations again to update the recommendations.');status('Settings changed. Find locations again.');
+ });
  $('planButton').onclick=async()=>{
   if(!bounds||running)return;
   const version=++runId;running=true;$('planButton').disabled=true;clearResults();const current=runId;
@@ -424,7 +430,7 @@ function meshcoreRfAssessmentNotice(result) {
    const sites=Array.isArray(report.recommendations)?report.recommendations:[];
    if(report.network_aware){networkReport=report.network_aware;compareOverride=false;compareSelected.clear();evidenceSelected.clear();for(const id of networkReport.selected_ids||[]){if(/^[0-9a-f]{64}$/.test(id)&&evidenceSelected.size<MAX_COMPARE_SELECTED){evidenceSelected.add(id);compareSelected.add(id);}}renderCompareRepeaterList();$('compareShowWardrive').checked=true;drawCompareWardrive();}
    const summary=report.assessment_summary||{};
-   const evidenceWarning=(report.reception_context_summary?.sampled?' · D4 nearby evidence is sampled and incomplete.':'')+(report.reception_context_summary?.status==='unavailable'?' · D4 nearby evidence unavailable.':'')+(report.observation_sampling?.sampled?' · Partial wardriving sample; unsampled areas are unknown.':'')+(report.current_evidence?.stale_cells?' · '+report.current_evidence.stale_cells+' stale survey cells excluded.':'')+(report.current_evidence?.insufficient_recent_cells?' · '+report.current_evidence.insufficient_recent_cells+' cells have insufficient recent evidence.':'');
+   const evidenceWarning=(report.reception_context_summary?.sampled?' · Nearby evidence is sampled and incomplete.':'')+(report.reception_context_summary?.status==='unavailable'?' · Nearby evidence unavailable.':'')+(report.observation_sampling?.sampled?' · Partial wardriving sample; unsampled areas are unknown.':'')+(report.current_evidence?.stale_cells?' · '+report.current_evidence.stale_cells+' stale survey cells excluded.':'')+(report.current_evidence?.insufficient_recent_cells?' · '+report.current_evidence.insufficient_recent_cells+' cells have insufficient recent evidence.':'');
    const weighted=sites.reduce((s,x)=>s+(Number(x.weighted_marginal_area_m2_equivalent)||0),0);
    $('plannerTechnicalSummary').textContent=sites.length+' recommended sites · '+km2(weighted)+'-equivalent evidence-weighted modelled coverage (may include unverified local alternatives) · screening grid '+(report.screening_cell_size_m||1000)+' m · '+(summary.incomplete?.length||0)+' incomplete, '+(summary.skipped?.length||0)+' skipped options. Final 1 km inspection is local to each selected site.'+evidenceWarning;
    note(sites.length+' recommended locations. '+((summary.incomplete?.length||summary.skipped?.length)?'Some locations could not be fully assessed. ':'')+'Predictions are not field verified.');
@@ -495,8 +501,8 @@ function meshcoreRfAssessmentNotice(result) {
   const count=e?.likely_packet_count??r.likely_count??0;
   el('d2Evidence').textContent=!state.loaded
    ? `${count} likely receptions shown · eligibility not checked`
-   : e?`${e.independent_d1_survey_count} independent D1 surveys · ${e.likely_packet_count} likely packets · ${e.eligibility_state}`
-   :'Historical heard evidence · no qualifying D1 survey evidence';
+   : e?`${e.independent_d1_survey_count} separate drives · ${e.likely_packet_count} likely packets · ${e.eligibility_state}`
+   :'Historical heard evidence · no drives that qualify yet';
   const publishedLat=e?.published_lat??r.lat,publishedLon=e?.published_lon??r.lon;
   el('d2Published').textContent=`Published directory position: ${publishedLat??'unknown'}, ${publishedLon??'unknown'} (approximate)`;
   el('d2LocationStatus').textContent=confirmed?'Location confirmed by user; RF link not verified.':'Physical location not confirmed.';
@@ -538,7 +544,7 @@ function meshcoreRfAssessmentNotice(result) {
   if(!el('d2HeardLayer').checked)return;
   const shown=new Map();
   for(const r of heardRows){if(selectedKeys.size&&!selectedKeys.has(r.public_key))continue;shown.set(r.public_key,r)}
-  // D2-only heard repeaters may be absent from the bounded reception sample.
+  // Heard repeaters from the eligibility check may be absent from the bounded reception sample.
   // Never show directory-only or confirmed-only records without packet evidence.
   if(!selectedKeys.size&&!el('session').value&&state.loaded){
    for(const e of state.rows.values()){
@@ -564,7 +570,8 @@ function meshcoreRfAssessmentNotice(result) {
   const groups=[],radius=44,clusterBelowZoom=12,zoom=map.getZoom();
   for(const x of items){
    const pt=map.project([x.lat,x.lon],zoom);
-   const g=zoom<clusterBelowZoom&&groups.find(g=>g.pt.distanceTo(pt)<radius);
+   // Chosen repeaters are always labelled individually, never grouped.
+   const g=!selectedKeys.size&&zoom<clusterBelowZoom&&groups.find(g=>g.pt.distanceTo(pt)<radius);
    if(g)g.members.push(x);else groups.push({pt,members:[x]});
   }
   for(const g of groups){
@@ -581,7 +588,7 @@ function meshcoreRfAssessmentNotice(result) {
    }
    const x=g.members[0],id=shortId(String(x.r.public_key||'').toUpperCase()),kind=status(x);
    const label=(x.confirmed?'✓ ':'')+id;
-   const marker=L.marker([x.lat,x.lon],{icon:L.divIcon({className:'',html:'<span class="rp-tag rp-tag--'+kind+'">'+escapeHTML(label)+'</span>',iconSize:null,iconAnchor:[0,0]}),
+   const marker=L.marker([x.lat,x.lon],{icon:L.divIcon({className:'',html:'<span class="rp-tag rp-tag--'+kind+(selectedKeys.size?' rp-tag--chosen" style="--chosen:'+repeaterColor(x.r.public_key):'')+'">'+escapeHTML(label)+'</span>',iconSize:null,iconAnchor:[0,0]}),
     title:(x.r.name||id)+' ('+id+')',keyboard:true});
    marker.bindPopup(popupFor(x.r,x.e)).addTo(layer);
    if(x.confirmed&&validPoint(x.r.lat,x.r.lon)&&(x.r.lat!==x.lat||x.r.lon!==x.lon)){
@@ -637,7 +644,7 @@ function meshcoreRfAssessmentNotice(result) {
 
 (()=>{
  const $=id=>document.getElementById(id);
- let map, marker, point, wide, near, detailLayer, linkLayer, heat, generation=0, busy=false;
+ let map, marker, point, wide, near, detailLayer, linkLayer, heat, generation=0, busy=false, assessed=false;
  const text=(id,value)=>$(id).textContent=value;
  const toggles=[['manualSiteWide',()=>wide],['manualSiteNear',()=>near],['manualSiteDetail',()=>detailLayer],['manualSiteLinks',()=>linkLayer]];
  $('manualSiteTab').onclick=()=>{
@@ -652,10 +659,16 @@ function meshcoreRfAssessmentNotice(result) {
  };
  for(const [id,getLayer] of toggles)$(id).onchange=()=>{if(map){const layer=getLayer();if($(id).checked)layer.addTo(map);else layer.remove();}};
  $('manualSiteType').onchange=()=>showHeat();
+ // A picture belongs to the height and antenna it was calculated with.
+ for(const id of ['manualSiteHeight','manualSiteGain'])$(id).addEventListener('change',()=>{
+  if(!point||(!busy&&!assessed))return;
+  generation++;clearResults();text('manualSiteResults','');text('manualSiteDiagnostics','');
+  text('manualSiteStatus','Settings changed. Assess the location again.');
+ });
  function clearResults(){
   for(const layer of [wide,near,detailLayer,linkLayer])layer.clearLayers();
   if(heat){heat.layer?.remove();heat.ring.remove();heat.legend.remove();heat=null}
-  $('manualSiteCoverage').replaceChildren();
+  $('manualSiteCoverage').replaceChildren();assessed=false;
  }
  // Redraw from values already on the page, so switching options is instant.
  function showHeat(){
@@ -706,6 +719,6 @@ function meshcoreRfAssessmentNotice(result) {
    const complete=r.coverage?.status==='available'&&r.local_coverage?.status==='available';
    text('manualSiteStatus',heatStatus+(complete?'Repeater comparison ready.':'The comparison with existing repeaters is only partly complete'+(notices.length?': '+notices.join('; '):'')+'.'));
    if(!heat&&map.getZoom()<10)map.setView(point,10);
-  }catch(e){if(token===generation)text('manualSiteStatus',heatStatus+'Repeater comparison failed: '+e.message);}finally{busy=false;$('manualSiteRun').disabled=!point;}
+  }catch(e){if(token===generation)text('manualSiteStatus',heatStatus+'Repeater comparison failed: '+e.message);}finally{busy=false;if(token===generation)assessed=true;$('manualSiteRun').disabled=!point;}
  };
 })();

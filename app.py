@@ -1132,7 +1132,7 @@ def d2_confirm_location():
     eligible = {r['public_key'] for r in report['repeaters']
                 if r['eligible_for_location_confirmation']}
     if location['public_key'] not in eligible:
-        return jsonify(error='Not eligible: two independent recent D1 surveys with unique likely last-hop evidence required'), 409
+        return jsonify(error='Not eligible: two separate recent drives with unique likely last-hop evidence required'), 409
     with connect() as c:
         exists = c.execute('SELECT 1 FROM repeaters WHERE public_key=?',
                            (location['public_key'],)).fetchone()
