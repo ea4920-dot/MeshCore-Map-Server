@@ -4,7 +4,7 @@ Part of [kingnode.uk](https://kingnode.uk). Formerly *MeshCore Map Server*.
 
 ## Map display (v0.9.0)
 
-- kingnode.uk look: lower-case kingnode name and three-node mark, `#0b0c12` background, purple–pink–orange gradient for primary buttons, `#c084fc` accent. The planner's green (clear / modelled pass) and red (blocked) keep their meaning.
+- kingnode.uk look: lower-case kingnode name and contour-ring mark (same artwork as kingnode.uk), `#0b0c12` background, purple–pink–orange gradient for primary buttons, `#c084fc` accent. The planner's green (clear / modelled pass) and red (blocked) keep their meaning.
 - Reception dots: one dot per measured GPS/RSSI sample. Zoomed out, samples closer than about 4 screen pixels merge into one dot (mean RSSI). Dots do **not** predict unsurveyed coverage. (The former Heatmap / Both layers were removed.)
 - Heard repeaters are labelled with the shortest unique public-key prefix (1–3 bytes, e.g. `D2`, `4A69`). Below zoom 12, nearby repeaters group into a numbered circle; tap it to zoom in.
 - Coverage confidence can use 1 km, 500 m or 250 m squares. Each check stays within the same 200-square budget, so smaller squares cover a smaller area (10, 6 or 3 km across).
