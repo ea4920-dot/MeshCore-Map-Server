@@ -8,8 +8,8 @@ const d3ConfidenceLayer=L.layerGroup().addTo(map);
 // SVG, not canvas: the canvas renderer leaves hairline artefacts between small filled cells.
 const d3Renderer=L.svg({padding:.3});
 const canvas=L.canvas({padding:.3});
-let allPoints=[],heard=[],requestVersion=0,firstLoad=true;
-const selected=new Set(),MAX_SELECTED=8;
+let allPoints=[],heard=[],requestVersion=0,loading=false,firstLoad=true;
+const selected=new Set(),known=new Map(),MAX_SELECTED=8;
 // Eight clearly different colours, one per selected repeater. The overlap ring
 // colour is deliberately not one of them.
 const palette=['#2563EB','#F59E0B','#10B981','#7C3AED','#DC2626','#22D3EE','#A3E635','#92400E'];
@@ -25,7 +25,7 @@ function repeaterColor(key){
 }
 // Two repeaters can share a name, so add the start of the ID when they do.
 function displayName(r){
- const twins=heard.filter(x=>x.name===r.name);if(twins.length<2)return r.name;
+ const twins=[...known.values()].filter(x=>x.name===r.name);if(twins.length<2)return r.name;
  let n=4;while(n<12&&twins.some(x=>x!==r&&x.public_key.slice(0,n)===r.public_key.slice(0,n)))n+=2;
  return r.name+' ('+r.public_key.slice(0,n).toUpperCase()+')';
 }
@@ -33,15 +33,16 @@ function displayName(r){
 function opacity(rssi){return .7+(Math.max(-125,Math.min(-80,rssi))+125)/45*.3}
 function escapeHTML(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function evidenceLabel(p){const by=p.match_method==='location'?' (ID and distance)':p.match_method==='id'?' (unique ID)':'';return p.evidence+by}
-function cellSize(){const z=map.getZoom();return z>=15?.00045:z>=12?.001:z>=9?.004:.016}
+// Fixed squares of about 100 m, so totals do not change with zoom.
+const CELL_LAT=.0009,CELL_LON=.00145;
 function render(){
  dotLayer.clearLayers();overlapLayer.clearLayers();repeaterLayer.clearLayers();
  const points=allPoints.filter(p=>Number.isFinite(p.rssi)&&(!selected.size||selected.has(p.repeater_key)));
- const cellDeg=cellSize(),cells=new Map();
+ const cells=new Map();
  for(const p of points){
-  const key=Math.floor(p.lat/cellDeg)+','+Math.floor(p.lon/cellDeg);
-  let c=cells.get(key);if(!c){c={lat:0,lon:0,sum:0,count:0,d1Count:0,otherCount:0,perRepeater:new Map()};cells.set(key,c)}
-  c.lat+=p.lat;c.lon+=p.lon;c.sum+=p.rssi;c.count++;if(p.d1_tagged)c.d1Count++;else c.otherCount++;
+  const key=Math.floor(p.lat/CELL_LAT)+','+Math.floor(p.lon/CELL_LON);
+  let c=cells.get(key);if(!c){c={lat:0,lon:0,sum:0,count:0,perRepeater:new Map()};cells.set(key,c)}
+  c.lat+=p.lat;c.lon+=p.lon;c.sum+=p.rssi;c.count++;
   if(p.repeater_key){let x=c.perRepeater.get(p.repeater_key);if(!x){x={sum:0,count:0};c.perRepeater.set(p.repeater_key,x)}x.sum+=p.rssi;x.count++}
  }
  // Receptions are drawn as dots. Points closer together than ~4 screen pixels
@@ -49,17 +50,17 @@ function render(){
  // readable; zoomed in, every reception has its own dot.
  const dotDeg=4*360/(256*Math.pow(2,map.getZoom())),dots=new Map();
  for(const p of points){
-  const key=Math.floor(p.lat/dotDeg)+','+Math.floor(p.lon/dotDeg)+','+(p.d1_tagged?1:0)+','+(selected.size?p.repeater_key:'');
+  const key=Math.floor(p.lat/dotDeg)+','+Math.floor(p.lon/dotDeg)+','+(selected.size?p.repeater_key:'');
   const d=dots.get(key);
   if(d){d.lat+=p.lat;d.lon+=p.lon;d.sum+=p.rssi;d.count++;continue}
   dots.set(key,{lat:p.lat,lon:p.lon,sum:p.rssi,count:1,first:p});
  }
  for(const d of dots.values()){
   const p=d.first,avg=d.sum/d.count;
-  const tint=!p.d1_tagged?'#A78BFA':selected.size?repeaterColor(p.repeater_key):color(avg);
+  const tint=selected.size?repeaterColor(p.repeater_key):color(avg);
   const popup=d.count===1
-   ?'RSSI: '+p.rssi+' dBm<br>SNR: '+(p.snr??'--')+' dB<br>Survey: '+(p.d1_tagged?'D1-tagged GPS':'Other / legacy')+'<br>Evidence: '+escapeHTML(evidenceLabel(p))+'<br>Hash width: '+(p.hash_width??'--')+' bytes<br>Time: '+escapeHTML(p.ts||'--')
-   :d.count+' receptions here<br>Mean RSSI: '+avg.toFixed(1)+' dBm<br>Survey: '+(p.d1_tagged?'D1-tagged GPS':'Other / legacy')+'<br>Zoom in to see each reception.';
+   ?'RSSI: '+p.rssi+' dBm<br>SNR: '+(p.snr??'--')+' dB<br>Evidence: '+escapeHTML(evidenceLabel(p))+'<br>Hash width: '+(p.hash_width??'--')+' bytes<br>Time: '+escapeHTML(p.ts||'--')
+   :d.count+' receptions here<br>Mean RSSI: '+avg.toFixed(1)+' dBm<br>Zoom in to see each reception.';
   L.circleMarker([d.lat/d.count,d.lon/d.count],{radius:selected.size?4:3,color:'#101820',fillColor:tint,fillOpacity:selected.size?opacity(avg):.8,weight:1.25,renderer:canvas})
    .bindPopup(popup).addTo(dotLayer);
  }
@@ -70,17 +71,17 @@ function render(){
    overlaps++;
    if($('overlap').checked){
     const lat=c.lat/c.count,lon=c.lon/c.count;
-    const names=[...c.perRepeater.keys()].map(key=>{const r=heard.find(x=>x.public_key===key);return r?displayName(r):key.slice(0,8)});
+    const names=[...c.perRepeater.keys()].map(key=>{const r=known.get(key);return r?displayName(r):key.slice(0,8)});
     // Cells can be smaller than a ring on screen, so do not stack rings.
     const at=map.project([lat,lon]);
     if(rings.some(other=>other.distanceTo(at)<OVERLAP_SPACING_PX))continue;
     rings.push(at);
     L.circleMarker([lat,lon],{radius:8,color:OVERLAP_COLOR,weight:2,fill:false,renderer:canvas})
-     .bindPopup('Observed overlap: '+c.perRepeater.size+' repeaters in this sampled cell.<br>'+names.map(escapeHTML).join('<br>')+'<br>Not a predicted coverage area.').addTo(overlapLayer);
+     .bindPopup('Observed overlap: '+c.perRepeater.size+' repeaters heard within about 100 m.<br>'+names.map(escapeHTML).join('<br>')+'<br>Not a predicted coverage area.').addTo(overlapLayer);
    }
   }
  }
- // Heard-only markers: D2 augments the existing reception map, never the planner.
+ // Heard-only markers; location confirmations never change the planner.
  if(window.d2MapUI)window.d2MapUI.renderMarkers(repeaterLayer,heard,selected);
  else for(const r of heard){
   if(selected.size&&!selected.has(r.public_key))continue;
@@ -89,17 +90,18 @@ function render(){
    .bindPopup(escapeHTML(r.name)+'<br>Likely last-hop reception (not verified)').addTo(repeaterLayer);
  }
  const avg=points.length?(points.reduce((s,p)=>s+p.rssi,0)/points.length).toFixed(1):'--';
- $('summary').textContent=points.length+' RX · '+cells.size+' sampled cells · mean '+avg+' dBm';
- $('overlapCount').textContent=selected.size>1?overlaps+' observed overlap cells':'';
+ $('summary').textContent=points.length+' receptions in '+cells.size+' squares (100 m) · average '+avg+' dBm';
+ $('overlapCount').textContent=selected.size>1?overlaps+' squares heard two or more chosen repeaters':'';
 }
 function renderSelected(){
  const container=$('selected');container.replaceChildren();
  if(!selected.size){const t=document.createElement('span');t.className='muted';t.textContent='All receptions (no repeater filter)';container.appendChild(t)}
  for(const key of selected){
-  const r=heard.find(x=>x.public_key===key);if(!r)continue;
+  const r=known.get(key);if(!r)continue;
+  const missing=!heard.some(x=>x.public_key===key);
   const chip=document.createElement('span');chip.className='chip';
   const dot=document.createElement('span');dot.className='swatch';dot.style.background=repeaterColor(key);
-  const label=document.createElement('span');label.textContent=displayName(r);
+  const label=document.createElement('span');label.textContent=displayName(r)+(missing?' · none here':'');
   const remove=document.createElement('button');remove.type='button';remove.textContent='×';remove.setAttribute('aria-label','Remove '+r.name);remove.onclick=()=>toggle(key);
   chip.append(dot,label,remove);container.appendChild(chip);
  }
@@ -124,29 +126,59 @@ function toggle(key){
  else{selected.add(key);$('limitNote').textContent=''}
  renderSelected();renderChoices();render();
 }
-async function load(){
- const version=++requestVersion;$('status').textContent='Loading...';
+async function load({background=false}={}){
+ const version=++requestVersion;loading=true;if(!background)$('status').textContent='Loading...';
  try{
   const sid=$('session').value,q=new URLSearchParams();if(sid)q.set('session',sid);
-  q.set('period',$('coveragePeriod').value);q.set('d1_only',$('showOtherEvidence').checked?'0':'1');
+  q.set('period',$('coveragePeriod').value);
   const res=await fetch('/api/coverage?'+q.toString(),{cache:'no-store'});
   if(!res.ok)throw Error('Coverage API returned HTTP '+res.status);
-  const data=await res.json();if(version!==requestVersion)return;
+  const data=await res.json();if(version!==requestVersion)return false;
   allPoints=data.points;heard=data.heard_repeaters;
-  for(const key of [...selected])if(!heard.some(r=>r.public_key===key))selected.delete(key);
+  for(const r of heard)known.set(r.public_key,r);
+  // Chosen repeaters stay chosen, even if this period or drive has none of their receptions.
   renderSelected();if(!$('choices').hidden)renderChoices();
-  $('status').textContent=data.shown+' receptions · '+heard.length+' heard repeaters'+(data.capped?' · sample limit':'');
-  const f=data.evidence_filter;
-  const id=data.identification,identified=id?' · '+(id.by_id+id.by_location)+' matched to a repeater':'';
-  $('coverageEvidenceSummary').textContent=f?f.d1_tagged_gps_receptions+' D1-tagged GPS receptions · '+f.other_receptions+' other / legacy'+identified+(f.limited?' · display capped':''):'Evidence summary unavailable';
-  $('notice').textContent=data.directory_count?'D1-tagged GPS evidence is not necessarily C3 ranking input. Likely last-hop is estimated. Sampled cells do not imply continuous coverage.':'No server repeater directory imported yet. Reception dots remain available; ask the server administrator to import the type-2 directory.';
-   render();
-   // Planner context is independently loaded; do not couple it to map filters.
-   if(firstLoad&&allPoints.length){map.fitBounds(L.latLngBounds(allPoints.map(p=>[p.lat,p.lon])).pad(.08));firstLoad=false}
- }catch(err){if(version===requestVersion)$('status').textContent=err.message}
+  $('status').textContent=data.shown+' receptions · '+heard.length+' heard repeaters'+(data.capped?' · newest only':'');
+  const id=data.identification;
+  $('coverageEvidenceSummary').textContent=data.shown+' receptions'+(id?' · '+(id.by_id+id.by_location)+' matched to a repeater':'')+(data.capped?' · showing the newest only':'');
+  $('notice').textContent=data.directory_count?'Repeater matches are estimates. Gaps between dots are unknown, not proof of no coverage.':'No server repeater directory imported yet. Reception dots remain available; ask the server administrator to import the type-2 directory.';
+  render();
+  fitIfNeeded(sid);
+  return true;
+ }catch(err){if(version===requestVersion&&!background)$('status').textContent=err.message;return false}
+ finally{if(version===requestVersion)loading=false}
 }
-// D3 confidence is an explicit, bounded hypothetical-site inspection.
-// It never changes the existing reception dots or C3 recommendation ranking.
+// Move the map only on first load, or when the chosen drive is out of view.
+function fitIfNeeded(sid){
+ if(!allPoints.length)return;
+ const view=map.getBounds();
+ if(firstLoad||(sid&&!allPoints.some(p=>view.contains([p.lat,p.lon]))))
+  map.fitBounds(L.latLngBounds(allPoints.map(p=>[p.lat,p.lon])).pad(.08),{maxZoom:15});
+ firstLoad=false;
+}
+// The drive list is small, so check it every minute and fetch receptions only
+// when a drive has been added. An open popup is left alone until the next check.
+const REFRESH_MS=60000;
+let drivesSignature=null;
+const signatureOf=drives=>drives.map(s=>s.id+':'+s.packets).join('|');
+async function fetchDrives(){const r=await fetch('/api/sessions',{cache:'no-store'});if(!r.ok)throw Error('Sessions unavailable');return r.json()}
+function showDrives(drives){
+ const select=$('session'),current=select.value;
+ while(select.options.length>1)select.remove(1);
+ for(const s of drives)select.add(new Option(s.id+' ('+s.packets+' RX)',s.id));
+ if(current&&!drives.some(s=>s.id===current))select.add(new Option(current,current));
+ select.value=current;
+}
+async function refresh(){
+ if(loading||document.hidden||$('mapView').hidden||document.querySelector('#map .leaflet-popup'))return;
+ try{
+  const drives=await fetchDrives(),signature=signatureOf(drives);
+  if(loading||signature===drivesSignature)return;
+  if(await load({background:true})){showDrives(drives);drivesSignature=signature}
+ }catch{/* Offline or restarting: try again at the next check. */}
+}
+// Coverage confidence is an explicit, bounded hypothetical-site inspection.
+// It never changes the existing reception dots or planner ranking.
 let d3Run=0;
 // The server allows at most 200 squares per check, so smaller squares cover a
 // smaller area around the map centre instead of costing more RF work.
@@ -206,7 +238,7 @@ $('d3Assess').onclick=async()=>{
       '<br>RF model: '+escapeHTML(cell.model_state)+
       '<br>GPS-qualified receptions: '+Number(cell.observed_packet_count||0)+
       '<br>Recent: '+Number(cell.recent_packet_count||0)+' · Historical: '+Number(cell.historical_packet_count||0)+
-      '<br>Recent distinct D1 survey IDs: '+Number(cell.recent_distinct_d1_surveys||0)+
+      '<br>Separate recent drives: '+Number(cell.recent_distinct_d1_surveys||0)+
       '<br>Evidence: '+escapeHTML(cell.evidence_quality||'unknown')+
       '<br>Model and packet evidence are not proof of continuous coverage.')}).addTo(d3ConfidenceLayer);
   }
@@ -221,12 +253,18 @@ $('d3Assess').onclick=async()=>{
 $('d3CellSize').onchange=d3UpdateAreaText;
 $('d3Visible').onchange=()=>{if($('d3Visible').checked)map.addLayer(d3ConfidenceLayer);else map.removeLayer(d3ConfidenceLayer)};
 $('d3Clear').onclick=()=>{++d3Run;d3ConfidenceLayer.clearLayers();$('d3Assess').disabled=false;$('d3ConfidenceMessage').textContent='Confidence cells cleared.'};
-$('session').onchange=()=>{firstLoad=true;load()};
-$('coveragePeriod').onchange=()=>{firstLoad=true;load()};
-$('showOtherEvidence').onchange=()=>{firstLoad=true;load()};
+$('session').onchange=()=>load();
+$('coveragePeriod').onchange=()=>load();
+const closeChoices=()=>{$('choices').hidden=true;$('search').setAttribute('aria-expanded','false')};
+$('repeaterChooser').addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('choices').hidden){e.preventDefault();$('search').focus();closeChoices()}});
 $('search').oninput=renderChoices;$('search').onfocus=renderChoices;
-document.addEventListener('click',e=>{if(!$('repeaterChooser').contains(e.target)){$('choices').hidden=true;$('search').setAttribute('aria-expanded','false')}});
-$('clear').onclick=()=>{selected.clear();$('search').value='';$('choices').hidden=true;$('limitNote').textContent='';renderSelected();render()};
+document.addEventListener('click',e=>{if(!$('repeaterChooser').contains(e.target))closeChoices()});
+$('clear').onclick=()=>{selected.clear();$('search').value='';closeChoices();$('limitNote').textContent='';renderSelected();render()};
 $('overlap').onchange=render;
 map.on('zoomend',render);
-(async()=>{try{const r=await fetch('/api/sessions');if(!r.ok)throw Error('Sessions unavailable');const sessions=await r.json();for(const s of sessions)$('session').add(new Option(s.id+' ('+s.packets+' RX)',s.id));await load()}catch(e){$('status').textContent=e.message}})();
+(async()=>{
+ try{const drives=await fetchDrives();showDrives(drives);if(await load())drivesSignature=signatureOf(drives)}
+ catch(e){$('status').textContent=e.message}
+ setInterval(refresh,REFRESH_MS);
+ document.addEventListener('visibilitychange',refresh);
+})();

@@ -11,7 +11,7 @@ def test_d4_context_visible_without_altering_rank_display():
     assert "details.append(summary,evidence)" in html
     assert "popup.append(details)" in html
     assert "site.rank" in html
-    assert "D4 nearby evidence is sampled and incomplete" in html
+    assert "Nearby evidence is sampled and incomplete" in html
 
 
 def test_d4_is_packaged_in_docker():

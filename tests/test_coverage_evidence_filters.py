@@ -60,12 +60,14 @@ def test_coverage_map_ui_filters_are_not_planner_controls():
     html = (root / 'templates/index.html').read_text()
     js = (root / 'static/js/reception-map.js').read_text()
     assert 'id="coveragePeriod"' in html
-    assert 'id="showOtherEvidence"' in html
+    assert 'id="showOtherEvidence"' not in html
+    assert '<option value="all" selected>' in html
     assert "q.set('period',$('coveragePeriod').value)" in js
-    assert "q.set('d1_only',$('showOtherEvidence').checked?'0':'1')" in js
+    # Every drive is shown; the filter stays available to API clients only.
+    assert 'd1_only' not in js
     assert "color:'#fff'" not in js
     assert 'grid-template-rows' not in js
     planner = (root / 'static/js/repeater-planner.js').read_text()
-    assert "fetch('/api/coverage?period=all&d1_only=0'" in planner
+    assert "fetch('/api/coverage?period=all'" in planner
     assert 'const source=plannerWardrivePoints' in planner
     assert 'meshcoreRefreshPlannerEvidence?.()' not in js
