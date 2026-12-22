@@ -64,9 +64,25 @@ function overlapPopup(c){
  const names=[...c.repeaters].map(key=>{const r=known.get(key);return r?displayName(r):key.slice(0,8)});
  return 'Observed overlap: '+names.length+' repeaters heard within about 100 m.<br>'+names.map(escapeHTML).join('<br>')+'<br>Not a predicted coverage area.';
 }
+// Each kind of dot is drawn once, then stamped: far cheaper than outlining and
+// filling thousands of circles at every zoom.
+const stamps=new Map();
+function stamp(tint,radius,alpha){
+ const key=tint+radius+'/'+alpha;let image=stamps.get(key);
+ if(image)return image;
+ const scale=2,size=2*radius+4;image=document.createElement('canvas');image.width=image.height=size*scale;
+ const pen=image.getContext('2d');pen.scale(scale,scale);pen.beginPath();pen.arc(size/2,size/2,radius,0,2*Math.PI);
+ pen.globalAlpha=alpha;pen.fillStyle=tint;pen.fill();pen.globalAlpha=1;pen.lineWidth=1.25;pen.strokeStyle='#101820';pen.stroke();
+ stamps.set(key,image);return image;
+}
+const Dot=L.CircleMarker.extend({_updatePath(){
+ const {_ctx:pen,_drawing:drawing}=this._renderer;if(!drawing||this._empty())return;
+ const o=this.options,size=2*o.radius+4;
+ pen.globalAlpha=1;pen.drawImage(stamp(o.fillColor,o.radius,o.fillOpacity),this._point.x-size/2,this._point.y-size/2,size,size);
+}});
 function drawReceptions(){
  dotLayer.clearLayers();overlapLayer.clearLayers();
- drawnZoom=map.getZoom();drawnBounds=map.getBounds().pad(.5);
+ drawnZoom=map.getZoom();drawnBounds=map.getBounds().pad(.3);
  const south=drawnBounds.getSouth(),north=drawnBounds.getNorth(),west=drawnBounds.getWest(),east=drawnBounds.getEast();
  const near=(lat,lon)=>lat>=south&&lat<=north&&lon>=west&&lon<=east;
  // Receptions are drawn as dots. Points closer together than ~4 screen pixels
@@ -82,7 +98,7 @@ function drawReceptions(){
  }
  for(const d of dots.values()){
   const avg=d.sum/d.count,tint=selected.size?repeaterColor(d.first.repeater_key):color(avg);
-  const marker=L.circleMarker([d.lat/d.count,d.lon/d.count],{radius:selected.size?4:3,color:'#101820',fillColor:tint,fillOpacity:selected.size?opacity(avg):.8,weight:1.25,renderer:canvas});
+  const marker=new Dot([d.lat/d.count,d.lon/d.count],{radius:selected.size?4:3,fillColor:tint,fillOpacity:selected.size?Math.round(opacity(avg)*20)/20:.8,weight:1.25,renderer:canvas});
   marker.popupText=()=>dotPopup(d);dotLayer.addLayer(marker);
  }
  if(!$('overlap').checked)return;

@@ -25,6 +25,8 @@
 - Repeater Planner now suggests high places that would give good signal (-110 dBm or better) where drives found it weak. Places not driven earn no credit, and predictions are reduced by the loss measured at real repeaters of the same site type.
 - The planner shows driven squares and the coverage picture for the chosen site. The older 1 km comparison squares are optional.
 - Coverage pictures let roads and place names show through, with a colour strength slider and a thinner, tidier outline.
+- The likely reach line is always drawn around the chosen site, even when small. Plainer wording when a comparison is only partly complete.
+- Site Assessment zooms a full level per step, like the other maps, and Coverage Map dots draw faster.
 - Faster zooming on the Coverage Map: only dots near the view are drawn, and totals are not recalculated on every zoom.
 
 ## v0.9.0 (2026-12-15)

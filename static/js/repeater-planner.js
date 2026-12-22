@@ -7,11 +7,12 @@ function meshcoreRfStatusLabel(code) {
   native_rf_busy: 'RF engine temporarily busy',
   native_path_invalid: 'Path could not be assessed',
   native_profile_invalid: 'Terrain profile unavailable',
-  work_budget_exhausted: 'Computation allowance reached',
-  terrain_work_budget_exhausted: 'Computation allowance reached',
+  work_budget_exhausted: 'stopped at the calculation limit',
+  terrain_work_budget_exhausted: 'stopped at the calculation limit',
   deadline_exhausted: 'Assessment time limit reached',
   path_evaluation_limit: 'Path evaluation limit reached',
-  crc_profile_unavailable: 'RF profile unavailable',
+  crc_profile_unavailable: 'some signal paths could not be calculated',
+  crc_profile_outside_supported_range: 'some repeaters are too close or too far to calculate',
   unassessed: 'Not assessed',
   unknown: 'Unknown',
   not_reached: 'Computation limit not reached'
@@ -727,7 +728,7 @@ function meshcoreRfAssessmentNotice(result) {
  $('manualSiteTab').onclick=()=>{
   $('mapView').hidden=true;$('labView').hidden=true;$('manualSiteView').hidden=false;
   $('mapTab').classList.remove('active');$('labTab').classList.remove('active');$('manualSiteTab').classList.add('active');
-  if(!map){map=L.map('manualSiteMap',{preferCanvas:true,zoomSnap:.25}).setView([54.5,-2.5],6);
+  if(!map){map=L.map('manualSiteMap',{preferCanvas:true}).setView([54.5,-2.5],6);
    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap contributors'}).addTo(map);
    wide=L.layerGroup();near=L.layerGroup();detailLayer=L.layerGroup();linkLayer=L.layerGroup();
    for(const [id,getLayer] of toggles)if($(id).checked)getLayer().addTo(map);
