@@ -13,7 +13,7 @@
 - Repeaters listed at 0,0 are treated as having no position.
 - Weak signal is judged on SNR (-5 dB or lower), with RSSI used only when SNR is missing.
 
-- Site Assessment now shows predicted signal as a smooth coloured picture covering its full reach (up to 80 km), with a legend and an outline of dependable coverage. The full terrain-only coverage is always drawn. Choosing an open or high spot, or a house or in-town site, pales the parts that repeaters like that have not reached in real drives. The older comparison squares are now optional.
+- Site Assessment now shows predicted signal as a smooth coloured picture covering its full reach (up to 80 km), with a legend and an outline of dependable coverage. The full terrain-only coverage is always drawn. Choosing an open or high spot, or a house or in-town site, draws a line around the likely reach, based on real drives past similar repeaters. Areas without terrain data are striped. The older comparison squares are now optional.
 
 ## v0.9.0 (2026-12-15)
 

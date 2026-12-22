@@ -643,7 +643,7 @@ function meshcoreRfAssessmentNotice(result) {
  $('manualSiteTab').onclick=()=>{
   $('mapView').hidden=true;$('labView').hidden=true;$('manualSiteView').hidden=false;
   $('mapTab').classList.remove('active');$('labTab').classList.remove('active');$('manualSiteTab').classList.add('active');
-  if(!map){map=L.map('manualSiteMap',{preferCanvas:true}).setView([54.5,-2.5],6);
+  if(!map){map=L.map('manualSiteMap',{preferCanvas:true,zoomSnap:.25}).setView([54.5,-2.5],6);
    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap contributors'}).addTo(map);
    wide=L.layerGroup();near=L.layerGroup();detailLayer=L.layerGroup();linkLayer=L.layerGroup();
    for(const [id,getLayer] of toggles)if($(id).checked)getLayer().addTo(map);
@@ -663,14 +663,15 @@ function meshcoreRfAssessmentNotice(result) {
   const {data,grid}=heat,b=data.bounds,type=$('manualSiteType').value,basis=data.site_types?.[type];
   heat.layer?.remove();heat.legend?.remove();
   heat.layer=L.imageOverlay(siteHeatmap.paint(data,grid,type),[[b.south,b.west],[b.north,b.east]],{interactive:false}).addTo(map);
-  heat.legend=siteHeatmap.legend(basis?.extra_loss_db>0).addTo(map);heat.ring.addTo(map);
   const area=siteHeatmap.summary(data,grid,type),box=$('manualSiteCoverage');box.replaceChildren();
+  heat.legend=siteHeatmap.legend(area.adjusted,area.missing_share>.01).addTo(map);heat.ring.addTo(map);
   const km2=n=>Math.round(n).toLocaleString()+' km²';
   const names=basis?.repeaters||[],shown=names.slice(0,3).join(', ')+(names.length>3?' and '+(names.length-3)+' more':'');
   const note=basis?'Based on your drives past '+shown+': '+(basis.extra_loss_db>0?'signals there are about '+basis.extra_loss_db+' dB weaker than terrain alone predicts.':'signals there match what terrain alone predicts.')
    :type==='terrain'?'Full coverage from hills alone. Buildings and trees are ignored, so real coverage will be smaller.'
    :'Not enough drives near here to adjust for real conditions, so this is terrain only. Real coverage will be smaller.';
-  for(const value of ['Dependable coverage: '+km2(area.dependable_km2),'Weaker, patchy coverage beyond that: '+km2(area.weak_km2),note]){const p=document.createElement('p');p.textContent=value;box.append(p)}
+  const gap=area.missing_share>.01?'Your terrain data does not cover '+Math.max(1,Math.round(area.missing_share*100))+'% of this circle. Striped areas are unknown, not out of range.':'';
+  for(const value of [(area.adjusted?'Likely reach (inside the line): ':'Dependable (inside the line): ')+km2(area.inside_km2),'Full coloured coverage: '+km2(area.total_km2),note,gap].filter(Boolean)){const p=document.createElement('p');p.textContent=value;box.append(p)}
  }
  async function loadHeat(body,token){
   const response=await fetch('/api/lab/site-heatmap',{method:'POST',headers:{'Content-Type':'application/json'},body});
@@ -678,7 +679,7 @@ function meshcoreRfAssessmentNotice(result) {
   if(!response.ok)throw Error(data.detail||data.error||'Coverage picture failed');
   heat={data,grid:siteHeatmap.decode(data),
    ring:L.circle(point,{radius:data.radius_km*1000,color:'#475569',weight:1,dashArray:'4 6',fill:false,interactive:false})};
-  showHeat();map.fitBounds(heat.ring.getBounds());return true;
+  showHeat();map.fitBounds(siteHeatmap.summary(data,heat.grid,'terrain').view||heat.ring.getBounds(),{padding:[12,12]});return true;
  }
  function draw(result,layer,screening=false){if(!result)return;for(const c of result.cells||[]){if(!c.geometry)continue;let color='#64748B',label='Uncertain coverage';const e=c.existing_state,p=c.proposed_local_state,d=c.predicted_margin_improvement_db;
   if(e==='fail'&&p==='fail')continue;
