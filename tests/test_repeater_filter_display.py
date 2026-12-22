@@ -52,3 +52,8 @@ def test_changed_settings_clear_old_results():
     planner = (ROOT / "static/js/repeater-planner.js").read_text(encoding="utf-8")
     assert "for(const id of ['candidateGain','maxCandidateHeight'])$(id).addEventListener('change'" in planner
     assert "for(const id of ['manualSiteHeight','manualSiteGain'])$(id).addEventListener('change'" in planner
+
+
+def test_maps_zoom_in_full_steps():
+    for page in (ROOT / "static/js").glob("*.js"):
+        assert "zoomSnap" not in page.read_text(encoding="utf-8"), page.name

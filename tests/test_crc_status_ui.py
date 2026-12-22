@@ -17,5 +17,5 @@ assert.equal(meshcoreRfStatusLabel('native_terrain_missing'), 'Terrain data unav
 assert.equal(meshcoreRfStatusLabel('constructor'), 'constructor');
 assert.equal(meshcoreRfAssessmentNotice(null), '');
 assert.equal(meshcoreRfAssessmentNotice({computation_limits:{status:'not_reached'}}), '');
-assert.equal(meshcoreRfAssessmentNotice({computation_limits:{status:'terrain_work_budget_exhausted'},per_reason_diagnostic_counts:{assessment:{work_budget_exhausted:2},screening:{unknown:{native_terrain_missing:3},unassessed:{native_rf_busy:0}}}}), 'Computation allowance reached; Terrain data unavailable');
+assert.equal(meshcoreRfAssessmentNotice({computation_limits:{status:'terrain_work_budget_exhausted'},per_reason_diagnostic_counts:{assessment:{work_budget_exhausted:2},screening:{unknown:{native_terrain_missing:3},unassessed:{native_rf_busy:0}}}}), 'stopped at the calculation limit; Terrain data unavailable');
 '''], check=True)

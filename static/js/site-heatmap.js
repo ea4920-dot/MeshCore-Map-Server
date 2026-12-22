@@ -37,7 +37,8 @@
  }
  // Remove islands and holes too small to matter from the outline.
  function despeckle(values,n,line){
-  const seen=new Uint8Array(values.length);
+  // The area around the site itself always counts, however small it is.
+  const seen=new Uint8Array(values.length),middle=(n*n-1)/2;
   for(let start=0;start<values.length;start++){
    if(seen[start]||values[start]!==values[start])continue;
    const inside=values[start]>=line,group=[start];seen[start]=1;
@@ -45,7 +46,8 @@
     const i=group[k],c=i%n;
     for(const j of [c?i-1:-1,c<n-1?i+1:-1,i-n,i+n])if(j>=0&&j<values.length&&!seen[j]&&values[j]===values[j]&&(values[j]>=line)===inside){seen[j]=1;group.push(j)}
    }
-   if(group.length<SPECK_CELLS)for(const i of group)values[i]=inside?line-.5:line+.5;
+   const atSite=inside&&group.some(i=>Math.hypot(i%n-middle%n,Math.floor(i/n)-Math.floor(middle/n))<=2);
+   if(group.length<SPECK_CELLS&&!atSite)for(const i of group)values[i]=inside?line-.5:line+.5;
   }
   return values;
  }
