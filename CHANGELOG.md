@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+- `/api/observations` now requires the upload token, because it returns timestamped driving tracks. The website and WarDriver do not use it.
+- A token containing non-ASCII characters now returns 401 instead of a server error.
+- The Site Assessment tab has a label again on narrow phones.
+- Install instructions and the supplied compose file now use the `v0.9.0` image and describe uploaded-terrain activation.
+
+## v0.9.0 (2026-12-15)
+
+- Merged the CRC-Covlib native RF engine, terrain administration and Site Assessment into `main`.
+
+## v0.8.0 (2026-12-15)
+
+- Rebranded to kingnode map, with the kingnode.uk colours.
+- Reception map shows dots only; the Heatmap and Both layers were removed.
+- Heard repeaters use short-ID tags and group into numbered circles when zoomed out.
+- Coverage confidence offers 1 km, 500 m or 250 m squares.
+
 ## v0.4.0-rc1 (unreleased)
 
 - Full CRC-Covlib P.1812 integration for AMD64 and ARM64.

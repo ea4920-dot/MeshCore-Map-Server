@@ -159,7 +159,12 @@ def cors(resp):
 
 def authorized():
     supplied = request.headers.get('Authorization', '').removeprefix('Bearer ').strip()
-    return bool(TOKEN) and hmac.compare_digest(supplied, TOKEN)
+    # Compare bytes: compare_digest raises TypeError on non-ASCII text, which
+    # turned a mistyped token into HTTP 500 instead of 401.
+    return bool(TOKEN) and hmac.compare_digest(
+        supplied.encode('utf-8', 'surrogateescape'),
+        TOKEN.encode('utf-8', 'surrogateescape'),
+    )
 
 
 def dem_directory():
@@ -1041,6 +1046,9 @@ def sessions():
 
 @app.get('/api/observations')
 def observations():
+    # Raw rows include timestamped driving tracks, so they are not public.
+    if not TOKEN: return jsonify(error='Server upload token not configured'), 503
+    if not authorized(): return jsonify(error='Unauthorized'), 401
     sid = request.args.get('session', '')
     with connect() as c:
         if sid:

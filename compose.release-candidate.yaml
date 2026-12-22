@@ -1,6 +1,6 @@
 services:
   meshmap:
-    image: ghcr.io/ea4920-dot/meshcore-map-server:network-aware-crc-v0.4.0-rc1
+    image: ghcr.io/ea4920-dot/meshcore-map-server:v0.9.0
     container_name: meshcore-map-rc
     restart: unless-stopped
     ports:

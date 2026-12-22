@@ -107,7 +107,10 @@ class LocationLabTests(unittest.TestCase):
         self.assertIn("heard_repeaters", tables_before)
         self.assertEqual(self.client.get("/health").get_json(), {"status": "ok"})
         self.assertEqual(self.client.get("/api/sessions").status_code, 200)
-        self.assertEqual(self.client.get("/api/observations").status_code, 200)
+        with mock.patch.object(server, "TOKEN", "test-token"):
+            self.assertEqual(self.client.get(
+                "/api/observations", headers={"Authorization": "Bearer test-token"}
+            ).status_code, 200)
         with server.connect() as connection:
             before = {row["name"]: [col["name"] for col in connection.execute(f"PRAGMA table_info({row['name']})")]
                       for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
