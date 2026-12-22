@@ -296,6 +296,7 @@ p { margin: 0 0 12px; }
   .command-bar .tabs button { padding: 0 8px; font-size: 0; }
   #mapTab::after { content: 'Map'; font-size: 11px; }
   #labTab::after { content: 'Planner'; font-size: 11px; }
+  #manualSiteTab::after { content: 'Site'; font-size: 11px; }
   .command-status #session { width: 88px; font-size: 10px; }
 }
 @media (max-width: 350px) {
