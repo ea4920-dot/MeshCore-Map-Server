@@ -15,6 +15,8 @@
 
 - Site Assessment now shows predicted signal as a smooth coloured picture covering its full reach (up to 80 km), with a legend and an outline of dependable coverage. The full terrain-only coverage is always drawn. Choosing an open or high spot, or a house or in-town site, draws a line around the likely reach, based on real drives past similar repeaters. Areas without terrain data are striped. The older comparison squares are now optional.
 
+- Repeater filter: each chosen repeater has its own colour, dots stay solid, overlap rings are small and no longer pile up, chosen repeaters are labelled individually, and repeaters sharing a name show part of their ID.
+
 ## v0.9.0 (2026-12-15)
 
 - Merged the CRC-Covlib native RF engine, terrain administration and Site Assessment into `main`.

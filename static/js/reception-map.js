@@ -10,10 +10,27 @@ const d3Renderer=L.svg({padding:.3});
 const canvas=L.canvas({padding:.3});
 let allPoints=[],heard=[],requestVersion=0,firstLoad=true;
 const selected=new Set(),MAX_SELECTED=8;
-const palette=['#00C98A','#38BDF8','#F59E0B','#A78BFA','#F472B6','#60A5FA','#FB923C','#EAB308'];
+// Eight clearly different colours, one per selected repeater. The overlap ring
+// colour is deliberately not one of them.
+const palette=['#2563EB','#F59E0B','#10B981','#7C3AED','#DC2626','#22D3EE','#A3E635','#92400E'];
+const OVERLAP_COLOR='#DB2777',OVERLAP_SPACING_PX=16;
+const slots=new Map();
 const color=r=>r>=-90?'#00E599':r>=-110?'#F59E0B':r>=-120?'#FB923C':'#EF4444';
-function repeaterColor(key){const index=heard.findIndex(r=>r.public_key===key);return palette[(index<0?0:index)%palette.length]}
-function opacity(rssi){return Math.max(.18,Math.min(.9,.18+(Math.max(-130,Math.min(-75,rssi))+130)/55*.72))}
+// A repeater keeps its colour until it is deselected.
+function repeaterColor(key){
+ for(const old of [...slots.keys()])if(!selected.has(old))slots.delete(old);
+ if(!selected.has(key))return '#64748B';
+ if(!slots.has(key)){const used=new Set(slots.values());slots.set(key,palette.findIndex((_,i)=>!used.has(i)))}
+ return palette[slots.get(key)];
+}
+// Two repeaters can share a name, so add the start of the ID when they do.
+function displayName(r){
+ const twins=heard.filter(x=>x.name===r.name);if(twins.length<2)return r.name;
+ let n=4;while(n<12&&twins.some(x=>x!==r&&x.public_key.slice(0,n)===r.public_key.slice(0,n)))n+=2;
+ return r.name+' ('+r.public_key.slice(0,n).toUpperCase()+')';
+}
+// Stronger signals are a little more solid, but every dot keeps its colour.
+function opacity(rssi){return .7+(Math.max(-125,Math.min(-80,rssi))+125)/45*.3}
 function escapeHTML(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function evidenceLabel(p){const by=p.match_method==='location'?' (ID and distance)':p.match_method==='id'?' (unique ID)':'';return p.evidence+by}
 function cellSize(){const z=map.getZoom();return z>=15?.00045:z>=12?.001:z>=9?.004:.016}
@@ -43,18 +60,22 @@ function render(){
   const popup=d.count===1
    ?'RSSI: '+p.rssi+' dBm<br>SNR: '+(p.snr??'--')+' dB<br>Survey: '+(p.d1_tagged?'D1-tagged GPS':'Other / legacy')+'<br>Evidence: '+escapeHTML(evidenceLabel(p))+'<br>Hash width: '+(p.hash_width??'--')+' bytes<br>Time: '+escapeHTML(p.ts||'--')
    :d.count+' receptions here<br>Mean RSSI: '+avg.toFixed(1)+' dBm<br>Survey: '+(p.d1_tagged?'D1-tagged GPS':'Other / legacy')+'<br>Zoom in to see each reception.';
-  L.circleMarker([d.lat/d.count,d.lon/d.count],{radius:3,color:'#101820',fillColor:tint,fillOpacity:selected.size?opacity(avg):.8,weight:1.25,renderer:canvas})
+  L.circleMarker([d.lat/d.count,d.lon/d.count],{radius:selected.size?4:3,color:'#101820',fillColor:tint,fillOpacity:selected.size?opacity(avg):.8,weight:1.25,renderer:canvas})
    .bindPopup(popup).addTo(dotLayer);
  }
- let overlaps=0;
+ let overlaps=0;const rings=[];
  if(selected.size>1){
   for(const c of cells.values()){
    if(c.perRepeater.size<2)continue;
    overlaps++;
    if($('overlap').checked){
     const lat=c.lat/c.count,lon=c.lon/c.count;
-    const names=[...c.perRepeater.keys()].map(key=>heard.find(r=>r.public_key===key)?.name||key.slice(0,8));
-    L.circleMarker([lat,lon],{radius:21,color:'#A78BFA',weight:3,fill:false,dashArray:'5 4',renderer:canvas})
+    const names=[...c.perRepeater.keys()].map(key=>{const r=heard.find(x=>x.public_key===key);return r?displayName(r):key.slice(0,8)});
+    // Cells can be smaller than a ring on screen, so do not stack rings.
+    const at=map.project([lat,lon]);
+    if(rings.some(other=>other.distanceTo(at)<OVERLAP_SPACING_PX))continue;
+    rings.push(at);
+    L.circleMarker([lat,lon],{radius:8,color:OVERLAP_COLOR,weight:2,fill:false,renderer:canvas})
      .bindPopup('Observed overlap: '+c.perRepeater.size+' repeaters in this sampled cell.<br>'+names.map(escapeHTML).join('<br>')+'<br>Not a predicted coverage area.').addTo(overlapLayer);
    }
   }
@@ -78,7 +99,7 @@ function renderSelected(){
   const r=heard.find(x=>x.public_key===key);if(!r)continue;
   const chip=document.createElement('span');chip.className='chip';
   const dot=document.createElement('span');dot.className='swatch';dot.style.background=repeaterColor(key);
-  const label=document.createElement('span');label.textContent=r.name;
+  const label=document.createElement('span');label.textContent=displayName(r);
   const remove=document.createElement('button');remove.type='button';remove.textContent='×';remove.setAttribute('aria-label','Remove '+r.name);remove.onclick=()=>toggle(key);
   chip.append(dot,label,remove);container.appendChild(chip);
  }
@@ -90,7 +111,7 @@ function renderChoices(){
  for(const r of matches){
   const b=document.createElement('button');b.type='button';b.className='choice';
   const dot=document.createElement('span');dot.className='swatch';dot.style.background=repeaterColor(r.public_key);
-  const name=document.createElement('span');name.textContent=(selected.has(r.public_key)?'✓ ':'')+r.name;
+  const name=document.createElement('span');name.textContent=(selected.has(r.public_key)?'✓ ':'')+displayName(r);
   const count=document.createElement('small');count.textContent=r.likely_count+' RX';
   b.append(dot,name,count);b.onclick=()=>{toggle(r.public_key);$('search').value='';renderChoices()};box.appendChild(b);
  }

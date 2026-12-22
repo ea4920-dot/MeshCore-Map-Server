@@ -564,7 +564,8 @@ function meshcoreRfAssessmentNotice(result) {
   const groups=[],radius=44,clusterBelowZoom=12,zoom=map.getZoom();
   for(const x of items){
    const pt=map.project([x.lat,x.lon],zoom);
-   const g=zoom<clusterBelowZoom&&groups.find(g=>g.pt.distanceTo(pt)<radius);
+   // Chosen repeaters are always labelled individually, never grouped.
+   const g=!selectedKeys.size&&zoom<clusterBelowZoom&&groups.find(g=>g.pt.distanceTo(pt)<radius);
    if(g)g.members.push(x);else groups.push({pt,members:[x]});
   }
   for(const g of groups){
@@ -581,7 +582,7 @@ function meshcoreRfAssessmentNotice(result) {
    }
    const x=g.members[0],id=shortId(String(x.r.public_key||'').toUpperCase()),kind=status(x);
    const label=(x.confirmed?'✓ ':'')+id;
-   const marker=L.marker([x.lat,x.lon],{icon:L.divIcon({className:'',html:'<span class="rp-tag rp-tag--'+kind+'">'+escapeHTML(label)+'</span>',iconSize:null,iconAnchor:[0,0]}),
+   const marker=L.marker([x.lat,x.lon],{icon:L.divIcon({className:'',html:'<span class="rp-tag rp-tag--'+kind+(selectedKeys.size?' rp-tag--chosen" style="--chosen:'+repeaterColor(x.r.public_key):'')+'">'+escapeHTML(label)+'</span>',iconSize:null,iconAnchor:[0,0]}),
     title:(x.r.name||id)+' ('+id+')',keyboard:true});
    marker.bindPopup(popupFor(x.r,x.e)).addTo(layer);
    if(x.confirmed&&validPoint(x.r.lat,x.r.lon)&&(x.r.lat!==x.lat||x.r.lon!==x.lon)){
