@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>kingnode map - repeater planner</title><meta name="theme-color" content="#0b0c12"><link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=v0.9.0"><link rel="apple-touch-icon" href="/static/apple-touch-icon.png?v=v0.9.0">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<link rel="stylesheet" href="/static/css/tactical-workbench.css?v=v0.9.6"></head><body>
+<link rel="stylesheet" href="/static/css/tactical-workbench.css?v=v0.9.7"></head><body>
 <header class="command-bar">
   <div class="brand"><svg class="brand-mark" viewBox="0 0 64 46" aria-hidden="true"><g fill="none" stroke-width="2.97" stroke-linejoin="round"><path stroke="#8b5cf6" d="M2.20 19.11C2.93 16.20 4.03 12.35 6.60 9.90C9.17 7.45 13.48 5.61 17.60 4.40C21.73 3.19 27.00 2.98 31.35 2.61C35.70 2.25 39.94 1.74 43.73 2.20C47.51 2.66 51.29 3.69 54.04 5.36C56.79 7.04 59.08 9.72 60.23 12.24C61.37 14.76 61.49 17.62 60.91 20.49C60.34 23.35 58.85 26.68 56.79 29.43C54.73 32.18 51.75 34.81 48.54 36.99C45.33 39.16 41.20 41.34 37.54 42.49C33.87 43.63 30.20 44.02 26.54 43.86C22.87 43.70 18.86 42.90 15.54 41.53C12.21 40.15 8.82 37.97 6.60 35.61C4.38 33.25 2.93 30.11 2.20 27.36C1.47 24.61 1.47 22.02 2.20 19.11Z" /><path stroke="#e2489c" d="M10.18 19.11C10.79 16.75 11.89 12.56 14.16 10.45C16.43 8.34 20.24 7.24 23.79 6.46C27.34 5.68 31.69 5.57 35.48 5.78C39.26 5.98 43.54 6.39 46.48 7.70C49.41 9.01 51.81 11.48 53.08 13.61C54.34 15.74 54.45 18.08 54.04 20.49C53.62 22.89 52.43 25.87 50.60 28.05C48.77 30.23 46.13 32.22 43.04 33.55C39.94 34.88 35.64 35.80 32.04 36.03C28.44 36.25 24.54 35.84 21.45 34.93C18.36 34.01 15.31 32.24 13.48 30.53C11.64 28.81 11.00 26.51 10.45 24.61C9.90 22.71 9.56 21.47 10.18 19.11Z" /><path stroke="#ff7a3d" d="M18.43 17.33C19.00 15.54 20.07 12.51 22.00 11.14C23.93 9.76 26.93 9.01 29.98 9.08C33.02 9.14 37.61 10.22 40.29 11.55C42.97 12.88 45.26 15.03 46.06 17.05C46.86 19.07 46.29 21.86 45.10 23.65C43.91 25.44 41.48 26.97 38.91 27.78C36.35 28.58 32.52 28.74 29.70 28.46C26.88 28.19 23.86 27.23 22.00 26.13C20.14 25.03 19.16 23.33 18.56 21.86C17.97 20.40 17.85 19.11 18.43 17.33Z" /></g><circle cx="32.04" cy="17.74" r="5.06" fill="#fff" /></svg><strong class="brand-title">kingnode<span>map</span></strong><span class="version-badge">v0.9.0</span></div>
   <nav class="tabs" aria-label="Application views"><button id="mapTab" type="button" class="active">Coverage Map</button><button id="labTab" type="button">Repeater Planner</button><button id="manualSiteTab" type="button">Site Assessment</button></nav>
@@ -61,13 +61,16 @@
  <div id="plannerLayout">
   <div id="plannerMapPanel"><div id="labMap" aria-label="Repeater planning map"></div>
    <div id="plannerStatus" role="status" aria-live="polite">Select a planning area on the map.</div>
-   <details id="plannerLayers" aria-label="Planner map layers"><summary>Map layers</summary><div class="layer-options"><label><input id="showExistingRepeaters" type="checkbox" checked> Existing repeaters</label><label><input id="showConnectionPaths" type="checkbox" checked> Assessed connection paths</label><label><input id="showAllConnectionPaths" type="checkbox"> Show all assessed paths</label><label><input id="showSiteCoverage" type="checkbox" checked> Modelled coverage</label><span id="repeaterDirectoryStatus" role="status">Loading repeater directory…</span></div></details>
+   <details id="plannerLayers" aria-label="Planner map layers"><summary>Map layers</summary><div class="layer-options"><label><input id="showExistingRepeaters" type="checkbox" checked> Existing repeaters</label><label><input id="showConnectionPaths" type="checkbox" checked> Assessed connection paths</label><label><input id="showAllConnectionPaths" type="checkbox"> Show all assessed paths</label><label><input id="showSiteCoverage" type="checkbox" checked> Coverage picture</label><label class="strength">Colour strength <input id="plannerStrength" type="range" min="10" max="100" step="5" value="45"></label><label><input id="showDrivenSquares" type="checkbox" checked> Weak and good places you have driven</label><label><input id="showCompareSquares" type="checkbox"> 1 km comparison squares</label><span id="repeaterDirectoryStatus" role="status">Loading repeater directory…</span></div></details>
    <div id="plannerToolbar" aria-label="Planning actions"><div class="planner-action-row"><button id="drawArea" type="button" aria-label="Select area"><span class="label-full">Select area</span><span class="label-compact" aria-hidden="true">Area</span></button><button id="clearArea" type="button" aria-label="Clear area"><span class="label-full">Clear area</span><span class="label-compact" aria-hidden="true">Clear</span></button></div><button id="planButton" type="button" disabled aria-label="Find best locations"><span class="label-full">Find best locations</span><span class="label-compact" aria-hidden="true">Run plan</span></button></div>
    <details id="mapLegend" aria-label="Map key"><summary>Map key</summary>
     <div class="map-key-items">
       <span><i class="mk-area" aria-hidden="true"></i>Planning area</span>
       <span><i class="mk-site" aria-hidden="true">1</i>Ranked new site</span>
       <span><i class="mk-repeater" aria-hidden="true"></i>Existing repeater</span>
+       <span><i style="background:#16A34A" aria-hidden="true"></i>Driven: good signal</span>
+       <span><i style="background:#DC2626" aria-hidden="true"></i>Driven: weak signal</span>
+       <span><i style="background:#7C3AED" aria-hidden="true"></i>Driven: nothing heard</span>
        <span><i style="background:#008F55" aria-hidden="true"></i>New coverage</span>
        <span><i style="background:#EAB308" aria-hidden="true"></i>Improved reception</span>
        <span><i style="background:#64748B" aria-hidden="true"></i>Unresolved coverage</span>
@@ -95,22 +98,24 @@
      <button type="button" id="inspectorTabDiagnostics" role="tab" aria-selected="false" aria-controls="plannerDiagnostics" data-inspector-tab="diagnostics">4. Diagnostics</button>
    </nav>
    <section class="panel inspector-panel" id="c3SimpleSettings" role="tabpanel" data-inspector-panel="parameters" aria-labelledby="inspectorTabParameters"><h2>Repeater settings</h2>
-    <p>Choose your omnidirectional antenna and maximum installation height. The planner assesses available heights up to your selection.</p>
+    <p>The planner finds high places that would give good signal (-110 dBm or better) where your drives found it weak.</p>
     <div class="fields">
      <label>Antenna gain<select id="candidateGain"><option value="3" selected>3 dBi omni</option><option value="6">6 dBi omni</option></select></label>
      <label>Maximum antenna height<select id="maxCandidateHeight"><option value="3">3 m</option><option value="5">5 m</option><option value="8">8 m</option><option value="10">10 m</option><option value="12" selected>12 m</option></select></label>
+     <label>Site type<select id="plannerSiteType"><option value="open" selected>Open or high spot</option><option value="town">House or in town</option></select></label>
     </div>
     <p class="hint">UK radio model: 869.618 MHz, 22 dBm conducted TX assumption, 0.5 dB feeder loss. These are planning assumptions, not a claim that your transmitter produces 22 dBm or that an installation meets UK radio requirements.</p>
-    <p class="hint">Large areas use coarser preliminary RF screening (grid resolution shown with results). Selecting a site runs a local 1 km inspection. Incomplete assessments are excluded, not treated as failed links.</p>
+    <p class="hint">Predictions are reduced by how much weaker real repeaters of that site type measured on your drives. Places you have not driven are not counted.</p>
     <details><summary>Enter area coordinates manually</summary><div class="fields" style="padding-top:8px">
      <label>South<input id="areaSouth" type="number" step="any" min="-90" max="90"></label><label>West<input id="areaWest" type="number" step="any" min="-180" max="180"></label>
      <label>North<input id="areaNorth" type="number" step="any" min="-90" max="90"></label><label>East<input id="areaEast" type="number" step="any" min="-180" max="180"></label></div><button id="applyBounds" type="button" style="margin-top:8px">Apply bounds</button></details>
-    <p class="hint">Existing repeater activity is unverified. Green paths are theoretical screened links, not confirmed connectivity. Site ranking uses modelled additional coverage.</p>
+    <p class="hint">Existing repeater activity is unverified. Green paths are theoretical screened links, not confirmed connectivity. Sites are ranked by how many weak driven places they would fix.</p>
    </section>
    <section class="panel inspector-panel" id="c3PlannerResults" role="tabpanel" data-inspector-panel="candidates" aria-labelledby="inspectorTabCandidates" hidden>
      <h2>Recommended repeater locations</h2>
-     <p>Network-aware ranking prioritises modelled backhaul and additional or weak-area coverage. Local-only alternatives are unverified. Strict mode ranks local coverage. Dashed yellow indicates a potential weak-reception improvement; dashed purple indicates uncertain predicted overlap.</p>
+     <p>Squares on the map are places you have driven: green is good signal, red is weak, purple is nothing heard. A thick edge means a suggested site should fix it.</p>
      <p id="c3PlannerMessage" role="status" aria-live="polite">Select an area and choose Find best locations.</p>
+     <p id="plannerPictureNote" role="status" aria-live="polite"></p>
      <div id="c3PlannerSites"></div>
    </section>
    <section class="panel inspector-panel" id="plannerCoverageCompare" role="tabpanel" data-inspector-panel="coverage" aria-labelledby="inspectorTabCoverage" hidden>
@@ -160,6 +165,7 @@
   <label>Antenna gain <select id="manualSiteGain"><option value="3">3 dBi omni</option><option value="6">6 dBi omni</option></select></label>
   <label>Maximum height <select id="manualSiteHeight"><option>3</option><option>5</option><option>8</option><option>10</option><option selected>12</option></select> m</label>
   <label>Site type <select id="manualSiteType"><option value="terrain" selected>Terrain only (full coverage)</option><option value="open">Open or high spot</option><option value="town">House or in town</option></select></label>
+  <label class="strength">Colour strength <input id="manualSiteStrength" type="range" min="10" max="100" step="5" value="45"></label>
   <button id="manualSiteRun" disabled>Assess location</button>
   <p id="manualSiteStatus" role="status" aria-live="polite"></p>
   <div id="manualSiteCoverage"></div>
@@ -176,8 +182,8 @@
 </section>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="/static/js/reception-map.js?v=v0.9.7"></script>
-<script src="/static/js/site-heatmap.js?v=v0.9.5"></script>
-<script src="/static/js/repeater-planner.js?v=v0.9.6"></script>
+<script src="/static/js/site-heatmap.js?v=v0.9.7"></script>
+<script src="/static/js/repeater-planner.js?v=v0.9.7"></script>
 <script src="/static/js/tactical-inspector.js?v=v0.9.0"></script>
  <details style="margin:1rem"><summary>Terrain administration</summary>
  <form id="managedTerrainUpload"><label>DEM GeoTIFF <input type="file" accept=".tif,.tiff" required></label>

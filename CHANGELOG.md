@@ -22,6 +22,9 @@
 - Square and overlap totals no longer change with zoom. Escape closes the repeater list.
 - Changing height or antenna on the Planner or Site page clears results calculated with the old settings.
 
+- Repeater Planner now suggests high places that would give good signal (-110 dBm or better) where drives found it weak. Places not driven earn no credit, and predictions are reduced by the loss measured at real repeaters of the same site type.
+- The planner shows driven squares and the coverage picture for the chosen site. The older 1 km comparison squares are optional.
+- Coverage pictures let roads and place names show through, with a colour strength slider and a thinner, tidier outline.
 - Faster zooming on the Coverage Map: only dots near the view are drawn, and totals are not recalculated on every zoom.
 
 ## v0.9.0 (2026-12-15)

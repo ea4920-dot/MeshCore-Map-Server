@@ -2662,6 +2662,11 @@ def _site_survey_evidence(bounds, datasets, budget, deadline):
 
 def _site_type_losses(bounds, config, deadline):
     """Survey-based extra loss for well-placed and in-town repeaters nearby."""
+    return _site_survey_context(bounds, config, deadline)['types']
+
+
+def _site_survey_context(bounds, config, deadline):
+    """Heard repeaters nearby and how much weaker they are than terrain predicts."""
     from stage_c3_assessment_service import (network_scenario, load_calibration_packets,
         calibrate_existing_profiles)
     from stage_c3_current_evidence import load_bounded_observations
@@ -2679,10 +2684,90 @@ def _site_type_losses(bounds, config, deadline):
     losses = native_evidence_losses(config,packets,directory,matcher,869.618,min(deadline,time.monotonic()+3))
     settings = dict(existing_radio_profiles={k:_site_radio(3) for k in ids},
                     receiver_radio_profile=_site_radio(3),radio_frequency_mhz=869.618)
-    _, calibration = calibrate_existing_profiles(packets,directory,ids,settings,bounds,matcher=matcher,
+    profiles, calibration = calibrate_existing_profiles(packets,directory,ids,settings,bounds,matcher=matcher,
         max_paths=EVIDENCE_PATHS,
         terrain_loss=lambda rec,y,x: losses.get((rec['public_key'],y,x)))
-    return site_types(calibration, {r['public_key']:r['name'] for r in network['selected_repeaters']})
+    names = {r['public_key']:r['name'] for r in network['selected_repeaters']}
+    positions = {r['public_key']:(r['lat'],r['lon']) for r in directory if r['public_key'] in names}
+    return dict(types=site_types(calibration, names), names=names, positions=positions, matcher=matcher,
+                network=dict(network, existing_radio_profiles=profiles, coverage_calibration=calibration))
+
+
+def _signal_plan_request():
+    """Validated planning area, height, gain and site type, or an error response."""
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict) or set(body) != {'area','height','gain','site_type'} or not isinstance(body['area'], dict):
+        return None, (jsonify(error='Expected area, height, gain and site_type'), 400)
+    area = body['area']
+    if set(area) != {'south','west','north','east'} or any(
+            type(v) not in (int,float) or not math.isfinite(v) for v in area.values()):
+        return None, (jsonify(error='Invalid planning area'), 400)
+    if not (-79 <= area['south'] < area['north'] <= 79 and -180 <= area['west'] < area['east'] <= 180):
+        return None, (jsonify(error='Invalid planning area'), 400)
+    tall = (area['north']-area['south'])*111.195
+    wide = (area['east']-area['west'])*111.195*math.cos(math.radians((area['south']+area['north'])/2))
+    if tall > 120 or wide > 120 or tall*wide > 10000:
+        return None, (jsonify(error='Planning area too large', detail='Choose an area up to 120 km across.'), 400)
+    if (type(body['height']) is not int or body['height'] not in (3,5,8,10,12) or type(body['gain']) is not int
+            or body['gain'] not in (3,6) or body['site_type'] not in ('open','town')):
+        return None, (jsonify(error='Unsupported height, gain or site type'), 400)
+    return body, None
+
+
+@app.post('/api/lab/plan/signal')
+def lab_signal_plan():
+    """Sites that would give good signal where drives found it weak."""
+    from stage_c3_planner_endpoint import _busy
+    from crc_engine_config import EngineConfig
+    from signal_planner import ASSUMED_EXTRA_LOSS_DB, PlannerBusy, native_simulator, plan
+    body, failure = _signal_plan_request()
+    if failure:
+        return failure
+    if os.environ.get('RF_PROPAGATION_MODEL') != 'crc_p1812' or os.environ.get('RF_CRC_ENGINE') != 'full':
+        return jsonify(error='This planner requires the native radio engine', code='native_required'), 422
+    if not _busy.acquire(blocking=False):
+        return jsonify(error='Planner busy; try again'), 429
+    datasets = []
+    try:
+        datasets, _, warning = _open_dem(dem_directory())
+        if not datasets:
+            return jsonify(error='Terrain unavailable', detail=warning), 422
+        area, deadline = body['area'], time.monotonic()+35
+        bounds, problem = _site_bounds(datasets, (area['south']+area['north'])/2, (area['west']+area['east'])/2)
+        if problem:
+            return jsonify(error='The middle of this area is outside your terrain data'), 422
+        config = EngineConfig.from_env()
+        survey = _site_survey_context(bounds, config, deadline)
+        with closing(connect_readonly()) as db:
+            rows = [dict(r) for r in db.execute(
+                "SELECT kind,ts,lat,lon,rssi,payload_hex FROM observations WHERE lat BETWEEN ? AND ? "
+                "AND lon BETWEEN ? AND ? AND kind IN ('packet','track') "
+                "AND julianday(ts) BETWEEN julianday('now','-180 days') AND julianday('now','+1 day') "
+                "ORDER BY id DESC LIMIT 200000", (area['south'],area['north'],area['west'],area['east']))]
+        basis = survey['types'].get(body['site_type'])
+        here, walker = _site_radio(body['gain']), _site_radio(3)
+        sent = here['transmit_power_dbm'] + here['transmit_antenna_gain_dbi'] - here['transmit_system_loss_db']
+        level = sent + walker['receive_antenna_gain_dbi'] - walker['receive_system_loss_db']
+        report = plan(rows, survey['matcher'], survey['positions'], survey['names'], datasets, area,
+                      native_simulator(config, 869.618), height_m=body['height'],
+                      gains=dict(walker=level, repeater=level),
+                      extra_loss_db=basis['extra_loss_db'] if basis else ASSUMED_EXTRA_LOSS_DB[body['site_type']],
+                      deadline=deadline)
+        return jsonify(**report, extra_loss_basis=basis['repeaters'] if basis else None,
+                       network_aware=survey['network'], verified_connectivity=False)
+    except PlannerBusy as error:
+        return jsonify(error=str(error)), 503
+    except (ValueError, TypeError, KeyError) as error:
+        return jsonify(error='Planning unavailable', detail=str(error)), 422
+    except Exception:
+        app.logger.exception('Signal planner failed')
+        return jsonify(error='Planning unavailable'), 503
+    finally:
+        try:
+            for ds in datasets:
+                ds.close()
+        finally:
+            _busy.release()
 
 
 @app.post('/api/lab/site-heatmap')
