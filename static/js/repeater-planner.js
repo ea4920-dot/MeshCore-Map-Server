@@ -637,18 +637,50 @@ function meshcoreRfAssessmentNotice(result) {
 
 (()=>{
  const $=id=>document.getElementById(id);
- let map, marker, point, wide, near, detailLayer, generation=0, busy=false;
+ let map, marker, point, wide, near, detailLayer, linkLayer, heat, generation=0, busy=false;
  const text=(id,value)=>$(id).textContent=value;
+ const toggles=[['manualSiteWide',()=>wide],['manualSiteNear',()=>near],['manualSiteDetail',()=>detailLayer],['manualSiteLinks',()=>linkLayer]];
  $('manualSiteTab').onclick=()=>{
   $('mapView').hidden=true;$('labView').hidden=true;$('manualSiteView').hidden=false;
   $('mapTab').classList.remove('active');$('labTab').classList.remove('active');$('manualSiteTab').classList.add('active');
   if(!map){map=L.map('manualSiteMap',{preferCanvas:true}).setView([54.5,-2.5],6);
    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap contributors'}).addTo(map);
-   wide=L.layerGroup().addTo(map);near=L.layerGroup().addTo(map);detailLayer=L.layerGroup().addTo(map);
-   map.on('click',e=>{generation++;point=e.latlng;if(marker)marker.remove();marker=L.marker(point,{icon:L.divIcon({className:"",html:'<div class="c3-ranked-pin">+</div>',iconSize:[26,26],iconAnchor:[13,13]})}).addTo(map);wide.clearLayers();near.clearLayers();detailLayer.clearLayers();text('manualSiteLocation',point.lat.toFixed(5)+', '+point.lng.toFixed(5));text('manualSiteResults','');text('manualSiteDiagnostics','');text('manualSiteStatus','Ready to assess.');$('manualSiteRun').disabled=busy;});
+   wide=L.layerGroup();near=L.layerGroup();detailLayer=L.layerGroup();linkLayer=L.layerGroup();
+   for(const [id,getLayer] of toggles)if($(id).checked)getLayer().addTo(map);
+   map.on('click',e=>{generation++;point=e.latlng;if(marker)marker.remove();marker=L.marker(point,{icon:L.divIcon({className:"",html:'<div class="c3-ranked-pin">+</div>',iconSize:[26,26],iconAnchor:[13,13]})}).addTo(map);clearResults();text('manualSiteLocation',point.lat.toFixed(5)+', '+point.lng.toFixed(5));text('manualSiteResults','');text('manualSiteDiagnostics','');text('manualSiteStatus','Ready to assess.');$('manualSiteRun').disabled=busy;});
   }requestAnimationFrame(()=>map.invalidateSize());
  };
- for(const [id,getLayer] of [['manualSiteWide',()=>wide],['manualSiteNear',()=>near],['manualSiteDetail',()=>detailLayer]])$(id).onchange=()=>{if(map){const layer=getLayer();if($(id).checked)layer.addTo(map);else layer.remove();}};
+ for(const [id,getLayer] of toggles)$(id).onchange=()=>{if(map){const layer=getLayer();if($(id).checked)layer.addTo(map);else layer.remove();}};
+ $('manualSiteHeat').onchange=$('manualSiteAdjust').onchange=()=>showHeat();
+ function clearResults(){
+  for(const layer of [wide,near,detailLayer,linkLayer])layer.clearLayers();
+  if(heat){heat.layer?.remove();heat.ring.remove();heat.legend.remove();heat=null}
+  $('manualSiteAdjustRow').hidden=true;$('manualSiteCoverage').replaceChildren();
+ }
+ // Redraw from values already on the page, so switching options is instant.
+ function showHeat(){
+  if(!heat)return;
+  const {data,grid}=heat,adjust=$('manualSiteAdjust').checked,b=data.bounds;
+  heat.layer?.remove();heat.layer=null;heat.ring.remove();heat.legend.remove();
+  if($('manualSiteHeat').checked){
+   heat.layer=L.imageOverlay(siteHeatmap.paint(data,grid,adjust),[[b.south,b.west],[b.north,b.east]],{interactive:false}).addTo(map);
+   heat.ring.addTo(map);heat.legend.addTo(map);
+  }
+  const area=siteHeatmap.summary(data,grid,adjust),box=$('manualSiteCoverage');box.replaceChildren();
+  const km2=n=>Math.round(n).toLocaleString()+' km²';
+  for(const value of ['Dependable coverage: '+km2(area.dependable_km2),'Weaker, patchy coverage beyond that: '+km2(area.weak_km2)]){const p=document.createElement('p');p.textContent=value;box.append(p)}
+ }
+ async function loadHeat(body,token){
+  const response=await fetch('/api/lab/site-heatmap',{method:'POST',headers:{'Content-Type':'application/json'},body});
+  const data=await response.json();if(token!==generation)return false;
+  if(!response.ok)throw Error(data.detail||data.error||'Coverage picture failed');
+  heat={data,grid:siteHeatmap.decode(data),legend:siteHeatmap.legend(),
+   ring:L.circle(point,{radius:data.radius_km*1000,color:'#475569',weight:1,dashArray:'4 6',fill:false,interactive:false})};
+  const c=data.survey_correction,useful=Number.isFinite(c?.excess_loss_db)&&c.excess_loss_db>0;
+  $('manualSiteAdjustRow').hidden=!useful;
+  if(useful)text('manualSiteAdjustText','Match real drives nearby (signals are typically '+c.excess_loss_db+' dB weaker than terrain alone predicts, from '+c.repeater_count+(c.repeater_count===1?' repeater)':' repeaters)'));
+  showHeat();map.fitBounds(heat.ring.getBounds());return true;
+ }
  function draw(result,layer,screening=false){if(!result)return;for(const c of result.cells||[]){if(!c.geometry)continue;let color='#64748B',label='Uncertain coverage';const e=c.existing_state,p=c.proposed_local_state,d=c.predicted_margin_improvement_db;
   if(e==='fail'&&p==='fail')continue;
   if(p==='pass'&&e==='fail'){color='#008F55';label='New coverage';}
@@ -657,18 +689,23 @@ function meshcoreRfAssessmentNotice(result) {
   if(screening){const q=c.sample_point;if(q)L.circleMarker([q.lat,q.lon],{radius:5,color,weight:2,fillOpacity:.8}).bindPopup('Coarse screening sample · '+label+' · surrounding area not assessed').addTo(layer);continue;}
   L.geoJSON({type:'Feature',geometry:c.geometry,properties:{}},{style:{color,weight:0,fillOpacity:.5,dashArray:color==='#64748B'?'4 4':undefined}}).bindPopup(label+' · predicted only',{maxWidth:220}).addTo(layer);
  }}
- $('manualSiteRun').onclick=async()=>{if(!point||busy)return;busy=true;const token=++generation;$('manualSiteRun').disabled=true;wide.clearLayers();near.clearLayers();detailLayer.clearLayers();text('manualSiteStatus','Assessing location…');text('manualSiteResults','');
-  try{const response=await fetch('/api/lab/site-assessment',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({lat:point.lat,lon:point.lng,height:Number($('manualSiteHeight').value),gain:Number($('manualSiteGain').value)})});const r=await response.json();if(token!==generation)return;if(!response.ok)throw Error(r.detail||r.error||'Assessment failed');
-   draw(r.coverage,wide,true);for(const detail of r.refinements||[])draw(detail,detailLayer);draw(r.local_coverage,near);for(const link of r.links||[]){const color=link.state==='pass'?'#008F55':link.state==='fail'?'#EF4444':'#64748B';L.polyline([point,[link.lat,link.lon]],{color,dashArray:'5 4'}).bindPopup(document.createTextNode(link.name+' · '+(link.state==='pass'?'Likely connection':link.state==='fail'?'Unlikely connection':'Uncertain'))).addTo(near);}const result=r.local_coverage||r.coverage;const box=$('manualSiteResults');
+ $('manualSiteRun').onclick=async()=>{if(!point||busy)return;busy=true;const token=++generation;$('manualSiteRun').disabled=true;clearResults();text('manualSiteStatus','Drawing the coverage picture…');text('manualSiteResults','');
+  const body=JSON.stringify({lat:point.lat,lon:point.lng,height:Number($('manualSiteHeight').value),gain:Number($('manualSiteGain').value)});let heatStatus='';
+  try{
+   try{if(await loadHeat(body,token))heatStatus='Coverage picture ready. '}catch(e){if(token!==generation)return;heatStatus='No coverage picture: '+e.message+'. '}
+   if(token!==generation)return;text('manualSiteStatus',heatStatus+'Checking links to other repeaters…');
+   const response=await fetch('/api/lab/site-assessment',{method:'POST',headers:{'Content-Type':'application/json'},body});const r=await response.json();if(token!==generation)return;if(!response.ok)throw Error(r.detail||r.error||'Assessment failed');
+   draw(r.coverage,wide,true);for(const detail of r.refinements||[])draw(detail,detailLayer);draw(r.local_coverage,near);for(const link of r.links||[]){if(link.state==='fail')continue;const color=link.state==='pass'?'#008F55':'#64748B';L.polyline([point,[link.lat,link.lon]],{color,dashArray:'5 4'}).bindPopup(document.createTextNode(link.name+' · '+(link.state==='pass'?'Likely connection':'Uncertain'))).addTo(linkLayer);}const result=r.local_coverage||r.coverage;const box=$('manualSiteResults');
    const line=value=>{const p=document.createElement('p');p.textContent=value;box.append(p);};
    const km=n=>Number.isFinite(n)?(n/1e6).toFixed(2)+' km²':'Uncertain';
-   if(result){line('Local new coverage: '+km(result.definite_modelled_additional_local_area_m2));line('Local improved reception: '+km(result.signal_improvement_overlap_area_m2));const b=result.candidate_backhaul||{};const target=r.network.selected_repeaters.find(x=>x.public_key===b.preferred_repeater_id);line('Network connection: '+(b.state==='pass'?'Likely'+(target?' — '+target.name:''):b.state==='fail'?'Unlikely':'Uncertain'));}
+   if(result){line('New coverage within about 5 km: '+km(result.definite_modelled_additional_local_area_m2));line('Improved reception within about 5 km: '+km(result.signal_improvement_overlap_area_m2));const b=result.candidate_backhaul||{};const target=r.network.selected_repeaters.find(x=>x.public_key===b.preferred_repeater_id);line('Network connection: '+(b.state==='pass'?'Likely'+(target?' — '+target.name:''):b.state==='fail'?'Unlikely':'Uncertain'));}
    for(const link of r.links||[])line(link.name+': '+(link.state==='pass'?'Likely connection':link.state==='fail'?'Unlikely connection':'Uncertain'));
    line('Suggested local height: '+(r.recommended_height?r.recommended_height+' m':'Uncertain'));for(const h of r.heights)line(h.height+' m: '+(h.complete?km(h.improvement_area_m2):'Incomplete')+' · '+h.backhaul);
-   line(r.extent_note);text('manualSiteDiagnostics',JSON.stringify({calibration:r.calibration,network:r.network,links:r.links,work:r.terrain_work_units,local_limits:r.local_coverage?.computation_limits,wide_limits:r.coverage?.computation_limits,refinement_limits:r.refinements?.map(x=>x.computation_limits)},null,2));
+   text('manualSiteDiagnostics',JSON.stringify({note:r.extent_note,calibration:r.calibration,network:r.network,links:r.links,work:r.terrain_work_units,local_limits:r.local_coverage?.computation_limits,wide_limits:r.coverage?.computation_limits,refinement_limits:r.refinements?.map(x=>x.computation_limits)},null,2));
    const notices=[...new Set([r.coverage,r.local_coverage,...(r.refinements||[])].map(meshcoreRfAssessmentNotice).filter(Boolean))];
-   text('manualSiteStatus',(r.coverage?.status==='available'&&r.local_coverage?.status==='available'?'Screening ready — detailed coverage remains partial.':'Partial assessment — unassessed areas remain unknown.')+(notices.length?' '+notices.join('; ')+'.':''));
-   if(map.getZoom()<10)map.setView(point,10);
-  }catch(e){if(token===generation)text('manualSiteStatus',e.message);}finally{busy=false;$('manualSiteRun').disabled=!point;}
+   const complete=r.coverage?.status==='available'&&r.local_coverage?.status==='available';
+   text('manualSiteStatus',heatStatus+(complete?'Repeater comparison ready.':'The comparison with existing repeaters is only partly complete'+(notices.length?': '+notices.join('; '):'')+'.'));
+   if(!heat&&map.getZoom()<10)map.setView(point,10);
+  }catch(e){if(token===generation)text('manualSiteStatus',heatStatus+'Repeater comparison failed: '+e.message);}finally{busy=false;$('manualSiteRun').disabled=!point;}
  };
 })();

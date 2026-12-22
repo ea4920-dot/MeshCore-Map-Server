@@ -13,6 +13,8 @@
 - Repeaters listed at 0,0 are treated as having no position.
 - Weak signal is judged on SNR (-5 dB or lower), with RSSI used only when SNR is missing.
 
+- Site Assessment now shows predicted signal as a smooth coloured picture out to 30 km, with a legend and an outline of dependable coverage. It can be corrected using real drives nearby. The older comparison squares are now optional.
+
 ## v0.9.0 (2026-12-15)
 
 - Merged the CRC-Covlib native RF engine, terrain administration and Site Assessment into `main`.

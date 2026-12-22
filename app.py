@@ -2590,18 +2590,12 @@ register_stage_b_resolution_endpoint(
     total_paths=MAX_COVERAGE_COMPARISON_PATH_EVALUATIONS,
 )
 
-@app.post('/api/lab/site-assessment')
-def lab_site_assessment():
-    """Bounded manual-site assessment using the shared RF engine."""
-    from stage_c3_planner_endpoint import _busy
-    from stage_c3_assessment_service import (network_scenario, load_calibration_packets,
-        calibrate_existing_profiles, _RequestProfileCache)
-    from stage_c3_current_evidence import load_bounded_observations
-    from repeater_planner import _valid_directory_positions, _los_analysis
+def _site_request():
+    """Validate a manual-site request; return (values, None) or (None, error)."""
     if not request.is_json:
-        return jsonify(error='JSON request required'), 415
+        return None, (jsonify(error='JSON request required'), 415)
     if request.content_length is not None and request.content_length > 4096:
-        return jsonify(error='Request too large'), 413
+        return None, (jsonify(error='Request too large'), 413)
     try:
         body = request.get_json()
         if not isinstance(body, dict) or set(body) != {'lat','lon','height','gain'}:
@@ -2612,7 +2606,121 @@ def lab_site_assessment():
         if type(height) not in (int,float) or height not in (3,5,8,10,12) or type(gain) not in (int,float) or gain not in (3,6):
             raise ValueError('Unsupported antenna configuration')
     except (ValueError, TypeError, KeyError) as error:
-        return jsonify(error=str(error)), 400
+        return None, (jsonify(error=str(error)), 400)
+    return (lat, lon, height, gain), None
+
+
+def _site_radio(gain):
+    return dict(transmit_power_dbm=22, transmit_antenna_gain_dbi=gain,
+        receive_antenna_gain_dbi=gain, transmit_system_loss_db=.5,
+        receive_system_loss_db=.5, receiver_sensitivity_dbm=-125)
+
+
+def _site_bounds(datasets, lat, lon):
+    """Internal 120 km safety envelope clipped to terrain, not a radio horizon."""
+    from rasterio.warp import transform_bounds
+    extents = [transform_bounds(ds.crs, 'EPSG:4326', *ds.bounds) for ds in datasets if ds.crs]
+    if not extents:
+        return None, 'Terrain extent unavailable'
+    dy = 120 / 111.195
+    dx = dy / max(.1, math.cos(math.radians(lat)))
+    bounds = dict(south=max(-79,lat-dy,min(e[1] for e in extents)),
+                  north=min(79,lat+dy,max(e[3] for e in extents)),
+                  west=max(-179,lon-dx,min(e[0] for e in extents)),
+                  east=min(179,lon+dx,max(e[2] for e in extents)))
+    if not bounds['south'] < lat < bounds['north'] or not bounds['west'] < lon < bounds['east']:
+        return None, 'Selected site outside available terrain extent'
+    return bounds, None
+
+
+def _site_survey_evidence(bounds, datasets, budget, deadline):
+    """Heard repeaters near a site and their survey-corrected radio profiles."""
+    from stage_c3_assessment_service import (network_scenario, load_calibration_packets,
+        calibrate_existing_profiles)
+    from stage_c3_current_evidence import load_bounded_observations
+    from repeater_planner import _valid_directory_positions, _los_analysis
+    radio = _site_radio
+    with closing(connect_readonly()) as db:
+        directory = [dict(r) for r in db.execute('SELECT public_key,name,lat,lon FROM repeaters ORDER BY public_key LIMIT 10001')]
+        if len(directory)>10000:
+            raise ValueError('Directory scan limit reached')
+        observations, sampling = load_bounded_observations(db,bounds,10000)
+        matcher = load_matcher(db, directory)
+        ids, network = network_scenario(observations,directory,_valid_directory_positions(directory,bounds,120),bounds,{},matcher=matcher)
+        packets, calibration_sampling = load_calibration_packets(db,bounds,directory,ids,matcher=matcher)
+    settings = dict(existing_radio_profiles={k:radio(3) for k in ids},receiver_radio_profile=radio(3),radio_frequency_mhz=869.618)
+    calibration_deadline = min(deadline,time.monotonic()+1.5)
+    def terrain_loss(rec, y, x):
+        if not budget.check_deadline(calibration_deadline):
+            return None
+        return _los_analysis(datasets,(float(rec['lat']),float(rec['lon'])),(y,x),10,2,
+            radio_frequency_mhz=869.618,budget=budget,deadline=calibration_deadline).get('basic_transmission_loss_db')
+    profiles, calibration = calibrate_existing_profiles(packets,directory,ids,settings,bounds,terrain_loss=terrain_loss,matcher=matcher)
+    return dict(directory=directory, ids=ids, network=network, profiles=profiles,
+                calibration=calibration, sampling=sampling, calibration_sampling=calibration_sampling)
+
+
+@app.post('/api/lab/site-heatmap')
+def lab_site_heatmap():
+    """Predicted signal around one proposed site, for the coverage picture."""
+    from stage_c3_planner_endpoint import _busy
+    from stage_c3_assessment_service import _RequestProfileCache
+    from crc_engine_config import EngineConfig, native_site_scope
+    from site_heatmap import HeatmapUnavailable, encode, native_signal_grid, survey_correction
+    values, failure = _site_request()
+    if failure:
+        return failure
+    lat, lon, height, gain = values
+    if os.environ.get('RF_PROPAGATION_MODEL') != 'crc_p1812' or os.environ.get('RF_CRC_ENGINE') != 'full':
+        return jsonify(error='Coverage map requires the native radio engine'), 422
+    if not _busy.acquire(blocking=False):
+        return jsonify(error='Planner busy; try again'), 429
+    datasets = []
+    try:
+        datasets, _, warning = _open_dem(dem_directory())
+        if not datasets:
+            return jsonify(error='Terrain unavailable', detail=warning), 422
+        bounds, problem = _site_bounds(datasets, lat, lon)
+        if problem:
+            return jsonify(error=problem), 422
+        deadline = time.monotonic()+25
+        budget = create_terrain_work_budget(maximum=100000)
+        budget.path_sample_limit = 16384
+        budget.c3_profile_cache = _RequestProfileCache()
+        # The scope owns the native engine lock, so leave it before drawing.
+        with native_site_scope():
+            evidence = _site_survey_evidence(bounds, datasets, budget, deadline)
+        here, walker = _site_radio(gain), _site_radio(3)
+        fixed = (here['transmit_power_dbm'] + here['transmit_antenna_gain_dbi'] - here['transmit_system_loss_db']
+                 + walker['receive_antenna_gain_dbi'] - walker['receive_system_loss_db'])
+        grid = native_signal_grid(EngineConfig.from_env(), lat, lon, height, fixed, 869.618, deadline)
+        return jsonify(**encode(grid), survey_correction=survey_correction(evidence['calibration']),
+            reliability_reserve_db=float(os.environ.get('RF_CRC_MIN_MARGIN_DB', '10')),
+            receiver_height_m=2, assessed_height=height, verified_connectivity=False)
+    except HeatmapUnavailable as error:
+        return jsonify(error=str(error)), 503
+    except (ValueError, TypeError, KeyError) as error:
+        return jsonify(error='Coverage map unavailable', detail=str(error)), 422
+    except Exception:
+        app.logger.exception('Site coverage map failed')
+        return jsonify(error='Coverage map unavailable'), 503
+    finally:
+        try:
+            for ds in datasets:
+                ds.close()
+        finally:
+            _busy.release()
+
+
+@app.post('/api/lab/site-assessment')
+def lab_site_assessment():
+    """Bounded manual-site assessment using the shared RF engine."""
+    from stage_c3_planner_endpoint import _busy
+    from stage_c3_assessment_service import _RequestProfileCache
+    values, failure = _site_request()
+    if failure:
+        return failure
+    lat, lon, height, gain = values
     if os.environ.get('RF_PROPAGATION_MODEL') != 'crc_p1812':
         return jsonify(error='Site Assessment requires CRC propagation mode'), 422
     if not _busy.acquire(blocking=False):
@@ -2623,23 +2731,13 @@ def lab_site_assessment():
     resources = ExitStack()
     try:
         resources.enter_context(native_site_scope())
-        from rasterio.warp import transform_bounds
         from coverage_screening import screen_radio_path
         datasets, status, warning = _open_dem(dem_directory())
         if not datasets:
             return jsonify(error='Terrain unavailable', detail=warning), 422
-        extents = [transform_bounds(ds.crs, 'EPSG:4326', *ds.bounds) for ds in datasets if ds.crs]
-        if not extents:
-            return jsonify(error='Terrain extent unavailable'), 422
-        # Internal safety envelope, not a claimed radio horizon.
-        dy = 120 / 111.195
-        dx = dy / max(.1, math.cos(math.radians(lat)))
-        bounds = dict(south=max(-79,lat-dy,min(e[1] for e in extents)),
-                      north=min(79,lat+dy,max(e[3] for e in extents)),
-                      west=max(-179,lon-dx,min(e[0] for e in extents)),
-                      east=min(179,lon+dx,max(e[2] for e in extents)))
-        if not bounds['south'] < lat < bounds['north'] or not bounds['west'] < lon < bounds['east']:
-            return jsonify(error='Selected site outside available terrain extent'), 422
+        bounds, problem = _site_bounds(datasets, lat, lon)
+        if problem:
+            return jsonify(error=problem), 422
         deadline = time.monotonic()+25
         profile_cache = _RequestProfileCache()
         allocations = []
@@ -2650,27 +2748,10 @@ def lab_site_assessment():
             allocations.append((cap, item))
             return item
         budget = stage_budget(100000)
-        def radio(g):
-            return dict(transmit_power_dbm=22, transmit_antenna_gain_dbi=g,
-                receive_antenna_gain_dbi=g, transmit_system_loss_db=.5,
-                receive_system_loss_db=.5, receiver_sensitivity_dbm=-125)
-        with closing(connect_readonly()) as db:
-            directory = [dict(r) for r in db.execute('SELECT public_key,name,lat,lon FROM repeaters ORDER BY public_key LIMIT 10001')]
-            if len(directory)>10000:
-                raise ValueError('Directory scan limit reached')
-            observations, sampling = load_bounded_observations(db,bounds,10000)
-            matcher = load_matcher(db, directory)
-            ids, network = network_scenario(observations,directory,_valid_directory_positions(directory,bounds,120),bounds,{},matcher=matcher)
-            packets, calibration_sampling = load_calibration_packets(db,bounds,directory,ids,matcher=matcher)
-        settings = dict(existing_radio_profiles={k:radio(3) for k in ids},receiver_radio_profile=radio(3),radio_frequency_mhz=869.618)
-        calibration_budget = stage_budget(100000)
-        calibration_deadline = min(deadline,time.monotonic()+1.5)
-        def terrain_loss(rec, y, x):
-            if not calibration_budget.check_deadline(calibration_deadline):
-                return None
-            return _los_analysis(datasets,(float(rec['lat']),float(rec['lon'])),(y,x),10,2,
-                radio_frequency_mhz=869.618,budget=calibration_budget,deadline=calibration_deadline).get('basic_transmission_loss_db')
-        profiles, calibration = calibrate_existing_profiles(packets,directory,ids,settings,bounds,terrain_loss=terrain_loss,matcher=matcher)
+        radio = _site_radio
+        evidence = _site_survey_evidence(bounds, datasets, stage_budget(100000), deadline)
+        directory, ids, network, profiles, calibration, sampling, calibration_sampling = (
+            evidence[k] for k in ('directory','ids','network','profiles','calibration','sampling','calibration_sampling'))
         links = []
         for rec in network['selected_repeaters']:
             key = rec['public_key']

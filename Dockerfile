@@ -59,6 +59,7 @@ COPY repeater_planner.py .
 COPY rf_native.py .
 COPY terrain_window_sampler.py .
 COPY repeater_sync.py .
+COPY site_heatmap.py .
 COPY coverage_analysis.py .
 COPY rf_link_budget.py .
 COPY connectivity_evidence.py .
