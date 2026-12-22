@@ -94,6 +94,13 @@ RF_DIAGNOSTIC_WARNING = (
 SURVEY_CELL_SIZE_M = 500
 WEAK_RSSI_DBM = -110
 WEAK_SNR_DB = -5
+
+
+def is_weak_signal(rssi, snr):
+    """SNR decides whether LoRa decodes; use RSSI only when SNR is missing."""
+    return snr <= WEAK_SNR_DB if snr is not None else rssi <= WEAK_RSSI_DBM
+
+
 UNCERTAIN_RECEPTION_RADIUS_M = 250
 EARTH_EFFECTIVE_RADIUS_M = EARTH_RADIUS_M
 SCORING_WEIGHTS = {
@@ -401,7 +408,13 @@ def _survey_summary(track_by_session):
     }
 
 
-def summarize_observed_repeaters(rows, directory, area, *, scan_capped=False):
+def _identify(row, position, index, matcher):
+    if matcher is None:
+        return classify(row.get("payload_hex"), index)
+    return matcher.classify(row.get("payload_hex"), *position)
+
+
+def summarize_observed_repeaters(rows, directory, area, *, scan_capped=False, matcher=None):
     """Summarise unique last-hop route matches inside the planning rectangle.
 
     Uses the same hash classifier and observation signature as planning evidence.
@@ -432,9 +445,9 @@ def summarize_observed_repeaters(rows, directory, area, *, scan_capped=False):
             duplicate += 1
             continue
         seen.add(signature)
-        identity = classify(row.get("payload_hex"), index)
+        identity = _identify(row, position, index, matcher)
         key = identity.get("repeater_key")
-        if identity.get("evidence") == "ambiguous":
+        if identity.get("evidence") in ("ambiguous", "possible"):
             ambiguous += 1
         elif key and key in by_key:
             item = counts.setdefault(key, {"observations": 0, "sessions": set()})
@@ -463,7 +476,7 @@ def summarize_observed_repeaters(rows, directory, area, *, scan_capped=False):
     }
 
 
-def collect_planning_evidence(rows, directory, area):
+def collect_planning_evidence(rows, directory, area, *, matcher=None):
     """Build bounded map/evidence layers without treating route hashes as identity."""
     origin_lat = (area["south"] + area["north"]) / 2
     origin_lon = (area["west"] + area["east"]) / 2
@@ -517,8 +530,8 @@ def collect_planning_evidence(rows, directory, area):
             diagnostics["duplicates"] += 1
             continue
         seen.add(signature)
-        identity = classify(row.get("payload_hex"), index)
-        if identity["evidence"] == "ambiguous":
+        identity = _identify(row, position, index, matcher)
+        if identity["evidence"] in ("ambiguous", "possible"):
             diagnostics["ambiguous_route_hash"] += 1
         elif identity["repeater_key"]:
             diagnostics["unique_last_hop_matches"] += 1
@@ -532,7 +545,7 @@ def collect_planning_evidence(rows, directory, area):
             "session": session_id,
             "ts": row.get("ts"),
             "route_evidence": identity["evidence"],
-            "weak": rssi <= WEAK_RSSI_DBM or (snr is not None and snr <= WEAK_SNR_DB),
+            "weak": is_weak_signal(rssi, snr),
         })
 
     cells = {}
@@ -556,7 +569,7 @@ def collect_planning_evidence(rows, directory, area):
             mean_rssi = sum(point["rssi"] for point in packets) / len(packets)
             valid_snr = [point["snr"] for point in packets if point["snr"] is not None]
             mean_snr = sum(valid_snr) / len(valid_snr) if valid_snr else None
-            weak = mean_rssi <= WEAK_RSSI_DBM or (mean_snr is not None and mean_snr <= WEAK_SNR_DB)
+            weak = is_weak_signal(mean_rssi, mean_snr)
             category = "weak_receptions" if weak else "received_packets"
             if weak:
                 weak_cells += 1
@@ -2689,6 +2702,7 @@ def plan_repeater_sites(
         ),
         "evidence_thresholds": {
             "weak_rssi_dbm_or_lower": WEAK_RSSI_DBM,
+            "weak_rssi_used_only_without_snr": True,
             "weak_snr_db_or_lower": WEAK_SNR_DB,
             "survey_cell_size_m": SURVEY_CELL_SIZE_M,
             "uncertain_cell": "GPS survey samples without a recorded packet in the same 500 m cell",

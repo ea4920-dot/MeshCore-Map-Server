@@ -10,7 +10,7 @@ def test_dedicated_calibration_scan_balances_and_rejects_ambiguous(monkeypatch):
     db.executemany('INSERT INTO sessions VALUES (?,?)', [('a','A'),('b','B')])
     stamp = datetime.now(timezone.utc).isoformat()
     keys = ['11'*32, '22'*32]
-    monkeypatch.setattr(service, 'classify', lambda payload, index: {'repeater_key': {'one':keys[0], 'two':keys[1]}.get(payload)})
+    monkeypatch.setattr(service.RepeaterMatcher, 'classify', lambda self, payload, lat, lon: {'repeater_key': {'one':keys[0], 'two':keys[1]}.get(payload)})
     for payload in ('one','two','ambiguous'):
         for survey in ('a','b'):
             for i in range(10):

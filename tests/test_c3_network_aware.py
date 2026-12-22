@@ -19,7 +19,7 @@ def test_directory_only_and_ambiguous_not_selected(monkeypatch):
     import stage_c3_assessment_service as service
     a,b = 'a'*64,'b'*64
     directory=[dict(public_key=a,name='Observed'),dict(public_key=b,name='Directory')]
-    monkeypatch.setattr(service,'summarize_observed_repeaters',lambda *args: {'repeaters':[dict(public_key=a,unique_last_hop_observations=3,survey_sessions=2)],'ambiguous_observations':4})
+    monkeypatch.setattr(service,'summarize_observed_repeaters',lambda *args, **kwargs: {'repeaters':[dict(public_key=a,unique_last_hop_observations=3,survey_sessions=2)],'ambiguous_observations':4})
     ids, info = network_scenario([],directory,directory,{}, {},now=0)
     assert ids==[a] and info['verified_connectivity'] is False
     assert network_scenario([],directory,directory,{}, {'active_repeater_ids':[b]},now=0)[0]==[]

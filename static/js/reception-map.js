@@ -15,6 +15,7 @@ const color=r=>r>=-90?'#00E599':r>=-110?'#F59E0B':r>=-120?'#FB923C':'#EF4444';
 function repeaterColor(key){const index=heard.findIndex(r=>r.public_key===key);return palette[(index<0?0:index)%palette.length]}
 function opacity(rssi){return Math.max(.18,Math.min(.9,.18+(Math.max(-130,Math.min(-75,rssi))+130)/55*.72))}
 function escapeHTML(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function evidenceLabel(p){const by=p.match_method==='location'?' (ID and distance)':p.match_method==='id'?' (unique ID)':'';return p.evidence+by}
 function cellSize(){const z=map.getZoom();return z>=15?.00045:z>=12?.001:z>=9?.004:.016}
 function render(){
  dotLayer.clearLayers();overlapLayer.clearLayers();repeaterLayer.clearLayers();
@@ -40,7 +41,7 @@ function render(){
   const p=d.first,avg=d.sum/d.count;
   const tint=!p.d1_tagged?'#A78BFA':selected.size?repeaterColor(p.repeater_key):color(avg);
   const popup=d.count===1
-   ?'RSSI: '+p.rssi+' dBm<br>SNR: '+(p.snr??'--')+' dB<br>Survey: '+(p.d1_tagged?'D1-tagged GPS':'Other / legacy')+'<br>Evidence: '+escapeHTML(p.evidence)+'<br>Hash width: '+(p.hash_width??'--')+' bytes<br>Time: '+escapeHTML(p.ts||'--')
+   ?'RSSI: '+p.rssi+' dBm<br>SNR: '+(p.snr??'--')+' dB<br>Survey: '+(p.d1_tagged?'D1-tagged GPS':'Other / legacy')+'<br>Evidence: '+escapeHTML(evidenceLabel(p))+'<br>Hash width: '+(p.hash_width??'--')+' bytes<br>Time: '+escapeHTML(p.ts||'--')
    :d.count+' receptions here<br>Mean RSSI: '+avg.toFixed(1)+' dBm<br>Survey: '+(p.d1_tagged?'D1-tagged GPS':'Other / legacy')+'<br>Zoom in to see each reception.';
   L.circleMarker([d.lat/d.count,d.lon/d.count],{radius:3,color:'#101820',fillColor:tint,fillOpacity:selected.size?opacity(avg):.8,weight:1.25,renderer:canvas})
    .bindPopup(popup).addTo(dotLayer);
@@ -115,7 +116,8 @@ async function load(){
   renderSelected();if(!$('choices').hidden)renderChoices();
   $('status').textContent=data.shown+' receptions · '+heard.length+' heard repeaters'+(data.capped?' · sample limit':'');
   const f=data.evidence_filter;
-  $('coverageEvidenceSummary').textContent=f?f.d1_tagged_gps_receptions+' D1-tagged GPS receptions · '+f.other_receptions+' other / legacy'+(f.limited?' · display capped':''):'Evidence summary unavailable';
+  const id=data.identification,identified=id?' · '+(id.by_id+id.by_location)+' matched to a repeater':'';
+  $('coverageEvidenceSummary').textContent=f?f.d1_tagged_gps_receptions+' D1-tagged GPS receptions · '+f.other_receptions+' other / legacy'+identified+(f.limited?' · display capped':''):'Evidence summary unavailable';
   $('notice').textContent=data.directory_count?'D1-tagged GPS evidence is not necessarily C3 ranking input. Likely last-hop is estimated. Sampled cells do not imply continuous coverage.':'No server repeater directory imported yet. Reception dots remain available; ask the server administrator to import the type-2 directory.';
    render();
    // Planner context is independently loaded; do not couple it to map filters.

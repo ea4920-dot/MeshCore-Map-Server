@@ -8,6 +8,11 @@
 - Install instructions and the supplied compose file now use the `v0.9.0` image and describe uploaded-terrain activation.
 - Image builds are Intel/AMD only by default, with ARM as an option, and reuse compiled code between runs.
 
+- Short repeater IDs are now resolved using distance and repeaters already heard by a longer ID on at least two days. Matches made this way are labelled "ID and distance"; less certain ones are "possible" and are not counted. Stored receptions are unchanged, so old surveys benefit too.
+- Location estimates and location confirmation still use unique IDs only.
+- Repeaters listed at 0,0 are treated as having no position.
+- Weak signal is judged on SNR (-5 dB or lower), with RSSI used only when SNR is missing.
+
 ## v0.9.0 (2026-12-15)
 
 - Merged the CRC-Covlib native RF engine, terrain administration and Site Assessment into `main`.
