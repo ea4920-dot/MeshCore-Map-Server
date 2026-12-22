@@ -54,8 +54,9 @@ p { margin: 0 0 12px; }
 /* 48px global command bar */
 .command-bar { position: relative; z-index: 1300; flex: 0 0 var(--header-height); height: var(--header-height); min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 12px; padding: 0 12px; background: var(--surface); border-bottom: 1px solid var(--border); }
 .command-bar .brand { display: flex; align-items: center; gap: 8px; min-width: 0; white-space: nowrap; }
-.brand-mark { display: inline-block; width: 22px; height: 22px; flex: none; }
-.brand-title { overflow: hidden; text-overflow: ellipsis; font-size: 15px; font-weight: 800; letter-spacing: -.03em; }
+/* Contour-ring mark and mono wordmark, as on kingnode.uk (kingnode-site: src/components/Logo.astro). */
+.brand-mark { display: inline-block; width: 30px; height: 22px; flex: none; }
+.brand-title { overflow: hidden; text-overflow: ellipsis; font: 700 15px/1.4 var(--font-mono); letter-spacing: -.01em; }
 .brand-title span { margin-left: 6px; font-weight: 500; letter-spacing: 0; color: var(--muted); }
 .version-badge { border: 1px solid var(--border-active); border-radius: 8px; padding: 2px 6px; color: var(--muted); font: 500 10px/1.2 var(--font-mono); }
 .command-bar .tabs { display: flex; align-items: center; gap: 4px; padding: 3px; border: 1px solid var(--border); border-radius: 8px; background: var(--canvas); }
