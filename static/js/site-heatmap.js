@@ -3,7 +3,7 @@
 // first and coloured second, so colour edges follow the signal, not the grid.
 (()=>{
  const STOPS=[[-125,[220,38,38]],[-115,[249,115,22]],[-105,[250,204,21]],[-90,[34,197,94]],[-75,[4,120,87]]];
- const ALPHA=150,PALE=.38,EDGE_FADE_DB=2,PIXELS=720;
+ const ALPHA=165,EDGE_FADE_DB=2,PIXELS=1000;
  function decode(data){
   const raw=atob(data.values),view=new DataView(new ArrayBuffer(raw.length));
   for(let i=0;i<raw.length;i++)view.setUint8(i,raw.charCodeAt(i));
@@ -35,54 +35,68 @@
   }
   return out;
  }
+ // Terrain only: the line keeps a reserve for obstacles the model cannot see.
+ // Site types: obstacles are already in the measured loss, so the line is where
+ // signal is about as likely as not.
  function limits(data,type){
-  const extra=data.site_types?.[type]?.extra_loss_db||0;
-  return {extra,edge:data.sensitivity_dbm,dependable:data.sensitivity_dbm+data.reliability_reserve_db};
+  const basis=data.site_types?.[type],edge=data.sensitivity_dbm;
+  return {edge,line:basis?edge+basis.extra_loss_db:edge+data.reliability_reserve_db,adjusted:Boolean(basis)};
  }
  function paint(data,grid,type){
-  const {extra,edge,dependable}=limits(data,type),n=data.size,b=data.bounds;
+  const {edge,line}=limits(data,type),n=data.size,b=data.bounds;
   const canvas=document.createElement('canvas');canvas.width=canvas.height=PIXELS;
   const context=canvas.getContext('2d'),image=context.createImageData(PIXELS,PIXELS);
-  const top=mercator(b.north),span=mercator(b.south)-top,field=new Float32Array(PIXELS*PIXELS),outline=new Float32Array(PIXELS*PIXELS),smoothed=smooth(grid,n);
+  const top=mercator(b.north),span=mercator(b.south)-top,outline=new Float32Array(PIXELS*PIXELS),smoothed=smooth(grid,n);
   for(let y=0;y<PIXELS;y++){
    // Leaflet stretches the picture in Web Mercator; the grid is even in latitude.
-   const lat=inverse(top+span*(y+.5)/PIXELS),row=(b.north-lat)/(b.north-b.south)*(n-1);
-   const north=1-2*row/(n-1);
+   const lat=inverse(top+span*(y+.5)/PIXELS),row=(b.north-lat)/(b.north-b.south)*(n-1),north=1-2*row/(n-1);
    for(let x=0;x<PIXELS;x++){
-    const col=(x+.5)/PIXELS*(n-1),i=y*PIXELS+x,within=Math.hypot(north,2*col/(n-1)-1)<=1;
-    field[i]=within?sample(grid,n,row,col)-extra:NaN;outline[i]=within?sample(smoothed,n,row,col)-extra:NaN;
+    const col=(x+.5)/PIXELS*(n-1),i=y*PIXELS+x,o=i*4;
+    if(Math.hypot(north,2*col/(n-1)-1)>1){outline[i]=NaN;continue}
+    const v=sample(grid,n,row,col);outline[i]=sample(smoothed,n,row,col);
+    // The full terrain-only picture is the same for every site type.
+    if(v>=edge){const [r,g,bl]=colour(v);image.data[o]=r;image.data[o+1]=g;image.data[o+2]=bl;image.data[o+3]=Math.round(ALPHA*Math.min(1,.45+(v-edge)/EDGE_FADE_DB))}
+    else if(v!==v&&(x+y)%14<3){image.data[o]=71;image.data[o+1]=85;image.data[o+2]=105;image.data[o+3]=120}
    }
   }
-  for(let i=0;i<field.length;i++){
-   const v=field[i],o=i*4;if(v!==v||v+extra<edge)continue;
-   // Always colour the full terrain-only reach. A site type only pales the
-   // parts it probably would not reach, and moves the dependable outline.
-   const full=v+extra,strength=v>=edge?1:PALE;
-   const inside=outline[i]>=dependable,right=outline[i+1],below=outline[i+PIXELS];
-   const line=(right===right&&(right>=dependable)!==inside)||(below===below&&(below>=dependable)!==inside);
-   const [r,g,bl]=line?[17,24,39]:colour(full);
-   image.data[o]=r;image.data[o+1]=g;image.data[o+2]=bl;
-   image.data[o+3]=line?210:Math.round(ALPHA*strength*Math.min(1,.35+(full-edge)/EDGE_FADE_DB));
+  context.putImageData(image,0,0);
+  const edges=[];
+  for(let y=0;y<PIXELS-1;y++)for(let x=0;x<PIXELS-1;x++){
+   const i=y*PIXELS+x,v=outline[i],right=outline[i+1],below=outline[i+PIXELS];
+   if(v===v&&((right===right&&(right>=line)!==(v>=line))||(below===below&&(below>=line)!==(v>=line))))edges.push(x,y);
   }
-  context.putImageData(image,0,0);return canvas.toDataURL();
+  // White casing keeps the dark line readable over both map and colour.
+  for(const [fill,width] of [['rgba(255,255,255,.85)',7],['#111827',3]]){
+   context.fillStyle=fill;
+   for(let k=0;k<edges.length;k+=2)context.fillRect(edges[k]-(width>>1),edges[k+1]-(width>>1),width,width);
+  }
+  return canvas.toDataURL();
  }
  function summary(data,grid,type){
-  const {extra,edge,dependable}=limits(data,type),n=data.size,cell=(2*data.radius_km/(n-1))**2;
-  let good=0,weak=0;
+  const {edge,line,adjusted}=limits(data,type),n=data.size,b=data.bounds,cell=(2*data.radius_km/(n-1))**2;
+  let inside=0,total=0,circle=0,missing=0;const rows=[],cols=[];
   for(let i=0;i<grid.length;i++){
-   if(Math.hypot(1-2*Math.floor(i/n)/(n-1),2*(i%n)/(n-1)-1)>1)continue;
-   const v=grid[i]-extra;if(v>=dependable)good++;else if(v>=edge)weak++}
-  return {dependable_km2:good*cell,weak_km2:weak*cell};
+   const r=Math.floor(i/n),c=i%n,v=grid[i];
+   if(Math.hypot(1-2*r/(n-1),2*c/(n-1)-1)>1)continue;
+   circle++;if(v!==v)missing++;
+   if(v>=line)inside++;
+   if(v>=edge){total++;rows.push(r);cols.push(c)}
+  }
+  // Frame nearly all coverage; a few far specks should not shrink the view.
+  cols.sort((x,y)=>x-y);
+  const at=(list,q)=>list[Math.round(q*(list.length-1))]/(n-1);
+  const view=total?[[b.north-(b.north-b.south)*at(rows,.99),b.west+(b.east-b.west)*at(cols,.01)],[b.north-(b.north-b.south)*at(rows,.01),b.west+(b.east-b.west)*at(cols,.99)]]:null;
+  return {inside_km2:inside*cell,total_km2:total*cell,missing_share:missing/circle,view,adjusted};
  }
- function legend(paled){
+ function legend(adjusted,missing){
   const control=L.control({position:'bottomleft'});
   control.onAdd=()=>{
    const box=L.DomUtil.create('div','site-legend');
    const low=STOPS[0][0],high=STOPS[STOPS.length-1][0];
    const ramp=STOPS.map(([v,c])=>`rgb(${c}) ${Math.round((v-low)/(high-low)*100)}%`).join(',');
-   box.innerHTML='<b>Predicted signal</b><i style="background:linear-gradient(90deg,'+ramp+')"></i>'
-    +'<span><em>Edge</em><em>Weak</em><em>Good</em><em>Strong</em></span><small><u></u>Dependable inside this line</small>'
-    +(paled?'<small><s></s>Paler: probably out of reach</small>':'');
+   box.innerHTML='<i style="background:linear-gradient(90deg,'+ramp+')"></i>'
+    +'<span><em>Edge</em><em>Weak</em><em>Good</em><em>Strong</em></span><small><u></u>'+(adjusted?'Likely reach':'Dependable')+'</small>'
+    +(missing?'<small><s></s>No terrain data</small>':'');
    return box;
   };
   return control;
