@@ -61,7 +61,11 @@ def test_release_workflow_checks_javascript_and_container_http():
     assert 'node --check static/js/repeater-planner.js' in workflow
     assert 'node --check static/js/tactical-inspector.js' in workflow
     assert 'scripts/smoke_crc_release.py' in workflow
-    assert 'for arch in amd64 arm64' in workflow
+    # Intel is always smoke tested; ARM is tested whenever it is published.
+    assert "ARCHES: ${{ inputs.build_arm && 'amd64 arm64' || 'amd64' }}" in workflow
+    assert 'for arch in $ARCHES' in workflow
+    assert "platforms: ${{ inputs.build_arm && 'linux/amd64,linux/arm64' || 'linux/amd64' }}" in workflow
+    assert workflow.index('name: Smoke test') < workflow.index('push: true')
     smoke = (ROOT / 'scripts/smoke_crc_release.py').read_text()
     assert "client.get('/health')" in smoke
     assert '/static/css/tactical-workbench.css' in smoke

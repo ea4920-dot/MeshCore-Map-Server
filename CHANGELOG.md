@@ -6,6 +6,7 @@
 - A token containing non-ASCII characters now returns 401 instead of a server error.
 - The Site Assessment tab has a label again on narrow phones.
 - Install instructions and the supplied compose file now use the `v0.9.0` image and describe uploaded-terrain activation.
+- Image builds are Intel/AMD only by default, with ARM as an option, and reuse compiled code between runs.
 
 ## v0.9.0 (2026-12-15)
 
