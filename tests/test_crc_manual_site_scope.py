@@ -28,7 +28,7 @@ def test_manual_site_scope_cleanup_on_early_return(monkeypatch):
     monkeypatch.setitem(sys.modules, 'crc_engine_config', SimpleNamespace(native_site_scope=scope))
     monkeypatch.setitem(sys.modules, 'coverage_screening', SimpleNamespace(screen_radio_path=None))
     monkeypatch.setitem(sys.modules, 'rasterio.warp', SimpleNamespace(transform_bounds=None))
-    ns = dict(request=SimpleNamespace(is_json=True, content_length=100, get_json=lambda: dict(lat=51,lon=-1,height=12,gain=3)), _assessment_number=lambda value,*args:value, os=SimpleNamespace(environ={'RF_PROPAGATION_MODEL':'crc_p1812'}), jsonify=lambda **kw:kw, _open_dem=lambda _: ([],None,'missing'), dem_directory=lambda:None)
+    ns = dict(_site_request=lambda: ((51,-1,12,3), None), os=SimpleNamespace(environ={'RF_PROPAGATION_MODEL':'crc_p1812'}), jsonify=lambda **kw:kw, _open_dem=lambda _: ([],None,'missing'), dem_directory=lambda:None)
     exec(compile(ast.Module(body=[fn],type_ignores=[]), 'app.py','exec'),ns)
     assert ns['lab_site_assessment']()[1] == 422
     assert events == ['enter','exit','release']

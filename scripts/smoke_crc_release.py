@@ -25,6 +25,16 @@ p = engine.point(a, b)
 q = engine.point(a, b)
 assert p.status == q.status == 0 and math.isfinite(p.loss_db)
 assert 50 < p.loss_db < 200 and abs(p.loss_db-q.loss_db) < .001
+# The coverage picture must agree with the single-path engine result.
+import time
+from site_heatmap import MISSING, native_signal_grid
+grid = native_signal_grid(config, *a, 12, 27, 869.618, time.monotonic()+60)
+size, half = grid['size'], (grid['size']-1)//2
+near = half*size + half + 4
+lon = a[1] + 4/half*(grid['bounds']['east']-a[1])
+direct = engine.point(a, (a[0], lon))
+assert abs(grid['values'][near]/10 - (27-direct.loss_db)) < .11
+assert MISSING in grid['values'] and len(grid['values']) == size*size
 client = app.test_client()
 assert client.get('/health').status_code == 200
 assert client.get('/health').get_json() == {'status': 'ok'}
