@@ -9,9 +9,9 @@ from stage_c3_current_evidence import load_bounded_observations, filter_current_
 NOW = datetime(2026, 12, 5, tzinfo=timezone.utc)
 BOUNDS = {'south':51.50,'north':51.60,'west':-1.85,'east':-1.70}
 
-def packet(session, days, rssi, lat=51.55, lon=-1.77):
+def packet(session, days, rssi, lat=51.55, lon=-1.77, snr=7):
     return dict(kind='packet',session_id=session,ts=(NOW+timedelta(days=days)).isoformat(),
-                lat=lat,lon=lon,rssi=rssi,snr=7,payload_hex=None,node_id=None)
+                lat=lat,lon=lon,rssi=rssi,snr=snr,payload_hex=None,node_id=None)
 
 def test_recent_repeated_strong_reception_supersedes_historical_weak():
     rows = [packet('old1',-140,-120),packet('old2',-130,-117),
@@ -30,10 +30,16 @@ def test_single_new_packet_does_not_confirm_improvement():
 
 def test_current_deterioration_is_not_masked_by_old_good_signal():
     rows=[packet('old1',-140,-82),packet('old2',-130,-85),
-          packet('new1',-4,-118),packet('new1',-4,-119),packet('new2',-3,-120)]
+          packet('new1',-4,-118,snr=-7),packet('new1',-4,-119,snr=-8),packet('new2',-3,-120,snr=-8)]
     current,diag=filter_current_evidence(rows,BOUNDS,now=NOW.timestamp())
     assert diag['current_weak_cells']==1
     assert len(current)==2
+
+def test_low_rssi_with_clear_snr_is_not_weak_but_rssi_decides_without_snr():
+    clear=[packet('a',-4,-116),packet('a',-4,-117),packet('b',-3,-116)]
+    assert filter_current_evidence(clear,BOUNDS,now=NOW.timestamp())[1]['current_strong_cells']==1
+    unknown=[dict(row,snr=None) for row in clear]
+    assert filter_current_evidence(unknown,BOUNDS,now=NOW.timestamp())[1]['current_weak_cells']==1
 
 def test_stale_only_and_untimed_rows_do_not_rank():
     rows=[packet('old1',-400,-121),packet('old2',-390,-122),

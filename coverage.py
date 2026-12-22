@@ -212,5 +212,7 @@ def normalize_directory(document):
         lat, lon = coordinate('latitude', 'adv_lat', 'lat'), coordinate('longitude', 'adv_lon', 'lon')
         if lat is not None and not -90 <= lat <= 90: lat = None
         if lon is not None and not -180 <= lon <= 180: lon = None
+        # 0,0 is what a node without a position advertises, not a location.
+        if lat == 0 and lon == 0: lat = lon = None
         result[key] = {'public_key': key, 'name': str(item.get('name') or item.get('adv_name') or 'Unnamed repeater')[:100], 'lat': lat, 'lon': lon}
     return list(result.values())

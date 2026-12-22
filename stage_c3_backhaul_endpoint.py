@@ -14,6 +14,7 @@ from repeater_planner import (validate_plan_request, validate_connection_request
 from stage_c3_backhaul_integration import summarize_selected_paths, join_directory_keys
 from stage_c3_current_evidence import load_bounded_observations
 from stage_c3_antenna_gain import compare_gain
+from repeater_matching import load_matcher
 from stage_d2_locations import list_confirmations
 
 MAX_BODY_BYTES = 64000
@@ -61,6 +62,7 @@ def compute_site_backhaul(body, *, connect_readonly, dem_directory,
             if exists:
                 confirmations = list_confirmations(db)
         observations, sampling = load_bounded_observations(db, area, MAX_PLANNING_ROWS)
+        matcher = load_matcher(db, directory)
     effective_directory = []
     for repeater in directory:
         item = dict(repeater)
@@ -72,7 +74,7 @@ def compute_site_backhaul(body, *, connect_readonly, dem_directory,
     # A sampled scan cannot prove absence of repeater activity. Preserve the
     # partial-scan state throughout the backhaul evidence classifier.
     observed = summarize_observed_repeaters(
-        observations, directory, area, scan_capped=sampling['sampled'])
+        observations, directory, area, scan_capped=sampling['sampled'], matcher=matcher)
     # The connection validator needs raw RF profiles, not the normalised plan representation.
     validated['rf_configuration'] = source_plan.get('rf_configuration')
     validated['candidate_height_m'] = site['height_m']

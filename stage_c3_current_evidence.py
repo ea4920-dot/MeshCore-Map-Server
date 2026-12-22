@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from math import isfinite
 from statistics import median
 
-from repeater_planner import _point_in_cell, _parse_time, WEAK_RSSI_DBM, WEAK_SNR_DB
+from repeater_planner import _point_in_cell, _parse_time, is_weak_signal
 
 COLS = 'id,kind,ts,lat,lon,rssi,snr,payload_hex,node_id,session_id'
 
@@ -205,7 +205,7 @@ def filter_current_evidence(rows, bounds, *, now=None):
             if snrs:
                 session_snrs.append(median(snrs))
         snr_med = median(session_snrs) if session_snrs else None
-        weak = rssi_med <= WEAK_RSSI_DBM or (snr_med is not None and snr_med <= WEAK_SNR_DB)
+        weak = is_weak_signal(rssi_med, snr_med)
         meta['current_supported_cells'] += 1
         meta['current_weak_cells' if weak else 'current_strong_cells'] += 1
         # Keep only epoch rows; the existing collector uses their mean. To

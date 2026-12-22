@@ -54,6 +54,7 @@ COPY vendor/crc1812/LICENSE.txt vendor/crc1812/LICENSE-3RD-PARTY.txt vendor/crc1
 COPY app.py .
 COPY coverage.py .
 COPY location_lab.py .
+COPY repeater_matching.py .
 COPY repeater_planner.py .
 COPY rf_native.py .
 COPY terrain_window_sampler.py .

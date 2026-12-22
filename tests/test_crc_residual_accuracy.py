@@ -11,7 +11,7 @@ def test_calibration_bounded_and_ambiguous_excluded(monkeypatch):
     profile=dict(transmit_power_dbm=22,transmit_antenna_gain_dbi=3,receive_antenna_gain_dbi=3,transmit_system_loss_db=.5,receive_system_loss_db=.5,receiver_sensitivity_dbm=-125)
     settings=dict(receiver_radio_profile=profile,radio_frequency_mhz=869.618)
     bounds=dict(south=51,north=52,west=-2,east=-1)
-    monkeypatch.setattr(service,'classify',lambda payload,index: {'repeater_key':key if payload=='valid' else None})
+    monkeypatch.setattr(service.RepeaterMatcher,'classify',lambda self,payload,lat,lon: {'repeater_key':key if payload=='valid' else None})
     rows=[]
     for survey in ('a','b'):
         for i in range(4):

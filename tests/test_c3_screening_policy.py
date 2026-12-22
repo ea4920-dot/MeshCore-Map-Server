@@ -54,6 +54,7 @@ def test_fixed_pool_completes_bounded_synthetic_wide_area(tmp_path, monkeypatch)
                                           'max_radius_km': 35})
     monkeypatch.setattr(service, 'load_bounded_observations',
                         lambda *a, **k: ([], {'sampled': False}))
+    monkeypatch.setattr(service, 'load_matcher', lambda *a: None)
     monkeypatch.setattr(service, 'filter_current_evidence',
                         lambda *a, **k: ([], {}))
     monkeypatch.setattr(service, 'collect_planning_evidence',

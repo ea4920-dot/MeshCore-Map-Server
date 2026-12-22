@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from flask import Flask, request, jsonify, render_template, Response
 from werkzeug.exceptions import RequestEntityTooLarge
+from repeater_matching import load_matcher
 from coverage import (
     MAX_PACKET_HEX_TEXT_SIZE,
     build_index,
@@ -143,6 +144,8 @@ def init():
             if column not in existing:
                 c.execute(f'ALTER TABLE sessions ADD COLUMN {column} {definition}')
         ensure_d2_location_schema(c)
+        # Older imports stored "no position" as 0,0, which looked like a real place.
+        c.execute('UPDATE repeaters SET lat=NULL, lon=NULL WHERE lat=0 AND lon=0')
         c.execute('''CREATE UNIQUE INDEX IF NOT EXISTS sessions_survey_segment
                      ON sessions(survey_id, segment_index)
                      WHERE survey_id IS NOT NULL AND segment_index IS NOT NULL''')
@@ -1270,7 +1273,7 @@ def coverage():
     source = 'observations o LEFT JOIN sessions s ON s.id=o.session_id'
     with connect_readonly() as c:
         directory = [dict(r) for r in c.execute('SELECT * FROM repeaters')]
-        index = build_index(directory)
+        matcher = load_matcher(c, directory)
         summary = c.execute(
             'SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN ' + _COVERAGE_D1_SQL +
             ' THEN 1 ELSE 0 END),0) AS d1 FROM ' + source + ' WHERE ' + base,
@@ -1287,16 +1290,19 @@ def coverage():
         ).fetchall()
     points = []
     counts = {}
+    identification = {'by_id': 0, 'by_location': 0, 'possible': 0, 'ambiguous': 0, 'unknown': 0}
     for row in rows:
-        evidence = classify(row['payload_hex'], index)
+        evidence = matcher.classify(row['payload_hex'], row['lat'], row['lon'])
         key = evidence['repeater_key']
+        identification['by_' + evidence['match_method'] if key else evidence['evidence']] += 1
         if key:
             counts[key] = counts.get(key, 0) + 1
         points.append({
             'lat':row['lat'],'lon':row['lon'],'rssi':row['rssi'],
             'snr':row['snr'],'ts':row['ts'],'session':row['session_id'],
             'evidence':evidence['evidence'],'repeater_key':key,
-            'hash_width':evidence['width'],'d1_tagged':bool(row['d1_tagged']),
+            'hash_width':evidence['width'],'match_method':evidence['match_method'],
+            'd1_tagged':bool(row['d1_tagged']),
         })
     heard = [{**r, 'likely_count': counts[r['public_key']]}
              for r in directory if counts.get(r['public_key'])]
@@ -1306,6 +1312,8 @@ def coverage():
         points=points, heard_repeaters=heard, total_receptions=selected_total,
         shown=len(points), capped=selected_total>limit,
         directory_count=len(directory),
+        # by_id alone is what matching without position would identify.
+        identification=identification,
         evidence_filter={
             'period':period, 'd1_only':d1_only,
             'd1_tagged_gps_receptions':d1_total,
@@ -2651,8 +2659,9 @@ def lab_site_assessment():
             if len(directory)>10000:
                 raise ValueError('Directory scan limit reached')
             observations, sampling = load_bounded_observations(db,bounds,10000)
-            ids, network = network_scenario(observations,directory,_valid_directory_positions(directory,bounds,120),bounds,{})
-            packets, calibration_sampling = load_calibration_packets(db,bounds,directory,ids)
+            matcher = load_matcher(db, directory)
+            ids, network = network_scenario(observations,directory,_valid_directory_positions(directory,bounds,120),bounds,{},matcher=matcher)
+            packets, calibration_sampling = load_calibration_packets(db,bounds,directory,ids,matcher=matcher)
         settings = dict(existing_radio_profiles={k:radio(3) for k in ids},receiver_radio_profile=radio(3),radio_frequency_mhz=869.618)
         calibration_budget = stage_budget(100000)
         calibration_deadline = min(deadline,time.monotonic()+1.5)
@@ -2661,7 +2670,7 @@ def lab_site_assessment():
                 return None
             return _los_analysis(datasets,(float(rec['lat']),float(rec['lon'])),(y,x),10,2,
                 radio_frequency_mhz=869.618,budget=calibration_budget,deadline=calibration_deadline).get('basic_transmission_loss_db')
-        profiles, calibration = calibrate_existing_profiles(packets,directory,ids,settings,bounds,terrain_loss=terrain_loss)
+        profiles, calibration = calibrate_existing_profiles(packets,directory,ids,settings,bounds,terrain_loss=terrain_loss,matcher=matcher)
         links = []
         for rec in network['selected_repeaters']:
             key = rec['public_key']

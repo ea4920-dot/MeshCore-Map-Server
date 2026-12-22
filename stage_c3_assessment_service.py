@@ -12,8 +12,8 @@ import sqlite3
 import time
 import re
 from statistics import median
-from coverage import build_index, classify
 from location_lab import distance_km
+from repeater_matching import RepeaterMatcher, load_matcher
 from rf_link_budget import free_space_path_loss_db
 from pathlib import Path
 
@@ -38,7 +38,7 @@ class _RequestProfileCache(dict):
         self.sample_count = 0
 
 
-def network_scenario(observations, directory, nearby, bounds, settings, now=None):
+def network_scenario(observations, directory, nearby, bounds, settings, now=None, matcher=None):
     """Bounded recent probabilistic matches; never infer verified connectivity."""
     now = time.time() if now is None else now
     rows = []
@@ -48,7 +48,7 @@ def network_scenario(observations, directory, nearby, bounds, settings, now=None
         if stamp is None or not now-CURRENT_DAYS*86400 <= stamp <= now or survey is None:
             continue
         rows.append(dict(row, session_id=repr(survey)))
-    summary = summarize_observed_repeaters(rows, directory, bounds)
+    summary = summarize_observed_repeaters(rows, directory, bounds, matcher=matcher)
     classified = classify_directory_evidence(directory, summary)['repeaters']
     supported = {r['public_key']: r for r in classified
                  if r['evidence_tier'] == 'repeated_probabilistic_last_hop_evidence'}
@@ -66,7 +66,7 @@ def network_scenario(observations, directory, nearby, bounds, settings, now=None
                  'selected_repeaters': [{'public_key': k, 'name': supported[k]['name']} for k in ids]}
 
 
-def load_calibration_packets(db, bounds, directory, ids, limit=20000):
+def load_calibration_packets(db, bounds, directory, ids, limit=20000, matcher=None):
     """Separate bounded packet-only scan, balanced by repeater and survey/bin.
 
     Decode against the full directory: never resolve a collision by filtering IDs.
@@ -75,7 +75,7 @@ def load_calibration_packets(db, bounds, directory, ids, limit=20000):
     columns, source, id_col, lat_col, lon_col = _observation_query_source(db)
     if 'survey_id AS survey_id' not in columns or 'NULL AS gps_accuracy_m' in columns:
         return [], {'status': 'missing_metadata', 'scanned': 0}
-    index = build_index(directory)
+    matcher = matcher or RepeaterMatcher(directory)
     groups = {key: {} for key in ids}
     deadline = time.monotonic() + 0.5
     scanned = 0
@@ -91,7 +91,7 @@ def load_calibration_packets(db, bounds, directory, ids, limit=20000):
             if time.monotonic() >= deadline:
                 status = 'deadline'; break
             row = dict(raw)
-            key = classify(row.get('payload_hex'), index).get('repeater_key')
+            key = matcher.classify(row.get('payload_hex'), row['lat'], row['lon'])['repeater_key']
             if key not in groups or not row.get('survey_id'):
                 continue
             stamp = _parse_time(row.get('ts'))
@@ -128,7 +128,7 @@ def load_calibration_packets(db, bounds, directory, ids, limit=20000):
     return balanced, {'status': status, 'scanned': scanned, 'selected': len(balanced)}
 
 
-def calibrate_existing_profiles(observations, directory, ids, settings, bounds, now=None, terrain_loss=None):
+def calibrate_existing_profiles(observations, directory, ids, settings, bounds, now=None, terrain_loss=None, matcher=None):
     """Conservative excess-loss estimate from positive probabilistic receptions.
 
     Equal weight per survey and 250 m spatial bin; no inference from silence.
@@ -138,7 +138,7 @@ def calibrate_existing_profiles(observations, directory, ids, settings, bounds, 
     receiver = settings.get('receiver_radio_profile') or {}
     profiles = {key: settings.get('existing_radio_profiles', {}).get(key, receiver) for key in ids}
     records = {r['public_key']: r for r in directory if r['public_key'] in ids}
-    index = build_index(directory)
+    matcher = matcher or RepeaterMatcher(directory)
     bins = {key: {} for key in ids}
     terrain_cache = {}
     for row in observations:
@@ -147,7 +147,7 @@ def calibrate_existing_profiles(observations, directory, ids, settings, bounds, 
         stamp = _parse_time(row.get('ts'))
         if stamp is None or not now-CURRENT_DAYS*86400 <= stamp <= now:
             continue
-        key = classify(row.get('payload_hex'), index).get('repeater_key')
+        key = matcher.classify(row.get('payload_hex'), row.get('lat'), row.get('lon'))['repeater_key']
         if key not in bins:
             continue
         try:
@@ -263,8 +263,9 @@ def assess_fixed_pool(config, db_path, *, validate_assessment_request, open_terr
         if len(directory) > 10000:
             raise ValueError('directory scan cap reached')
         observations, sampling = load_bounded_observations(db, bounds, MAX_PLANNING_ROWS)
+        matcher = load_matcher(db, directory)
     current_rows, current_diagnostics = filter_current_evidence(observations, bounds)
-    evidence = collect_planning_evidence(current_rows, directory, bounds)
+    evidence = collect_planning_evidence(current_rows, directory, bounds, matcher=matcher)
     # Track-only cells are not proof of missing packet reception, especially
     # when the survey has been sampled. Do not reward them in ranking.
     evidence = dict(evidence, targets=[t for t in evidence['targets']
@@ -275,7 +276,7 @@ def assess_fixed_pool(config, db_path, *, validate_assessment_request, open_terr
     calibration_work = 0
     calibration_start = time.monotonic()
     if network_mode:
-        ids, network = network_scenario(observations, directory, repeaters, bounds, settings)
+        ids, network = network_scenario(observations, directory, repeaters, bounds, settings, matcher=matcher)
         settings = dict(settings, active_repeater_ids=ids or None,
                         existing_antenna_height_m=planning.get('existing_height_m', 10.0),
                         existing_radio_profiles={key: settings.get('existing_radio_profiles', {}).get(key,
@@ -286,7 +287,7 @@ def assess_fixed_pool(config, db_path, *, validate_assessment_request, open_terr
             budget = create_terrain_work_budget(maximum=cap)
             with closing(sqlite3.connect(f'file:{db_path.resolve()}?mode=ro', uri=True)) as calibration_db:
                 calibration_db.row_factory = sqlite3.Row
-                calibration_rows, network['calibration_sampling'] = load_calibration_packets(calibration_db, bounds, directory, ids)
+                calibration_rows, network['calibration_sampling'] = load_calibration_packets(calibration_db, bounds, directory, ids, matcher=matcher)
             deadline = min(calibration_start + min(1.5, total_seconds / 10), time.monotonic() + 1.0)
             with ExitStack() as calibration_stack:
                 datasets, _, _ = open_terrain(terrain_directory())
@@ -301,13 +302,13 @@ def assess_fixed_pool(config, db_path, *, validate_assessment_request, open_terr
                         radio_frequency_mhz=settings['radio_frequency_mhz'],
                         budget=budget, deadline=deadline)
                     return result.get('basic_transmission_loss_db')
-                profiles, calibration = calibrate_existing_profiles(calibration_rows, directory, ids, settings, bounds, terrain_loss=terrain_loss)
+                profiles, calibration = calibrate_existing_profiles(calibration_rows, directory, ids, settings, bounds, terrain_loss=terrain_loss, matcher=matcher)
             calibration_work = cap - budget.remaining
         elif os.environ.get('RF_PROPAGATION_MODEL') == 'bullington':
             profiles = settings['existing_radio_profiles']
             calibration = {key: {'status': 'deferred_diffraction_residual', 'excess_loss_db': 0.0} for key in ids}
         else:
-            profiles, calibration = calibrate_existing_profiles(observations, directory, ids, settings, bounds)
+            profiles, calibration = calibrate_existing_profiles(observations, directory, ids, settings, bounds, matcher=matcher)
         settings['existing_radio_profiles'] = profiles
         network['coverage_calibration'] = calibration
         network['existing_radio_profiles'] = profiles
