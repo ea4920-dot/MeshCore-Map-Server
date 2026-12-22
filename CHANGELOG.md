@@ -22,6 +22,8 @@
 - Square and overlap totals no longer change with zoom. Escape closes the repeater list.
 - Changing height or antenna on the Planner or Site page clears results calculated with the old settings.
 
+- Faster zooming on the Coverage Map: only dots near the view are drawn, and totals are not recalculated on every zoom.
+
 ## v0.9.0 (2026-12-15)
 
 - Merged the CRC-Covlib native RF engine, terrain administration and Site Assessment into `main`.
