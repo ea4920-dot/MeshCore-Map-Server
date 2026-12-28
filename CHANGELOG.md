@@ -28,7 +28,8 @@
 - The likely reach line is always drawn around the chosen site, even when small. Plainer wording when a comparison is only partly complete.
 - Site Assessment zooms a full level per step, like the other maps, and Coverage Map dots draw faster.
 - Faster zooming on the Coverage Map: only dots near the view are drawn, and totals are not recalculated on every zoom.
-- All three maps now follow the mouse wheel and trackpad smoothly, then settle on a whole zoom level. Maps glide further after a flick, and phones load the map while it is moving. The "reduce motion" setting turns the movement effects off.
+- All three maps now move like the live mesh map on kingnode.uk: they follow the mouse wheel, trackpad or fingers and stop exactly where you leave them, at any zoom, and glide after a flick. Dots stay one size while zooming. Phones load the map while it is moving. The "reduce motion" setting turns the movement effects off.
+- Map data is sent compressed, about a tenth of the size, so the Coverage Map opens faster.
 
 ## v0.9.0 (2026-12-15)
 
