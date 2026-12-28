@@ -1,4 +1,4 @@
-import os, json, sqlite3, hmac, math, time, re, unicodedata
+import os, json, sqlite3, hmac, math, time, re, unicodedata, gzip
 import tempfile
 from crc_engine_config import apply_rf_profile
 apply_rf_profile()
@@ -155,9 +155,28 @@ init()
 def cors(resp):
     if request.headers.get('Origin') == ORIGIN:
         resp.headers['Access-Control-Allow-Origin'] = ORIGIN
-        resp.headers['Vary'] = 'Origin'
+        resp.vary.add('Origin')
         resp.headers['Access-Control-Allow-Headers'] = 'Content-Type, Authorization'
         resp.headers['Access-Control-Allow-Methods'] = 'POST, OPTIONS, GET'
+    return resp
+
+# Map data is large, repetitive JSON: compressed it is about a tenth of the size,
+# which matters most on a home internet upload.
+COMPRESS_FROM_BYTES = 2048
+
+
+@app.after_request
+def compress_json(resp):
+    if resp.mimetype != 'application/json' or resp.direct_passthrough:
+        return resp
+    resp.vary.add('Accept-Encoding')
+    if (resp.status_code != 200 or 'Content-Encoding' in resp.headers
+            or request.accept_encodings['gzip'] <= 0):
+        return resp
+    body = resp.get_data()
+    if len(body) >= COMPRESS_FROM_BYTES:
+        resp.set_data(gzip.compress(body, compresslevel=4))
+        resp.headers['Content-Encoding'] = 'gzip'
     return resp
 
 def authorized():

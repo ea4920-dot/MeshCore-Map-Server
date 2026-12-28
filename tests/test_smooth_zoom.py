@@ -1,4 +1,4 @@
-"""Smooth wheel and trackpad zoom shared by the three maps (static/js/smooth-zoom.js)."""
+"""Smooth movement shared by the three maps (static/js/smooth-zoom.js)."""
 from pathlib import Path
 import shutil
 import subprocess
@@ -8,31 +8,32 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "static/js/smooth-zoom.js"
 
-# Just enough of Leaflet to load the script and reach its zoom handler.
+# Just enough of Leaflet to load the script and run its zoom steps.
 HARNESS = """
 const fs=require('fs'),assert=require('assert/strict');
 function load(reduced){
  const options={};let handler=null;
  globalThis.window={matchMedia:()=>({matches:reduced})};
- globalThis.L={GridLayer:{mergeOptions(){}},Handler:{extend:h=>h},Map:{prototype:{_stop(){}},include(){},
+ globalThis.L={GridLayer:{mergeOptions(){}},Handler:{extend:h=>h},Canvas:{include(){}},Map:{prototype:{_stop(){}},include(){},
   mergeOptions:o=>Object.assign(options,o),addInitHook:(_,name,h)=>{handler=h}}};
  (0,eval)(fs.readFileSync(process.argv[1],'utf8'));
  return {options,handler};
 }
+function zoomTo(handler,from,target){
+ let zoom=from,steps=0;const p={subtract:()=>p,divideBy:()=>p};
+ const map={getZoom:()=>zoom,project:()=>p,unproject:()=>p,getSize:()=>p,_move:(_,z)=>{zoom=z}};
+ const self={_map:map,_target:target,_point:p,_anchor:p};
+ do steps++;while(handler._zoomStep.call(self,16)&&steps<500);
+ return {zoom,steps};
+}
 const {options,handler}=load(false);
-assert.equal(options.smoothWheelZoom,true);assert.equal(options.scrollWheelZoom,false);
-const rest=(start,target,lean=0)=>handler._restingZoom.call({_start:start,_target:target,_lean:lean,_map:{getMinZoom:()=>0,getMaxZoom:()=>19}});
-assert.equal(rest(10,10.7),11);   // one wheel notch in
-assert.equal(rest(10,9.3),9);     // one notch out
-assert.equal(rest(10,10.05),11);  // a gentle scroll still moves one level
-assert.equal(rest(10,12.86),13);  // four quick notches
-assert.equal(rest(10,11.4),11);  // a pinch rests on the nearest level
-assert.equal(rest(10,11.4,.25),12); // a wheel leans the way it is going
-assert.equal(rest(10,10),10);     // scrolled there and back
-assert.equal(rest(19,19),19);assert.equal(rest(0,0),0);
+assert.equal(options.zoomSnap,0);assert.equal(options.scrollWheelZoom,false);
+const eased=zoomTo(handler,10,10.384);
+assert.equal(eased.zoom,10.384);          // stops where it was left, not on a whole level
+assert.ok(eased.steps>5&&eased.steps<60); // and takes several frames to get there
 const calm=load(true);
-assert.equal(calm.handler,null);assert.equal(calm.options.zoomAnimation,false);
-assert.ok(!('scrollWheelZoom' in calm.options)); // Leaflet's own wheel zoom stays on
+assert.equal(calm.options.zoomAnimation,false);
+assert.deepEqual(zoomTo(calm.handler,10,10.384),{zoom:10.384,steps:1});
 """
 
 
@@ -43,7 +44,7 @@ def test_loads_after_leaflet_and_before_every_map():
     assert order == sorted(order)
 
 
-def test_rests_on_whole_levels_and_respects_reduced_motion():
+def test_stops_at_any_zoom_and_respects_reduced_motion():
     node = shutil.which("node")
     if not node:
         pytest.skip("node is not installed")
