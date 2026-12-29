@@ -3,6 +3,7 @@
 const $=id=>document.getElementById(id);
 const map=L.map('map',{preferCanvas:true}).setView([54.5,-2.5],6);
 L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap contributors'}).addTo(map);
+terrainArea.outline(map);
 const dotLayer=L.featureGroup().addTo(map),overlapLayer=L.featureGroup().addTo(map),repeaterLayer=L.layerGroup().addTo(map);
 const d3ConfidenceLayer=L.layerGroup().addTo(map);
 // SVG, not canvas: the canvas renderer leaves hairline artefacts between small filled cells.

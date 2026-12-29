@@ -197,6 +197,20 @@ class TerrainUploadTests(unittest.TestCase):
                 dataset.close()
         self.assertTrue(self.client.get('/api/terrain/status').get_json()['available'])
 
+    def test_status_area_covers_every_terrain_file(self):
+        import rasterio
+        from rasterio.transform import from_bounds
+        folder = server.DATA / 'dem'
+        folder.mkdir(parents=True, exist_ok=True)
+        for name, west in (('a.tif', -3), ('b.tif', -1)):
+            with rasterio.open(folder / name, 'w', driver='GTiff', width=4, height=4, count=1, dtype='float32',
+                               crs='EPSG:4326', transform=from_bounds(west, 51, west + 2, 52, 4, 4)) as out:
+                out.write(np.ones((1, 4, 4), 'float32'))
+        status = self.client.get('/api/terrain/status').get_json()
+        self.assertAlmostEqual(status['bounds']['east'], -1)
+        for side, value in (('west', -3), ('south', 51), ('east', 1), ('north', 52)):
+            self.assertAlmostEqual(status['area'][side], value)
+
     def test_status_reports_no_dem_without_revealing_configuration(self):
         response = self.client.get('/api/terrain/status')
         self.assertEqual(response.status_code, 200)

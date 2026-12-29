@@ -67,7 +67,9 @@
    const map=this._map;let zoom=map.getZoom();
    zoom+=(this._target-zoom)*(calm?1:1-Math.exp(-gap/ZOOM_EASE_MS));
    const done=Math.abs(this._target-zoom)<.0015;if(done)zoom=this._target;
-   const centre=map.unproject(map.project(this._anchor,zoom).subtract(this._point.subtract(map.getSize().divideBy(2))),zoom);
+   let centre=map.unproject(map.project(this._anchor,zoom).subtract(this._point.subtract(map.getSize().divideBy(2))),zoom);
+   // Stop at the edge of a limited map, rather than passing it and springing back.
+   if(map.options.maxBounds)centre=map._limitCenter(centre,zoom,map.options.maxBounds);
    map._move(centre,zoom,done?undefined:{pinch:true,round:false});
    return !done;
   },
@@ -88,7 +90,7 @@
   },
   _glideStep(gap){
    const map=this._map,speed=this._speed;
-   map._rawPanBy(speed.multiplyBy(-gap));map.fire('move');
+   map._rawPanBy(map._limitOffset(speed.multiplyBy(-gap),map.options.maxBounds));map.fire('move');
    this._speed=speed.multiplyBy(Math.exp(-gap/GLIDE_MS));
    return Math.hypot(this._speed.x,this._speed.y)>GLIDE_STOP;
   }

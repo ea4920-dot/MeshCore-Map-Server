@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Repeater Planner and Site Assessment open on the area covered by the uploaded terrain and stay within it. Places outside are greyed out and cannot be chosen. The Coverage Map still goes anywhere, with a faint line where the terrain ends. The limit follows the terrain files.
+
 - `/api/observations` now requires the upload token, because it returns timestamped driving tracks. The website and WarDriver do not use it.
 - A token containing non-ASCII characters now returns 401 instead of a server error.
 - The Site Assessment tab has a label again on narrow phones.
