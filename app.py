@@ -889,13 +889,15 @@ def terrain_status():
         )
     except OSError:
         files = []
+    first, extents = None, []
     for path in files[:16]:
         try:
             metadata = inspect_dem_file(path)
             size = path.stat().st_size
         except (OSError, ValueError):
             continue
-        return jsonify(
+        extents.append(metadata['bounds'])
+        first = first or dict(
             available=True,
             filename=path.name,
             size_bytes=size,
@@ -903,6 +905,11 @@ def terrain_status():
             resolution=metadata['resolution'],
             bounds=metadata['bounds'],
         )
+    if first:
+        # The maps are limited to this: the box around every terrain file, not only the first.
+        area = {side: pick(extent[side] for extent in extents)
+                for side, pick in (('west', min), ('south', min), ('east', max), ('north', max))}
+        return jsonify(**first, area=area)
     return jsonify(available=False, filename=None)
 
 

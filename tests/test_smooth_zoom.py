@@ -21,7 +21,7 @@ function load(reduced){
 }
 function zoomTo(handler,from,target){
  let zoom=from,steps=0;const p={subtract:()=>p,divideBy:()=>p};
- const map={getZoom:()=>zoom,project:()=>p,unproject:()=>p,getSize:()=>p,_move:(_,z)=>{zoom=z}};
+ const map={options:{},getZoom:()=>zoom,project:()=>p,unproject:()=>p,getSize:()=>p,_move:(_,z)=>{zoom=z}};
  const self={_map:map,_target:target,_point:p,_anchor:p};
  do steps++;while(handler._zoomStep.call(self,16)&&steps<500);
  return {zoom,steps};

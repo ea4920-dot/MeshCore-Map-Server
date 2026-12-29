@@ -36,7 +36,7 @@ function meshcoreRfAssessmentNotice(result) {
  'use strict';
  const $=id=>document.getElementById(id);
  const labMap=L.map('labMap',{preferCanvas:true}).setView([54.5,-2.5],6);
- window.meshcorePlannerMap = labMap;
+ window.meshcorePlannerMap = labMap;terrainArea.limit(labMap);
  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap contributors'}).addTo(labMap);
  const areaLayer=L.layerGroup().addTo(labMap),pins=L.layerGroup().addTo(labMap),coverage=L.layerGroup().addTo(labMap);
   for(const id of ['plannerToolbar','plannerLayers','mapLegend','plannerStatus']){L.DomEvent.disableClickPropagation($(id));L.DomEvent.disableScrollPropagation($(id));}
@@ -58,6 +58,7 @@ function meshcoreRfAssessmentNotice(result) {
  function num(id){const node=$(id);if(!node.checkValidity()||node.value.trim()==='')throw Error('Invalid or missing '+id);const n=Number(node.value);if(!Number.isFinite(n))throw Error('Invalid '+id);return n}
  function setBounds(s,w,n,e){
   if(![s,w,n,e].every(Number.isFinite)||s>=n||w>=e||s < -90||n > 90||w < -180||e > 180)throw Error('Invalid planning bounds');
+  if(!terrainArea.contains([(s+n)/2,(w+e)/2]))throw Error('The middle of this area is outside your terrain data');
   bounds={south:s,west:w,north:n,east:e};
   for(const [id,v] of [['areaSouth',s],['areaWest',w],['areaNorth',n],['areaEast',e]])$(id).value=v.toFixed(6);
   areaLayer.clearLayers();L.rectangle([[s,w],[n,e]],{color:'#F59E0B',weight:2,dashArray:'6 4',fillOpacity:.04}).addTo(areaLayer);
@@ -94,7 +95,7 @@ function meshcoreRfAssessmentNotice(result) {
   }
   function clearResults(){clearPicture();signalReport=null;drivenLayer.clearLayers();$('plannerTechnicalSummary').textContent='';++runId;++inspectionId;++coverageVersion;selectedSite=null;lastBackhaul=null;lastCoverageResult=null;if(networkReport)compareSelected.clear();networkReport=null;evidenceSelected.clear();compareOverride=false;renderCompareRepeaterList();siteMarkers.clear();pins.clearLayers();coverage.clearLayers();connectionPathsLayer.clearLayers();compareExistingLayer.clearLayers();compareOverlapLayer.clearLayers();compareUnknownLayer.clearLayers();compareWardriveLayer.clearLayers();$('c3PlannerSites').replaceChildren();$('siteBackhaulResults').replaceChildren();$('siteBackhaulMessage').textContent='Select a numbered recommendation to assess paths to existing repeaters.';inspectionNote('Select a recommendation to inspect its 1 km RF cells.');$('compareStatus').textContent='Select a candidate to assess the selected network scenario.';for(const id of ['compareExistingArea','compareProposedArea','compareOverlapArea','compareAdditionalArea','compareImprovementArea'])$(id).textContent='—';note('Select an area and choose Find best locations.');}
  $('drawArea').onclick=()=>{draw=!draw;first=null;$('drawArea').classList.toggle('active',draw);status(draw?'Click two opposite corners on the map.':'Area selection cancelled.');};
- labMap.on('click',e=>{if(!draw)return;if(!first){first=e.latlng;status('Click the opposite corner.');return;}try{setBounds(Math.min(first.lat,e.latlng.lat),Math.min(first.lng,e.latlng.lng),Math.max(first.lat,e.latlng.lat),Math.max(first.lng,e.latlng.lng));clearResults();}catch(err){status(err.message,true)}finally{draw=false;first=null;$('drawArea').classList.remove('active')}});
+ labMap.on('click',e=>{if(!draw)return;if(!terrainArea.contains(e.latlng)){status(terrainArea.NO_TERRAIN,true);return;}if(!first){first=e.latlng;status('Click the opposite corner.');return;}try{setBounds(Math.min(first.lat,e.latlng.lat),Math.min(first.lng,e.latlng.lng),Math.max(first.lat,e.latlng.lat),Math.max(first.lng,e.latlng.lng));clearResults();}catch(err){status(err.message,true)}finally{draw=false;first=null;$('drawArea').classList.remove('active')}});
  $('applyBounds').onclick=()=>{try{setBounds(num('areaSouth'),num('areaWest'),num('areaNorth'),num('areaEast'));clearResults()}catch(err){status(err.message,true)}};
   $('clearArea').onclick=()=>{compareSelected.clear();renderCompareRepeaterList();draw=false;first=null;bounds=null;running=false;$('drawArea').classList.remove('active');areaLayer.clearLayers();clearResults();$('planButton').disabled=true;for(const id of ['areaSouth','areaWest','areaNorth','areaEast'])$(id).value='';status('Area cleared.');};
  const UK_RADIO=Object.freeze({frequency_mhz:869.618,tx_dbm:22,loss_db:0.5,sensitivity_dbm:-125,receiver_height_m:2,receiver_gain_dbi:3,existing_height_m:10,existing_gain_dbi:3,search_radius_km:35});
@@ -732,7 +733,8 @@ function meshcoreRfAssessmentNotice(result) {
    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap contributors'}).addTo(map);
    wide=L.layerGroup();near=L.layerGroup();detailLayer=L.layerGroup();linkLayer=L.layerGroup();
    for(const [id,getLayer] of toggles)if($(id).checked)getLayer().addTo(map);
-   map.on('click',e=>{generation++;point=e.latlng;if(marker)marker.remove();marker=L.marker(point,{icon:L.divIcon({className:"",html:'<div class="c3-ranked-pin">+</div>',iconSize:[26,26],iconAnchor:[13,13]})}).addTo(map);clearResults();text('manualSiteLocation',point.lat.toFixed(5)+', '+point.lng.toFixed(5));text('manualSiteResults','');text('manualSiteDiagnostics','');text('manualSiteStatus','Ready to assess.');$('manualSiteRun').disabled=busy;});
+   terrainArea.limit(map);
+   map.on('click',e=>{if(!terrainArea.contains(e.latlng)){if(!busy)text('manualSiteStatus',terrainArea.NO_TERRAIN);return;}generation++;point=e.latlng;if(marker)marker.remove();marker=L.marker(point,{icon:L.divIcon({className:"",html:'<div class="c3-ranked-pin">+</div>',iconSize:[26,26],iconAnchor:[13,13]})}).addTo(map);clearResults();text('manualSiteLocation',point.lat.toFixed(5)+', '+point.lng.toFixed(5));text('manualSiteResults','');text('manualSiteDiagnostics','');text('manualSiteStatus','Ready to assess.');$('manualSiteRun').disabled=busy;});
   }requestAnimationFrame(()=>map.invalidateSize());
  };
  for(const [id,getLayer] of toggles)$(id).onchange=()=>{if(map){const layer=getLayer();if($(id).checked)layer.addTo(map);else layer.remove();}};

@@ -39,6 +39,8 @@ jobs:
           python -m compileall -q .
       - name: Verify external JavaScript syntax
         run: |
+          node --check static/js/smooth-zoom.js
+          node --check static/js/terrain-area.js
           node --check static/js/reception-map.js
           node --check static/js/repeater-planner.js
           node --check static/js/tactical-inspector.js
