@@ -84,13 +84,13 @@ function meshcoreRfAssessmentNotice(result) {
     $('plannerPictureNote').textContent='Site #'+site.rank+': '+'good signal is likely inside the line, about '+Math.round(area.inside_km2).toLocaleString()+' km². Weaker colours beyond it may still work.';
    }catch(error){if(run===pictureRun)$('plannerPictureNote').textContent='No coverage picture: '+error.message}
   }
-  const SQUARE_STYLE={good:'#16A34A',weak:'#DC2626',silent:'#7C3AED'};
+  const SQUARE_STYLE={good:'#16A34A',weak:'#DC2626',silent:'#7C3AED',likely:'#0284C7'};
   function drawDriven(){
    drivenLayer.clearLayers();if(!signalReport||!$('showDrivenSquares').checked)return;
    for(const q of signalReport.squares){
     const [s,w,n,e]=q.bounds,tint=SQUARE_STYLE[q.state],by=q.fixed_by?'<br>Site #'+Number(q.fixed_by)+' should give good signal here.':'';
-    L.rectangle([[s,w],[n,e]],{color:tint,weight:q.fixed_by?2:1,opacity:q.state==='good'?.45:.95,fillColor:tint,fillOpacity:q.state==='good'?.08:.28})
-     .bindPopup((q.state==='silent'?'Driven, but nothing heard':q.state==='weak'?'Weak: best repeater '+Number(q.signal_dbm)+' dBm':'Good: best repeater '+Number(q.signal_dbm)+' dBm')+'<br>Driven on '+Number(q.days)+' day'+(q.days===1?'':'s')+by).addTo(drivenLayer);
+    L.rectangle([[s,w],[n,e]],{color:tint,weight:q.fixed_by||q.state==='likely'?2:1,opacity:q.state==='good'?.45:.95,fillColor:tint,fillOpacity:q.state==='good'?.08:.28})
+     .bindPopup((q.state==='likely'?'Weak when last driven, but '+escapeHTML(q.likely_from||'a newer repeater')+' has arrived since and probably covers it. Drive it again to check.':q.state==='silent'?'Driven, but nothing heard':q.state==='weak'?'Weak: best repeater '+Number(q.signal_dbm)+' dBm':'Good: best repeater '+Number(q.signal_dbm)+' dBm')+'<br>Driven on '+Number(q.days)+' day'+(q.days===1?'':'s')+by).addTo(drivenLayer);
    }
   }
   function clearResults(){clearPicture();signalReport=null;drivenLayer.clearLayers();$('plannerTechnicalSummary').textContent='';++runId;++inspectionId;++coverageVersion;selectedSite=null;lastBackhaul=null;lastCoverageResult=null;if(networkReport)compareSelected.clear();networkReport=null;evidenceSelected.clear();compareOverride=false;renderCompareRepeaterList();siteMarkers.clear();pins.clearLayers();coverage.clearLayers();connectionPathsLayer.clearLayers();compareExistingLayer.clearLayers();compareOverlapLayer.clearLayers();compareUnknownLayer.clearLayers();compareWardriveLayer.clearLayers();$('c3PlannerSites').replaceChildren();$('siteBackhaulResults').replaceChildren();$('siteBackhaulMessage').textContent='Select a numbered recommendation to assess paths to existing repeaters.';inspectionNote('Select a recommendation to inspect its 1 km RF cells.');$('compareStatus').textContent='Select a candidate to assess the selected network scenario.';for(const id of ['compareExistingArea','compareProposedArea','compareOverlapArea','compareAdditionalArea','compareImprovementArea'])$(id).textContent='—';note('Select an area and choose Find best locations.');}
@@ -479,7 +479,7 @@ function meshcoreRfAssessmentNotice(result) {
  function showSignalPlan(report,sites){
   signalReport=report;drawDriven();
   const s=report.summary,weak=s.weak+s.silent,basis=report.extra_loss_basis;
-  $('plannerTechnicalSummary').textContent=s.driven+' squares driven in the last 180 days ('+s.good+' good, '+s.weak+' weak, '+s.silent+' silent) · '+s.places_considered+' high points modelled · predictions reduced by '+report.extra_loss_db+' dB '+(basis?'measured at '+basis.slice(0,3).join(', '):'(assumed: too few surveyed repeaters here)')+(s.complete?'':' · time limit reached, so some places were not checked');
+  $('plannerTechnicalSummary').textContent=s.driven+' squares driven in the last 180 days ('+s.good+' good, '+s.weak+' weak, '+s.silent+' silent'+(s.likely?', '+s.likely+' probably covered now by a newer repeater':'')+') · '+s.places_considered+' high points modelled · predictions reduced by '+report.extra_loss_db+' dB '+(basis?'measured at '+basis.slice(0,3).join(', '):'(assumed: too few surveyed repeaters here)')+(s.complete?'':' · time limit reached, so some places were not checked');
   for(const site of sites){
    const pin=L.marker([site.lat,site.lon],{icon:L.divIcon({className:'',html:'<div class="c3-ranked-pin">'+Number(site.rank)+'</div>',iconSize:[26,26],iconAnchor:[13,13]})}).bindPopup(signalSitePopup(site),{maxWidth:250,autoPanPaddingTopLeft:[12,85]}).addTo(pins);
    siteMarkers.set(Number(site.rank),pin);pin.on('click',()=>selectSite(site));
@@ -490,7 +490,7 @@ function meshcoreRfAssessmentNotice(result) {
    row.append(title,detail,link);row.onclick=()=>{pin.openPopup();selectSite(site)};$('c3PlannerSites').append(row);
   }
   if(sites.length){
-   note('Together these sites should give good signal in '+Math.min(weak,s.fixed)+' of the '+weak+' weak squares you have driven. Places you have not driven are not counted. Check access and permission before planning a site.');
+   note('Together these sites should give good signal in '+Math.min(weak,s.fixed)+' of the '+weak+' weak squares you have driven. '+(s.likely?s.likely+' more '+(s.likely===1?'is':'are')+' probably covered now by a newer repeater and '+(s.likely===1?'needs':'need')+' a drive to check. ':'')+'Places you have not driven are not counted. Check access and permission before planning a site.');
    labMap.fitBounds(L.latLngBounds(report.squares.filter(q=>q.fixed_by).flatMap(q=>[[q.bounds[0],q.bounds[1]],[q.bounds[2],q.bounds[3]]]).concat(sites.map(x=>[x.lat,x.lon]))).pad(.1),{maxZoom:13});
    status(sites.length+(sites.length===1?' location':' locations')+' ready.');$('plannerStatus').hidden=true;void selectSite(sites[0]);
   }else{

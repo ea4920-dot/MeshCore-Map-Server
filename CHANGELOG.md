@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Repeater Planner sets aside weak places that a repeater added since the last drive probably covers, shown in blue as needing a drive. Only a repeater that drives have heard in at least six places counts, at the strength they measured.
+- The map records when a repeater is new or has moved.
+- The page always shows the version that is running, and browsers fetch changed files after every update.
+
 - The Repeater Planner's map and comparison list show only repeaters that still exist, so the "activity unverified" notes are gone.
 - The likely reach line is thin and stays the same width at every zoom. It used to get thicker as you zoomed in.
 

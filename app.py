@@ -22,7 +22,7 @@ from stage_d2_locations import (ensure_schema as ensure_d2_location_schema,
     validate_confirmation as validate_d2_confirmation, validate_key as validate_d2_key,
     list_confirmations as list_d2_confirmations, save_confirmation as save_d2_confirmation,
     withdraw_confirmation as withdraw_d2_confirmation)
-from repeater_sync import LIVE_SOURCE_URL, SOURCE_URL, ensure_sync_tables, latest_revision, working_repeaters
+from repeater_sync import LIVE_SOURCE_URL, SOURCE_URL, ensure_sync_tables, latest_revision, repeaters_since, working_repeaters
 from location_lab import (
     MAX_ESTIMATE_OBSERVATIONS,
     MAX_OBSERVATION_SCAN,
@@ -104,6 +104,8 @@ DB = DATA / 'wardriver.sqlite'
 TOKEN = os.getenv('UPLOAD_TOKEN', '')
 ORIGIN = os.getenv('ALLOWED_ORIGIN', 'https://ea4920-dot.github.io')
 app = Flask(__name__)
+# Set when the image is built (Dockerfile). It is on the page, and makes browsers fetch changed files.
+app.jinja_env.globals['app_version'] = os.getenv('APP_VERSION') or 'dev'
 from crc_engine_config import configure_app as configure_crc_engine
 configure_crc_engine(app)
 app.config['MAX_CONTENT_LENGTH'] = int(os.getenv('MAX_UPLOAD_BYTES', '10485760'))
@@ -2708,7 +2710,7 @@ def _site_survey_context(bounds, centre, config, deadline):
         if len(directory)>10000:
             raise ValueError('Directory scan limit reached')
         matcher = load_matcher(db, directory)
-        working = working_repeaters(db)
+        working, since = working_repeaters(db), repeaters_since(db)
         ids, network, _ = heard_repeaters_near(db,directory,bounds,centre,matcher,limit=EVIDENCE_REPEATERS)
         packets, _ = load_calibration_packets(db,bounds,directory,ids,matcher=matcher,max_paths=EVIDENCE_PATHS)
     losses = native_evidence_losses(config,packets,directory,matcher,869.618,min(deadline,time.monotonic()+3))
@@ -2718,7 +2720,7 @@ def _site_survey_context(bounds, centre, config, deadline):
         max_paths=EVIDENCE_PATHS,
         terrain_loss=lambda rec,y,x: losses.get((rec['public_key'],y,x)))
     names = {r['public_key']:r['name'] for r in network['selected_repeaters']}
-    return dict(types=site_types(calibration, names), directory=directory, working=working, matcher=matcher,
+    return dict(types=site_types(calibration, names), directory=directory, working=working, since=since, matcher=matcher,
                 network=dict(network, existing_radio_profiles=profiles, coverage_calibration=calibration))
 
 
@@ -2787,7 +2789,7 @@ def lab_signal_plan():
                       native_simulator(config, 869.618), height_m=body['height'],
                       gains=dict(walker=level, repeater=level),
                       extra_loss_db=basis['extra_loss_db'] if basis else ASSUMED_EXTRA_LOSS_DB[body['site_type']],
-                      deadline=deadline, linkable=heard)
+                      deadline=deadline, linkable=heard, since=survey['since'])
         return jsonify(**report, extra_loss_basis=basis['repeaters'] if basis else None,
                        network_aware=survey['network'], verified_connectivity=False)
     except PlannerBusy as error:

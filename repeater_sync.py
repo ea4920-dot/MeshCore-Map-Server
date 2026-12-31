@@ -9,6 +9,7 @@
 
 import gzip
 import json
+import math
 import os
 import sqlite3
 import time
@@ -42,6 +43,14 @@ LISTED_MAX_AGE_SECONDS = 30 * 24 * 60 * 60
 
 # About 10 m. Smaller moves are GPS jitter or rounding, not a moved repeater.
 MOVED_DEGREES = 0.0001
+
+
+# Far enough that it is somewhere else, not the same mast with a tidied-up position.
+RELOCATED_KM = 0.3
+
+
+def utc_now():
+    return datetime.now(timezone.utc)
 
 
 def in_uk(lat, lon):
@@ -168,6 +177,10 @@ def ensure_sync_tables(connection):
             public_key TEXT NOT NULL,
             PRIMARY KEY (source, public_key)
         ) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS repeaters_since (
+            public_key TEXT PRIMARY KEY,
+            since REAL NOT NULL
+        ) WITHOUT ROWID;
         """
     )
 
@@ -200,6 +213,47 @@ def working_repeaters(connection):
     return Working(listed, heard) if listed else None
 
 
+def repeaters_since(connection):
+    """When each repeater arrived where it is now, as a timestamp, where that is known."""
+    try:
+        return dict(connection.execute("SELECT public_key, since FROM repeaters_since"))
+    except sqlite3.OperationalError as error:
+        if "no such table" not in str(error):
+            raise
+        return {}
+
+
+def _record_arrivals(connection, repeaters, added):
+    """Note new and moved repeaters. Call before the repeaters table is updated."""
+    now = utc_now().timestamp()
+    before = {key: (lat, lon) for key, lat, lon in connection.execute(
+        "SELECT public_key, lat, lon FROM repeaters")}
+    # On the first full list every repeater looks new, though most have been there for years.
+    settled = connection.execute(
+        "SELECT 1 FROM repeaters_working WHERE source = 'listed' LIMIT 1").fetchone()
+    arrivals = {}
+    for repeater in repeaters:
+        key, lat, lon = repeater["public_key"], repeater["lat"], repeater["lon"]
+        if key not in before:
+            if settled:
+                arrivals[key] = now
+            continue
+        old_lat, old_lon = before[key]
+        if None in (lat, lon, old_lat, old_lon):
+            continue
+        if math.hypot((lat - old_lat) * 111.195,
+                      (lon - old_lon) * 111.195 * math.cos(math.radians(lat))) > RELOCATED_KM:
+            arrivals[key] = now
+    # The list's date only fills a gap: it doesn't change after a move, and being
+    # listed again doesn't make a repeater new.
+    connection.executemany(
+        "INSERT INTO repeaters_since (public_key, since) VALUES (?, ?) ON CONFLICT DO NOTHING",
+        list(added.items()))
+    connection.executemany(
+        "INSERT OR REPLACE INTO repeaters_since (public_key, since) VALUES (?, ?)",
+        [(key, when) for key, when in arrivals.items() if key in before or key not in added])
+
+
 def _replace_working(connection, source, keys):
     """Make this source's list exactly these keys, writing only what changed."""
     before = {row[0] for row in connection.execute(
@@ -217,11 +271,12 @@ def latest_revision(connection):
     ).fetchone()[0]
 
 
-def _store(db_path, repeaters, details, source, working):
+def _store(db_path, repeaters, details, source, working, added=()):
     """Add or update repeaters, never deleting any, and save the sync details."""
     with sqlite3.connect(db_path, timeout=30) as connection:
         connection.execute("PRAGMA busy_timeout=30000")
         ensure_sync_tables(connection)
+        _record_arrivals(connection, repeaters, dict(added))
 
         connection.executemany(
             f"""
@@ -268,7 +323,21 @@ def quiet_keys(document, now=None):
     return quiet
 
 
-def merge_repeaters(db_path, repeaters, live=(), quiet=()):
+def added_dates(document):
+    """When the full list says each repeater was added, as timestamps."""
+    entries = document.get("discovered_contacts") if isinstance(document, dict) else document
+    dates = {}
+    for entry in entries:
+        if isinstance(entry, dict):
+            try:
+                dates[str(entry["public_key"]).lower()] = datetime.fromisoformat(
+                    entry["inserted_date"].replace("Z", "+00:00")).timestamp()
+            except (KeyError, AttributeError, ValueError):
+                continue
+    return dates
+
+
+def merge_repeaters(db_path, repeaters, live=(), quiet=(), added=None):
     """Merge the full list. Repeaters heard live keep their live name and position."""
     merged = {r["public_key"]: r for r in repeaters}
     for heard in live:
@@ -282,7 +351,8 @@ def merge_repeaters(db_path, repeaters, live=(), quiet=()):
     timestamp = datetime.now(timezone.utc).isoformat()
     _store(db_path, list(merged.values()),
            {"last_success": timestamp, "last_count": len(repeaters)},
-           "listed", {r["public_key"] for r in repeaters} - set(quiet))
+           "listed", {r["public_key"] for r in repeaters} - set(quiet),
+           {r["public_key"]: added[r["public_key"]] for r in repeaters if r["public_key"] in added} if added else ())
     return {
         "status": "success",
         "repeaters_received": len(repeaters),
@@ -294,7 +364,7 @@ def sync_repeaters(db_path, live=()):
     """Download, validate and merge the UK repeater directory."""
     document = download_directory()
     repeaters = uk_repeater_directory(document)
-    return merge_repeaters(db_path, repeaters, live, quiet_keys(document))
+    return merge_repeaters(db_path, repeaters, live, quiet_keys(document), added_dates(document))
 
 
 def sync_live(db_path):

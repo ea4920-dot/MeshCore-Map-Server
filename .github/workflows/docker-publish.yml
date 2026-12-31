@@ -61,6 +61,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
+          build-args: APP_VERSION=${{ inputs.image_tag || github.ref_name }}
           load: true
           platforms: linux/amd64
           tags: meshcore-map-server:smoke-amd64
@@ -71,6 +72,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
+          build-args: APP_VERSION=${{ inputs.image_tag || github.ref_name }}
           load: true
           platforms: linux/arm64
           tags: meshcore-map-server:smoke-arm64
@@ -95,6 +97,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
+          build-args: APP_VERSION=${{ inputs.image_tag || github.ref_name }}
           push: true
           platforms: ${{ inputs.build_arm && 'linux/amd64,linux/arm64' || 'linux/amd64' }}
           cache-from: |
