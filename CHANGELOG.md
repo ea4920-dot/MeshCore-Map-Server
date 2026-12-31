@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Repeaters update all the time instead of once a day: those kingnode hears live arrive within about a minute, and the full UK list refreshes every 6 hours. Open maps pick up the changes by themselves.
+- `/api/repeaters/directory?since=` sends only what changed, so the WarDriver app can check every minute.
+
 - Repeater Planner and Site Assessment open on the area covered by the uploaded terrain and stay within it. Places outside are greyed out and cannot be chosen. The Coverage Map still goes anywhere, with a faint line where the terrain ends. The limit follows the terrain files.
 
 - `/api/observations` now requires the upload token, because it returns timestamped driving tracks. The website and WarDriver do not use it.

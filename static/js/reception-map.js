@@ -196,9 +196,10 @@ function fitIfNeeded(sid){
  firstLoad=false;
 }
 // The drive list is small, so check it every minute and fetch receptions only
-// when a drive has been added. An open popup is left alone until the next check.
+// when a drive has been added or a repeater has been added, renamed or moved. An open popup is left alone until the next check.
 const REFRESH_MS=60000;
-let drivesSignature=null;
+let drivesSignature=null,directoryCursor=null;
+async function fetchDirectoryCursor(){const r=await fetch('/api/repeaters/sync-status',{cache:'no-store'});if(!r.ok)throw Error('Directory status unavailable');return (await r.json()).cursor}
 const signatureOf=drives=>drives.map(s=>s.id+':'+s.packets).join('|');
 async function fetchDrives(){const r=await fetch('/api/sessions',{cache:'no-store'});if(!r.ok)throw Error('Sessions unavailable');return r.json()}
 function showDrives(drives){
@@ -211,9 +212,9 @@ function showDrives(drives){
 async function refresh(){
  if(loading||document.hidden||$('mapView').hidden||document.querySelector('#map .leaflet-popup'))return;
  try{
-  const drives=await fetchDrives(),signature=signatureOf(drives);
-  if(loading||signature===drivesSignature)return;
-  if(await load({background:true})){showDrives(drives);drivesSignature=signature}
+  const [drives,cursor]=await Promise.all([fetchDrives(),fetchDirectoryCursor()]),signature=signatureOf(drives);
+  if(loading||(signature===drivesSignature&&cursor===directoryCursor))return;
+  if(await load({background:true})){showDrives(drives);drivesSignature=signature;directoryCursor=cursor}
  }catch{/* Offline or restarting: try again at the next check. */}
 }
 // Coverage confidence is an explicit, bounded hypothetical-site inspection.
@@ -306,7 +307,7 @@ map.on('moveend',()=>{
  if(zoomed)drawRepeaters();
 });
 (async()=>{
- try{const drives=await fetchDrives();showDrives(drives);if(await load())drivesSignature=signatureOf(drives)}
+ try{const [drives,cursor]=await Promise.all([fetchDrives(),fetchDirectoryCursor().catch(()=>null)]);showDrives(drives);if(await load()){drivesSignature=signatureOf(drives);directoryCursor=cursor}}
  catch(e){$('status').textContent=e.message}
  setInterval(refresh,REFRESH_MS);
  document.addEventListener('visibilitychange',refresh);
