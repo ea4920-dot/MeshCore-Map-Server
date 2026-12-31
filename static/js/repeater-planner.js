@@ -45,7 +45,7 @@ function meshcoreRfAssessmentNotice(result) {
   const evidenceSelected=new Set();let networkReport=null;let compareOverride=false;
   const compareSelected=new Set();const MAX_COMPARE_SELECTED=8;
   let lastCoverageResult=null,coverageVersion=0;
- let directoryRepeaters=[],directoryLoaded=false;
+ let directoryRepeaters=[],directoryLoaded=false,directoryCursor=null;
   const siteMarkers=new Map();
   // Driven squares sit under the pins and links.
   const drivenLayer=L.layerGroup().addTo(labMap);
@@ -296,17 +296,26 @@ function meshcoreRfAssessmentNotice(result) {
   for(const id of ['compareShowExisting','compareShowProposed','compareShowOverlap','compareShowUnknown'])$(id).addEventListener('change',updateCompareVisibility);
   $('compareShowWardrive').addEventListener('change',()=>{updateCompareVisibility();drawCompareWardrive()});
 
-  async function loadPlannerDirectory(){
-  if(directoryLoaded)return;
+  async function fetchDirectoryCursor(){const r=await fetch('/api/repeaters/sync-status',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);return (await r.json()).cursor}
+  async function loadPlannerDirectory(force=false){
+  if(directoryLoaded&&!force)return;
   try{
+   const cursor=await fetchDirectoryCursor();
    const r=await fetch('/api/lab/coverage-assessment/repeaters',{cache:'no-store'});
    const data=await r.json();if(!r.ok)throw Error(data.detail||data.error||'HTTP '+r.status);
    directoryRepeaters=Array.isArray(data.repeaters)?data.repeaters.filter(x=>Number.isFinite(x.lat)&&Number.isFinite(x.lon)):[];
-   directoryLoaded=true;
+   directoryLoaded=true;directoryCursor=cursor;
    drawExistingRepeaters();
    renderCompareRepeaterList();
-  }catch(error){$('repeaterDirectoryStatus').textContent='Repeater directory unavailable: '+error.message}
+  }catch(error){if(!directoryLoaded)$('repeaterDirectoryStatus').textContent='Repeater directory unavailable: '+error.message}
  }
+ // Pick up added, renamed or moved repeaters. An open popup is left alone until the next check.
+ async function refreshPlannerDirectory(){
+  if(!directoryLoaded||document.hidden||$('labView').hidden||document.querySelector('#labMap .leaflet-popup'))return;
+  try{if(await fetchDirectoryCursor()!==directoryCursor)await loadPlannerDirectory(true)}
+  catch{/* Offline or restarting: try again at the next check. */}
+ }
+ setInterval(refreshPlannerDirectory,60000);
  // C3P_MAP_POLISH_V1: reveal directory markers only at local zoom levels.
  const DIRECTORY_MIN_ZOOM=12;
  function drawExistingRepeaters(){

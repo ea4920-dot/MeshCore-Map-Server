@@ -22,7 +22,7 @@ from stage_d2_locations import (ensure_schema as ensure_d2_location_schema,
     validate_confirmation as validate_d2_confirmation, validate_key as validate_d2_key,
     list_confirmations as list_d2_confirmations, save_confirmation as save_d2_confirmation,
     withdraw_confirmation as withdraw_d2_confirmation)
-from repeater_sync import SOURCE_URL
+from repeater_sync import LIVE_SOURCE_URL, SOURCE_URL, ensure_sync_tables, latest_revision
 from location_lab import (
     MAX_ESTIMATE_OBSERVATIONS,
     MAX_OBSERVATION_SCAN,
@@ -133,6 +133,7 @@ def init():
         CREATE INDEX IF NOT EXISTS obs_kind ON observations(kind);
         CREATE TABLE IF NOT EXISTS repeaters(public_key TEXT PRIMARY KEY,name TEXT NOT NULL,lat REAL,lon REAL);
         ''')
+        ensure_sync_tables(c)
         # D1: additive, idempotent migration. Existing session IDs and observations
         # remain unchanged. Legacy rows retain NULL survey metadata.
         existing = {row['name'] for row in c.execute('PRAGMA table_info(sessions)')}
@@ -1189,14 +1190,23 @@ def d2_withdraw_location():
 
 @app.get('/api/repeaters/directory')
 def repeater_directory():
-    """Read-only directory for WarDriver clients."""
+    """Read-only directory for WarDriver clients.
+
+    With ?since=<cursor from the last answer> only repeaters added or changed after
+    it are sent, so a phone can ask every minute without using much data.
+    """
+    raw = request.args.get('since', '')
+    since = int(raw) if raw.isascii() and raw.isdecimal() and len(raw) <= 15 else None
     with connect() as c:
+        # Read before the rows: a change in between is then sent twice, never missed.
+        cursor = latest_revision(c)
+        # A cursor from the future means the database was replaced, so start again.
+        partial = since is not None and since <= cursor
         rows = c.execute(
-            """
-            SELECT public_key, name, lat, lon
-            FROM repeaters
-            ORDER BY name, public_key
-            """
+            'SELECT r.public_key, r.name, r.lat, r.lon FROM repeaters r '
+            + ('JOIN repeater_changes USING (public_key) WHERE revision > ? ' if partial else '')
+            + 'ORDER BY r.name, r.public_key',
+            (since,) if partial else (),
         ).fetchall()
 
     return jsonify({
@@ -1211,35 +1221,30 @@ def repeater_directory():
             for row in rows
         ],
         "count": len(rows),
+        "cursor": cursor,
+        "partial": partial,
     })
 
 
 @app.get('/api/repeaters/sync-status')
 def repeater_sync_status():
-    """Return the most recent successful directory refresh."""
+    """Return the most recent successful directory refreshes."""
     with connect() as c:
-        table_exists = c.execute(
-            """
-            SELECT 1 FROM sqlite_master
-            WHERE type = 'table' AND name = 'repeater_sync_meta'
-            """
-        ).fetchone()
-
-        metadata = {}
-        if table_exists:
-            metadata = dict(c.execute(
-                "SELECT key, value FROM repeater_sync_meta"
-            ).fetchall())
-
-        total = c.execute(
-            "SELECT COUNT(*) FROM repeaters"
-        ).fetchone()[0]
+        metadata = dict(c.execute(
+            "SELECT key, value FROM repeater_sync_meta"
+        ).fetchall())
+        total = c.execute("SELECT COUNT(*) FROM repeaters").fetchone()[0]
+        cursor = latest_revision(c)
 
     return jsonify({
         "source": SOURCE_URL,
         "last_success": metadata.get("last_success"),
         "last_count": int(metadata.get("last_count", 0)),
+        "live_source": LIVE_SOURCE_URL or None,
+        "live_last_success": metadata.get("live_last_success"),
+        "live_last_count": int(metadata.get("live_last_count", 0)),
         "stored_repeaters": total,
+        "cursor": cursor,
     })
 
 

@@ -62,6 +62,10 @@ Place multiple original tiles in the original DEM directory (`DEM_DATA_DIR`). Ke
 
 ## WarDriver and repeater directory
 
+The repeater directory keeps itself up to date. Every minute it takes the repeaters kingnode's radio has heard in the last 7 days, and every 6 hours the whole UK list from the MeshCore map. Where both list a repeater, the name and position heard on the air win. `/api/repeaters/sync-status` shows when each last worked.
+
+`/api/repeaters/directory` returns the whole list and a `cursor`. `/api/repeaters/directory?since=<cursor>` returns only what changed after it.
+
 Use the existing WarDriver upload configuration with your server URL and matching upload token. The upload endpoint is `/api/sessions`. Import discovered contacts JSON using:
 
 ```sh
@@ -82,6 +86,7 @@ The native profile uses CRC-Covlib ITU-R P.1812-7 terrain-only propagation, 50% 
 |---|---|
 | `UPLOAD_TOKEN` | Required upload secret |
 | `ALLOWED_ORIGIN` | Trusted browser origin |
+| `LIVE_REPEATER_URL` | Where to read repeaters heard live (kingnode by default). Set it to nothing to turn this off |
 | `DATA_DIR` | Persistent data directory (`/data`) |
 | `DEM_DATA_DIR` | Original terrain (`/data/dem`) |
 | `RF_PROFILE` | `native`, `legacy` or `custom` |
