@@ -261,3 +261,19 @@ def test_a_nearer_repeater_that_is_only_listed_is_not_promised_as_the_link(plann
             patch.object(repeater_sync, 'live_repeaters', return_value=[rep(1, 51.65, -1.70, name='Heard')]):
         sync_live(path)
     assert plan()['recommendations'][0]['network_backhaul']['preferred_repeater_name'] == 'Heard'
+
+
+def test_the_planner_map_shows_only_working_repeaters(planner):
+    import app
+    _, path = planner
+
+    def shown():
+        reply = app.app.test_client().get('/api/lab/coverage-assessment/repeaters').get_json()
+        return {r['public_key'] for r in reply['repeaters']}
+    with sqlite3.connect(path) as db:
+        db.execute('INSERT INTO repeaters VALUES (?,?,?,?)', (key(1), 'Old one', 51.6, -1.7))
+    assert shown() == {key(1)}      # not synced yet, so nothing is known to have gone
+    merge_repeaters(path, [rep(2, 51.6, -1.7)])
+    assert shown() == {key(2)}
+    hear(path, 1)
+    assert shown() == {key(1), key(2)}
