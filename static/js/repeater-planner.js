@@ -150,7 +150,7 @@ function meshcoreRfAssessmentNotice(result) {
       const row=document.createElement('label');row.className='compare-repeater';
       const check=document.createElement('input');check.type='checkbox';check.checked=compareSelected.has(r.public_key);check.setAttribute('aria-label','Assume active: '+(r.name||r.public_key.slice(0,12)));
       const info=document.createElement('span'),title=document.createElement('strong'),detail=document.createElement('small');
-      title.textContent=r.name||'Unnamed repeater';detail.textContent=r.compareDistance.toFixed(1)+' km · '+(evidenceSelected.has(r.public_key)?'recent repeated probabilistic reception; onward connectivity unverified':'directory position; activity unverified')+' · '+r.public_key.slice(0,12);
+      title.textContent=r.name||'Unnamed repeater';detail.textContent=r.compareDistance.toFixed(1)+' km · '+(evidenceSelected.has(r.public_key)?'recent repeated probabilistic reception; onward connectivity unverified':'listed position')+' · '+r.public_key.slice(0,12);
       info.append(title,detail);row.append(check,info);list.append(row);
       check.addEventListener('change',()=>{
         if(check.checked&&compareSelected.size>=MAX_COMPARE_SELECTED){check.checked=false;$('compareSelectionStatus').textContent='Limit: eight assumed-active repeaters.';return}
@@ -159,7 +159,7 @@ function meshcoreRfAssessmentNotice(result) {
       });
     }
     if(!visible.length)list.textContent=query?'No matching repeaters.':'No nearby repeaters within 35 km. Search the directory by name.';
-    $('compareSelectionStatus').textContent=compareSelected.size+' / '+MAX_COMPARE_SELECTED+' existing repeaters selected. '+(networkReport?(compareOverride?'Manual scenario override; not the ranked network scenario.':compareSelected.size?'Automatically selected from recent repeated reception evidence; onward connectivity unverified.':'No qualifying evidence-backed repeaters; existing coverage unknown.'):'Manual assumed-active scenario; activity unverified.')+(matches.length>visible.length?' Showing first 30 matches.':'');
+    $('compareSelectionStatus').textContent=compareSelected.size+' / '+MAX_COMPARE_SELECTED+' existing repeaters selected. '+(networkReport?(compareOverride?'Manual scenario override; not the ranked network scenario.':compareSelected.size?'Automatically selected from recent repeated reception evidence; onward connectivity unverified.':'No qualifying evidence-backed repeaters; existing coverage unknown.'):'Manual assumed-active scenario.')+(matches.length>visible.length?' Showing first 30 matches.':'');
   }
   function refreshCompareSelection(){
     renderCompareRepeaterList();
@@ -325,10 +325,10 @@ function meshcoreRfAssessmentNotice(result) {
   if(!$('showExistingRepeaters').checked){statusNode.textContent='Existing repeaters hidden';return}
   if(labMap.getZoom()<DIRECTORY_MIN_ZOOM){statusNode.textContent='Zoom in to see nearby repeaters (zoom 12+)';return}
   const view=labMap.getBounds();const visible=directoryRepeaters.filter(r=>view.contains([r.lat,r.lon]));
-  statusNode.textContent=visible.length+' repeaters in view · directory locations, activity unverified';
+  statusNode.textContent=visible.length+' repeaters in view';
   for(const r of visible){
    const marker=L.marker([r.lat,r.lon],{icon:L.divIcon({className:'',html:'<span style="display:block;background:#F59E0B;border:2px solid white;transform:rotate(45deg);width:13px;height:13px;margin:8px"></span>',iconSize:[28,28],iconAnchor:[14,14]})}).addTo(existingRepeatersLayer);
-   const box=document.createElement('div');const title=document.createElement('strong');title.textContent=r.name||'Unnamed repeater';const info=document.createElement('p');info.textContent='Existing repeater · activity unverified';box.append(title,info);marker.bindPopup(box,{maxWidth:240,maxHeight:140});
+   const box=document.createElement('div');const title=document.createElement('strong');title.textContent=r.name||'Unnamed repeater';const info=document.createElement('p');info.textContent='Existing repeater';box.append(title,info);marker.bindPopup(box,{maxWidth:240,maxHeight:140});
   }
  }
  labMap.on('moveend',drawExistingRepeaters);
@@ -515,7 +515,7 @@ function meshcoreRfAssessmentNotice(result) {
    }
    if(!response.ok)throw Error(report.detail||report.error||'Planner HTTP '+response.status);
    const sites=Array.isArray(report.recommendations)?report.recommendations:[];
-   if(report.network_aware){networkReport=report.network_aware;compareOverride=false;compareSelected.clear();evidenceSelected.clear();for(const id of networkReport.selected_ids||[]){if(/^[0-9a-f]{64}$/.test(id)&&evidenceSelected.size<MAX_COMPARE_SELECTED){evidenceSelected.add(id);compareSelected.add(id);}}renderCompareRepeaterList();if(!report.squares){$('compareShowWardrive').checked=true;drawCompareWardrive()}}
+   if(report.network_aware){networkReport=report.network_aware;compareOverride=false;compareSelected.clear();evidenceSelected.clear();for(const id of networkReport.selected_ids||[]){if(/^[0-9a-f]{64}$/.test(id)&&(!directoryLoaded||directoryRepeaters.some(r=>r.public_key===id))&&evidenceSelected.size<MAX_COMPARE_SELECTED){evidenceSelected.add(id);compareSelected.add(id);}}renderCompareRepeaterList();if(!report.squares){$('compareShowWardrive').checked=true;drawCompareWardrive()}}
    if(report.squares){showSignalPlan(report,sites);return}
    const summary=report.assessment_summary||{};
    const evidenceWarning=(report.reception_context_summary?.sampled?' · Nearby evidence is sampled and incomplete.':'')+(report.reception_context_summary?.status==='unavailable'?' · Nearby evidence unavailable.':'')+(report.observation_sampling?.sampled?' · Partial wardriving sample; unsampled areas are unknown.':'')+(report.current_evidence?.stale_cells?' · '+report.current_evidence.stale_cells+' stale survey cells excluded.':'')+(report.current_evidence?.insufficient_recent_cells?' · '+report.current_evidence.insufficient_recent_cells+' cells have insufficient recent evidence.':'');

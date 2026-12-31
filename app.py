@@ -2251,6 +2251,7 @@ def d3_coverage_confidence():
 
 @app.get('/api/lab/coverage-assessment/repeaters')
 def lab_coverage_assessment_repeaters():
+    """Repeaters to show and compare on the planner map: only ones that still exist."""
     with closing(connect_readonly()) as connection:
         rows = connection.execute(
             '''SELECT public_key,name,lat,lon
@@ -2259,6 +2260,7 @@ def lab_coverage_assessment_repeaters():
                LIMIT ?''',
             (MAX_ASSESSMENT_DIRECTORY_SCAN + 1,),
         ).fetchall()
+        working = working_repeaters(connection)
     if len(rows) > MAX_ASSESSMENT_DIRECTORY_SCAN:
         return jsonify(
             error='Coverage assessment limit exceeded',
@@ -2267,6 +2269,8 @@ def lab_coverage_assessment_repeaters():
                 f'{MAX_ASSESSMENT_DIRECTORY_SCAN} entries'
             ),
         ), 413
+    if working:
+        rows = [row for row in rows if row['public_key'] in working.all]
     repeaters = []
     unavailable_coordinates = 0
     for row in rows:

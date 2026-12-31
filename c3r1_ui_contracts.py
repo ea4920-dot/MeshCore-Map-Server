@@ -129,8 +129,8 @@ CONTRACTS = {
       "$('planButton').disabled=true", 'if(!bounds||running)return;'), ()),
  'directory': (
      ("fetch('/api/lab/coverage-assessment/repeaters'",
-      'activity unverified', 'const DIRECTORY_MIN_ZOOM=12',
-      'drawExistingRepeaters()'), ()),
+      'const DIRECTORY_MIN_ZOOM=12',
+      'drawExistingRepeaters()'), ('activity unverified', 'activity is unverified')),
  'no_legacy': (
      ("fetch('/api/lab/plan/c3'", 'id="c3PlannerResults"'),
      ('id="stageBPairPanel"', 'id="stageCUnifiedResults"',
