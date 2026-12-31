@@ -118,6 +118,10 @@ RUN mkdir -p /data \
 USER appuser
 RUN python -c 'from crc_covlib import simulation as c; s=c.Simulation(); s.SetPropagationModel(c.PropagationModel.ITU_R_P_1812); s.Release()'
 
+# Last, so a new version number doesn't rebuild anything above.
+ARG APP_VERSION=dev
+ENV APP_VERSION=$APP_VERSION
+
 EXPOSE 8080
 
 CMD ["sh", "scripts/start_server.sh"]

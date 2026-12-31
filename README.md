@@ -2,7 +2,7 @@
 
 Part of [kingnode.uk](https://kingnode.uk). Formerly *MeshCore Map Server*.
 
-## Map display (v0.9.0)
+## Map display
 
 - kingnode.uk look: lower-case kingnode name and contour-ring mark (same artwork as kingnode.uk), `#0b0c12` background, purple–pink–orange gradient for primary buttons, `#c084fc` accent. The planner's green (clear / modelled pass) and red (blocked) keep their meaning.
 - Reception dots: one dot per measured GPS/RSSI sample. Zoomed out, samples closer than about 4 screen pixels merge into one dot (mean RSSI). Dots do **not** predict unsurveyed coverage. (The former Heatmap / Both layers were removed.)
@@ -11,7 +11,7 @@ Part of [kingnode.uk](https://kingnode.uk). Formerly *MeshCore Map Server*.
 
 Self-hosted reception mapping, terrain-aware RF coverage analysis and network-aware repeater planning for MeshCore.
 
-**Current release:** `v0.9.0` (`ghcr.io/ea4920-dot/meshcore-map-server:v0.9.0`). See the [changelog](CHANGELOG.md).
+The number beside the name on the page is the image version that is running, set when the image is built. See the [changelog](CHANGELOG.md).
 
 ## Features
 

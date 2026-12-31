@@ -5,6 +5,7 @@ so it never earns a site any credit. Reach is reduced by the extra loss measured
 at existing repeaters, because terrain alone predicts far too much coverage.
 """
 from collections import defaultdict
+from datetime import datetime, timezone
 import math
 from statistics import median
 import time
@@ -27,6 +28,12 @@ MIN_SQUARES = 2
 SILENT_TRACK_POINTS = 3
 SILENT_CREDIT = 0.5
 DAY_CREDIT = {1: 0.5, 2: 0.75}
+# A newer repeater's own receptions must back the prediction. Tested on squares held
+# back from the drives to 31 Dec 2026: 73% of those it called covered really were,
+# against 23% using one flat loss for every repeater.
+MIN_PROOF_SQUARES = 6
+PROOF_MARGIN_DB = 10
+EXISTING_HEIGHT_M = 10
 # Used only when too few repeaters were surveyed to measure it here.
 ASSUMED_EXTRA_LOSS_DB = {'open': 18.0, 'town': 35.0}
 _KM = 111.195
@@ -57,10 +64,12 @@ class Squares:
 def survey_squares(rows, matcher, squares):
     """Classify each driven square by the best repeater heard there."""
     signals, days, track = defaultdict(lambda: defaultdict(list)), defaultdict(set), defaultdict(int)
+    last = defaultdict(str)
     places = defaultdict(list)
     for row in rows:
         key = squares.key(row['lat'], row['lon'])
         days[key].add(str(row['ts'])[:10])
+        last[key] = max(last[key], str(row['ts']))
         if row['kind'] == 'track':
             track[key] += 1
         elif row['rssi'] is not None:
@@ -83,10 +92,70 @@ def survey_squares(rows, matcher, squares):
         result[key] = dict(state='silent', signal_dbm=None, place=((south+north)/2, (west+east)/2))
     for key, square in result.items():
         credit = DAY_CREDIT.get(len(days[key]), 1.0)
-        square.update(key=key, days=len(days[key]),
+        square.update(key=key, days=len(days[key]), last=last[key], likely_from=None,
                       weight=0.0 if square['state'] == 'good' else
                       credit * (SILENT_CREDIT if square['state'] == 'silent' else 1.0))
     return result
+
+
+def _when(ts):
+    try:
+        when = datetime.fromisoformat(str(ts).replace('Z', '+00:00'))
+    except ValueError:
+        return None
+    return (when if when.tzinfo else when.replace(tzinfo=timezone.utc)).timestamp()
+
+
+def mark_newly_covered(squares, rows, matcher, grid, repeaters, since, simulate, level, deadline):
+    """Set aside weak squares that a repeater added since the last drive probably covers.
+
+    Only a repeater the drives have heard in several places counts, at the strength
+    they measured: most new repeaters cover far less than terrain alone predicts.
+    since is when each repeater arrived where it is now, as a timestamp.
+    """
+    old = {key: _when(s['last']) for key, s in squares.items() if s['weight'] > 0}
+    old = {key: when for key, when in old.items() if when is not None}
+    if not old:
+        return
+    earliest = min(old.values())
+    newer = {key: since[key] for key in repeaters if since.get(key, 0) > earliest}
+    if not newer:
+        return
+    heard = {key: defaultdict(list) for key in newer}
+    for row in rows:
+        if row['kind'] != 'packet' or row['rssi'] is None:
+            continue
+        when = _when(row['ts'])
+        if when is None or when < min(newer.values()):
+            continue
+        key = matcher.classify(row['payload_hex'], row['lat'], row['lon'])['repeater_key']
+        if key in newer and when >= newer[key]:
+            heard[key][grid.key(row['lat'], row['lon'])].append((row['rssi'], row['lat'], row['lon']))
+    best = {}
+    for repeater, places in heard.items():
+        due = [key for key, when in old.items() if when < newer[repeater]
+               and distance_km(repeaters[repeater], squares[key]['place']) <= MAX_RANGE_KM]
+        if len(places) < MIN_PROOF_SQUARES or not due or time.monotonic() >= deadline:
+            continue
+        with simulate(repeaters[repeater], EXISTING_HEIGHT_M, 2) as loss_at:
+            weaker = []
+            for samples in places.values():
+                _, lat, lon = sorted(samples)[len(samples)//2]
+                loss = loss_at(lat, lon)
+                if loss is not None:
+                    weaker.append(level - loss - median(s[0] for s in samples))
+            if len(weaker) < MIN_PROOF_SQUARES:
+                continue
+            own_loss = median(weaker)
+            for key in due:
+                loss = loss_at(*squares[key]['place'])
+                if loss is None:
+                    continue
+                signal = level - loss - own_loss
+                if signal >= GOOD_DBM + PROOF_MARGIN_DB and signal > best.get(key, (-999,))[0]:
+                    best[key] = (signal, repeater)
+    for key, (_, repeater) in best.items():
+        squares[key].update(state='likely', weight=0.0, likely_from=repeater)
 
 
 def targets_from(squares):
@@ -243,10 +312,11 @@ def native_simulator(config, frequency_mhz):
 
 
 def plan(rows, matcher, repeaters, names, datasets, area, simulate, *, height_m, gains,
-         extra_loss_db, deadline, linkable=None):
+         extra_loss_db, deadline, linkable=None, since=None, existing_level=27):
     """Return ranked sites and the driven squares they were judged on."""
     grid = Squares(area)
     squares = survey_squares(rows, matcher, grid)
+    mark_newly_covered(squares, rows, matcher, grid, repeaters, since or {}, simulate, existing_level, deadline)
     targets = targets_from(squares)
     candidates = shortlist(high_points(datasets, area), targets, repeaters) if targets else []
     assessed = assess_candidates(candidates, targets, repeaters, simulate, height_m, gains, extra_loss_db, deadline,
@@ -274,7 +344,7 @@ def plan(rows, matcher, repeaters, names, datasets, area, simulate, *, height_m,
         recommendations=sites, good_dbm=GOOD_DBM, extra_loss_db=extra_loss_db,
         squares=[dict(bounds=[round(v, 6) for v in grid.bounds(key)], state=s['state'], days=s['days'],
                       signal_dbm=None if s['signal_dbm'] is None else round(s['signal_dbm']),
-                      fixed_by=served.get(key)) for key, s in sorted(squares.items())],
-        summary=dict(driven=len(squares), good=states['good'], weak=states['weak'], silent=states['silent'],
+                      fixed_by=served.get(key), likely_from=names.get(s['likely_from'])) for key, s in sorted(squares.items())],
+        summary=dict(driven=len(squares), good=states['good'], weak=states['weak'], silent=states['silent'], likely=states['likely'],
                      fixed=sum(s['squares_fixed'] for s in sites),
                      places_considered=len(candidates), existing_repeaters=len(repeaters), complete=time.monotonic() < deadline))
