@@ -34,6 +34,16 @@ DAY_CREDIT = {1: 0.5, 2: 0.75}
 MIN_PROOF_SQUARES = 6
 PROOF_MARGIN_DB = 10
 EXISTING_HEIGHT_M = 10
+# Which weak squares turned good when driven again, over 987 repeat visits to 31 Dec
+# 2026: 38% of those with two or more good neighbours, 11% of the rest. How long ago
+# they were driven made no difference, and trusting recent drives more predicted the
+# next drive slightly worse than pooling them all.
+REDRIVE_GOOD_NEIGHBOURS = 2
+REDRIVE_CHANCE = {2: 0.30}
+REDRIVE_CHANCE_MORE = 0.45
+REDRIVE_CHANCE_LIKELY = 0.7
+STRETCH_GAP = 2         # squares this close together are one stretch
+MAX_STRETCHES = 8
 # Used only when too few repeaters were surveyed to measure it here.
 ASSUMED_EXTRA_LOSS_DB = {'open': 18.0, 'town': 35.0}
 _KM = 111.195
@@ -156,6 +166,43 @@ def mark_newly_covered(squares, rows, matcher, grid, repeaters, since, simulate,
                     best[key] = (signal, repeater)
     for key, (_, repeater) in best.items():
         squares[key].update(state='likely', weight=0.0, likely_from=repeater)
+
+
+def worth_redriving(squares, grid, names):
+    """Stretches of weak squares most likely to turn out good on another drive, best first."""
+    chance = {}
+    for key, square in squares.items():
+        if square['state'] == 'likely':
+            chance[key] = REDRIVE_CHANCE_LIKELY
+        elif square['state'] == 'weak':
+            good = sum(squares.get((key[0]+y, key[1]+x), {}).get('state') == 'good'
+                       for y in (-1, 0, 1) for x in (-1, 0, 1) if y or x)
+            if good >= REDRIVE_GOOD_NEIGHBOURS:
+                chance[key] = REDRIVE_CHANCE.get(good, REDRIVE_CHANCE_MORE)
+    stretches, left = [], set(chance)
+    reach = range(-STRETCH_GAP, STRETCH_GAP + 1)
+    while left:
+        stretch, edge = [], [left.pop()]
+        while edge:
+            key = edge.pop()
+            stretch.append(key)
+            near = {(key[0]+y, key[1]+x) for y in reach for x in reach} & left
+            left -= near
+            edge.extend(near)
+        stretches.append(sorted(stretch))
+    stretches.sort(key=lambda s: (-sum(chance[key] for key in s), s))
+    result = []
+    for stretch in stretches[:MAX_STRETCHES]:
+        middle = [sum(axis)/len(stretch) for axis in zip(*stretch)]
+        south, west, north, east = grid.bounds(min(stretch, key=lambda key: math.dist(key, middle)))
+        newer = {squares[key]['likely_from'] for key in stretch if squares[key]['state'] == 'likely'}
+        result.append(dict(
+            lat=round((south+north)/2, 6), lon=round((west+east)/2, 6), squares=len(stretch),
+            places=[[round(v, 6) for v in grid.bounds(key)] for key in stretch],
+            likely=sum(squares[key]['state'] == 'likely' for key in stretch),
+            expected_good=round(sum(chance[key] for key in stretch), 2),
+            newer_repeaters=sorted(names[key] for key in newer if names.get(key))))
+    return result
 
 
 def targets_from(squares):
@@ -337,14 +384,16 @@ def plan(rows, matcher, repeaters, names, datasets, area, simulate, *, height_m,
             network_backhaul=dict(state=link['state'], preferred_repeater_id=link['public_key'],
                                   preferred_repeater_name=names.get(link['public_key']),
                                   margin_db=link.get('margin_db'), distance_km=link.get('distance_km'))))
+    redrive = worth_redriving(squares, grid, names)
     states = defaultdict(int)
     for square in squares.values():
         states[square['state']] += 1
     return dict(
-        recommendations=sites, good_dbm=GOOD_DBM, extra_loss_db=extra_loss_db,
+        recommendations=sites, redrive=redrive, good_dbm=GOOD_DBM, extra_loss_db=extra_loss_db,
         squares=[dict(bounds=[round(v, 6) for v in grid.bounds(key)], state=s['state'], days=s['days'],
                       signal_dbm=None if s['signal_dbm'] is None else round(s['signal_dbm']),
                       fixed_by=served.get(key), likely_from=names.get(s['likely_from'])) for key, s in sorted(squares.items())],
         summary=dict(driven=len(squares), good=states['good'], weak=states['weak'], silent=states['silent'], likely=states['likely'],
+                     redrive_squares=sum(s['squares'] for s in redrive),
                      fixed=sum(s['squares_fixed'] for s in sites),
                      places_considered=len(candidates), existing_repeaters=len(repeaters), complete=time.monotonic() < deadline))

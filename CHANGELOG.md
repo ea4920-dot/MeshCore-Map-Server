@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Repeater Planner lists the stretches of road most worth driving again: weak places among good ones, and places a newer repeater probably covers. Selecting one outlines its squares on the map.
 - Repeater Planner sets aside weak places that a repeater added since the last drive probably covers, shown in blue as needing a drive. Only a repeater that drives have heard in at least six places counts, at the strength they measured.
 - The map records when a repeater is new or has moved.
 - The page always shows the version that is running, and browsers fetch changed files after every update.
