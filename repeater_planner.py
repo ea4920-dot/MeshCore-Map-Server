@@ -414,7 +414,7 @@ def _identify(row, position, index, matcher):
     return matcher.classify(row.get("payload_hex"), *position)
 
 
-def summarize_observed_repeaters(rows, directory, area, *, scan_capped=False, matcher=None):
+def summarize_observed_repeaters(rows, directory, area, *, scan_capped=False, matcher=None, max_repeaters=50):
     """Summarise unique last-hop route matches inside the planning rectangle.
 
     Uses the same hash classifier and observation signature as planning evidence.
@@ -471,7 +471,7 @@ def summarize_observed_repeaters(rows, directory, area, *, scan_capped=False, ma
         "unique_matched_repeater_count": len(observed),
         "ambiguous_observations": ambiguous, "unmatched_observations": unmatched,
         "invalid_receptions": invalid, "duplicate_observations": duplicate,
-        "repeaters": observed[:50], "omitted_repeater_count": max(0, len(observed)-50),
+        "repeaters": observed[:max_repeaters], "omitted_repeater_count": max(0, len(observed)-max_repeaters),
         "note": "Unique last-hop route-hash matches are probabilistic, not verified RF transmitters or proof of current repeater activity. Missing evidence is not proof of inactivity."
     }
 
@@ -663,10 +663,11 @@ def _candidate_grid(request):
     ]
 
 
-def _valid_directory_positions(directory, area, radius_km):
+def _valid_directory_positions(directory, area, radius_km, *, centre=None, limit=MAX_BACKHAUL_REPEATERS):
+    """Repeaters with a usable position, nearest to the centre first."""
     valid = []
-    center_lat = (area["south"] + area["north"]) / 2
-    center_lon = (area["west"] + area["east"]) / 2
+    center_lat, center_lon = centre or (
+        (area["south"] + area["north"]) / 2, (area["west"] + area["east"]) / 2)
     for repeater in directory:
         lat, lon = _finite_number(repeater.get("lat")), _finite_number(repeater.get("lon"))
         if lat is None or lon is None or not (-90 <= lat <= 90 and -180 <= lon <= 180):
@@ -678,7 +679,7 @@ def _valid_directory_positions(directory, area, radius_km):
             repeater["lat"], repeater["lon"], center_lat, center_lon
         )
     )
-    return valid[:MAX_BACKHAUL_REPEATERS]
+    return valid[:limit]
 
 
 def _relative_proximity_score(distance, radius):

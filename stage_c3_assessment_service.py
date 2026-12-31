@@ -48,7 +48,7 @@ def network_scenario(observations, directory, nearby, bounds, settings, now=None
         if stamp is None or not now-CURRENT_DAYS*86400 <= stamp <= now or survey is None:
             continue
         rows.append(dict(row, session_id=repr(survey)))
-    summary = summarize_observed_repeaters(rows, directory, bounds, matcher=matcher)
+    summary = summarize_observed_repeaters(rows, directory, bounds, matcher=matcher, max_repeaters=len(directory))
     classified = classify_directory_evidence(directory, summary)['repeaters']
     supported = {r['public_key']: r for r in classified
                  if r['evidence_tier'] == 'repeated_probabilistic_last_hop_evidence'}
@@ -64,6 +64,21 @@ def network_scenario(observations, directory, nearby, bounds, settings, now=None
                  'coverage_scope': f'up to {limit} evidence-supported nearby repeaters',
                  'verified_connectivity': False,
                  'selected_repeaters': [{'public_key': k, 'name': supported[k]['name']} for k in ids]}
+
+
+MAX_NETWORK_PACKETS = 30_000
+
+
+def heard_repeaters_near(db, directory, bounds, centre, matcher, *, limit):
+    """Repeaters heard on repeated drives, nearest to the planned place first.
+
+    Bounds can be the whole terrain, so its middle says nothing about where the
+    planned place is, and the directory near that middle can be hundreds long.
+    """
+    observations, sampling = load_bounded_observations(db, bounds, MAX_NETWORK_PACKETS, packets_only=True)
+    nearby = _valid_directory_positions(directory, bounds, 120, centre=centre, limit=None)
+    ids, network = network_scenario(observations, directory, nearby, bounds, {}, matcher=matcher, limit=limit)
+    return ids, network, sampling
 
 
 def load_calibration_packets(db, bounds, directory, ids, limit=20000, matcher=None, max_paths=80):

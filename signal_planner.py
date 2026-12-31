@@ -128,6 +128,20 @@ def high_points(datasets, area):
     return points
 
 
+def existing_repeaters(directory, area, working):
+    """Positions of the repeaters that are in or within link range of the area.
+
+    working is None when it isn't known which still exist: then all of them count.
+    """
+    dlat = MAX_LINK_KM / _KM
+    dlon = dlat / math.cos(math.radians((area['south']+area['north'])/2))
+    return {r['public_key']: (r['lat'], r['lon']) for r in directory
+            if r['lat'] is not None and r['lon'] is not None
+            and (working is None or r['public_key'] in working.all)
+            and area['south']-dlat <= r['lat'] <= area['north']+dlat
+            and area['west']-dlon <= r['lon'] <= area['east']+dlon}
+
+
 def shortlist(points, targets, repeaters):
     """High places near weak squares, away from repeaters that already exist."""
     if not points:
@@ -164,8 +178,12 @@ def choose_sites(candidates, targets, spacing_km=MIN_SITE_SPACING_KM):
     return chosen
 
 
-def assess_candidates(candidates, targets, repeaters, simulate, height_m, gains, extra_loss_db, deadline):
-    """Model each candidate to the weak squares and to heard repeaters."""
+def assess_candidates(candidates, targets, repeaters, simulate, height_m, gains, extra_loss_db, deadline,
+                      linkable=None):
+    """Model each candidate to the weak squares and to heard repeaters.
+
+    Only repeaters in linkable are offered as a link; None means any of them.
+    """
     assessed = []
     for lat, lon, metres in candidates:
         if time.monotonic() >= deadline:
@@ -187,7 +205,8 @@ def assess_candidates(candidates, targets, repeaters, simulate, height_m, gains,
             assessed.append(dict(place=place, ground_m=metres, fixes=fixes, signals=signals))
     # Links use a mast at both ends, so they need their own simulation.
     for site in assessed:
-        near = sorted((distance_km(site['place'], p), key) for key, p in repeaters.items())
+        near = sorted((distance_km(site['place'], p), key) for key, p in repeaters.items()
+                      if linkable is None or key in linkable)
         near = [(d, key) for d, key in near if d <= MAX_LINK_KM][:LINK_CHOICES]
         best = None
         if near and time.monotonic() < deadline:
@@ -224,13 +243,14 @@ def native_simulator(config, frequency_mhz):
 
 
 def plan(rows, matcher, repeaters, names, datasets, area, simulate, *, height_m, gains,
-         extra_loss_db, deadline):
+         extra_loss_db, deadline, linkable=None):
     """Return ranked sites and the driven squares they were judged on."""
     grid = Squares(area)
     squares = survey_squares(rows, matcher, grid)
     targets = targets_from(squares)
     candidates = shortlist(high_points(datasets, area), targets, repeaters) if targets else []
-    assessed = assess_candidates(candidates, targets, repeaters, simulate, height_m, gains, extra_loss_db, deadline)
+    assessed = assess_candidates(candidates, targets, repeaters, simulate, height_m, gains, extra_loss_db, deadline,
+                                 linkable)
     chosen = choose_sites(assessed, targets)
     served, sites = {}, []
     for rank, site in enumerate(chosen, 1):
@@ -257,4 +277,4 @@ def plan(rows, matcher, repeaters, names, datasets, area, simulate, *, height_m,
                       fixed_by=served.get(key)) for key, s in sorted(squares.items())],
         summary=dict(driven=len(squares), good=states['good'], weak=states['weak'], silent=states['silent'],
                      fixed=sum(s['squares_fixed'] for s in sites),
-                     places_considered=len(candidates), complete=time.monotonic() < deadline))
+                     places_considered=len(candidates), existing_repeaters=len(repeaters), complete=time.monotonic() < deadline))

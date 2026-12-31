@@ -13,6 +13,7 @@ import os
 import sqlite3
 import time
 import urllib.request
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -35,6 +36,9 @@ MAX_DOWNLOAD_BYTES = 100 * 1024 * 1024
 LIVE_SOURCE_URL = os.getenv("LIVE_REPEATER_URL", "https://kingnode.uk/api/mesh.json")
 LIVE_MAX_BYTES = 10 * 1024 * 1024
 LIVE_MAX_AGE_SECONDS = 7 * 24 * 60 * 60
+
+# The full list keeps repeaters long after they go quiet.
+LISTED_MAX_AGE_SECONDS = 30 * 24 * 60 * 60
 
 # About 10 m. Smaller moves are GPS jitter or rounding, not a moved repeater.
 MOVED_DEGREES = 0.0001
@@ -159,8 +163,52 @@ def ensure_sync_tables(connection):
         CREATE TRIGGER IF NOT EXISTS repeater_edited AFTER UPDATE ON repeaters
         WHEN OLD.name IS NOT NEW.name OR OLD.lat IS NOT NEW.lat OR OLD.lon IS NOT NEW.lon
         BEGIN {row_changed} END;
+        CREATE TABLE IF NOT EXISTS repeaters_working (
+            source TEXT NOT NULL,
+            public_key TEXT NOT NULL,
+            PRIMARY KEY (source, public_key)
+        ) WITHOUT ROWID;
         """
     )
+
+
+@dataclass(frozen=True)
+class Working:
+    """Public keys of the repeaters that still exist, by who says so."""
+    listed: frozenset
+    heard: frozenset
+
+    @property
+    def all(self):
+        return self.listed | self.heard
+
+
+def working_repeaters(connection):
+    """Repeaters in the latest copy of either source, or None if that isn't known yet.
+
+    The repeaters table keeps everything it has ever been given, so old surveys can
+    still be read. Planning must not treat a repeater that has gone as one that exists.
+    """
+    try:
+        rows = connection.execute("SELECT source, public_key FROM repeaters_working").fetchall()
+    except sqlite3.OperationalError as error:
+        if "no such table" not in str(error):
+            raise
+        return None
+    listed = frozenset(key for source, key in rows if source == "listed")
+    heard = frozenset(key for source, key in rows if source == "heard")
+    return Working(listed, heard) if listed else None
+
+
+def _replace_working(connection, source, keys):
+    """Make this source's list exactly these keys, writing only what changed."""
+    before = {row[0] for row in connection.execute(
+        "SELECT public_key FROM repeaters_working WHERE source = ?", (source,))}
+    keys = set(keys)
+    connection.executemany("DELETE FROM repeaters_working WHERE source = ? AND public_key = ?",
+                           [(source, key) for key in before - keys])
+    connection.executemany("INSERT INTO repeaters_working (source, public_key) VALUES (?, ?)",
+                           [(source, key) for key in keys - before])
 
 
 def latest_revision(connection):
@@ -169,7 +217,7 @@ def latest_revision(connection):
     ).fetchone()[0]
 
 
-def _store(db_path, repeaters, details):
+def _store(db_path, repeaters, details, source, working):
     """Add or update repeaters, never deleting any, and save the sync details."""
     with sqlite3.connect(db_path, timeout=30) as connection:
         connection.execute("PRAGMA busy_timeout=30000")
@@ -200,9 +248,27 @@ def _store(db_path, repeaters, details):
             """,
             [(key, str(value)) for key, value in details.items()],
         )
+        _replace_working(connection, source, working)
 
 
-def merge_repeaters(db_path, repeaters, live=()):
+def quiet_keys(document, now=None):
+    """Listed repeaters that nobody has reported hearing for a month."""
+    entries = document.get("discovered_contacts") if isinstance(document, dict) else document
+    oldest = (time.time() if now is None else now) - LISTED_MAX_AGE_SECONDS
+    quiet = set()
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        try:
+            updated = datetime.fromisoformat(entry["updated_date"].replace("Z", "+00:00")).timestamp()
+        except (KeyError, AttributeError, ValueError):
+            continue
+        if updated < oldest:
+            quiet.add(str(entry.get("public_key", "")).lower())
+    return quiet
+
+
+def merge_repeaters(db_path, repeaters, live=(), quiet=()):
     """Merge the full list. Repeaters heard live keep their live name and position."""
     merged = {r["public_key"]: r for r in repeaters}
     for heard in live:
@@ -215,7 +281,8 @@ def merge_repeaters(db_path, repeaters, live=()):
 
     timestamp = datetime.now(timezone.utc).isoformat()
     _store(db_path, list(merged.values()),
-           {"last_success": timestamp, "last_count": len(repeaters)})
+           {"last_success": timestamp, "last_count": len(repeaters)},
+           "listed", {r["public_key"] for r in repeaters} - set(quiet))
     return {
         "status": "success",
         "repeaters_received": len(repeaters),
@@ -227,7 +294,7 @@ def sync_repeaters(db_path, live=()):
     """Download, validate and merge the UK repeater directory."""
     document = download_directory()
     repeaters = uk_repeater_directory(document)
-    return merge_repeaters(db_path, repeaters, live)
+    return merge_repeaters(db_path, repeaters, live, quiet_keys(document))
 
 
 def sync_live(db_path):
@@ -236,7 +303,7 @@ def sync_live(db_path):
     _store(db_path, repeaters, {
         "live_last_success": datetime.now(timezone.utc).isoformat(),
         "live_last_count": len(repeaters),
-    })
+    }, "heard", {r["public_key"] for r in repeaters})
     return repeaters
 
 
