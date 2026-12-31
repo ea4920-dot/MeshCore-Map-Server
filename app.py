@@ -22,7 +22,7 @@ from stage_d2_locations import (ensure_schema as ensure_d2_location_schema,
     validate_confirmation as validate_d2_confirmation, validate_key as validate_d2_key,
     list_confirmations as list_d2_confirmations, save_confirmation as save_d2_confirmation,
     withdraw_confirmation as withdraw_d2_confirmation)
-from repeater_sync import LIVE_SOURCE_URL, SOURCE_URL, ensure_sync_tables, latest_revision
+from repeater_sync import LIVE_SOURCE_URL, SOURCE_URL, ensure_sync_tables, latest_revision, working_repeaters
 from location_lab import (
     MAX_ESTIMATE_OBSERVATIONS,
     MAX_OBSERVATION_SCAN,
@@ -2664,20 +2664,18 @@ def _site_bounds(datasets, lat, lon):
     return bounds, None
 
 
-def _site_survey_evidence(bounds, datasets, budget, deadline):
+def _site_survey_evidence(bounds, centre, datasets, budget, deadline):
     """Heard repeaters near a site and their survey-corrected radio profiles."""
-    from stage_c3_assessment_service import (network_scenario, load_calibration_packets,
+    from stage_c3_assessment_service import (heard_repeaters_near, load_calibration_packets,
         calibrate_existing_profiles)
-    from stage_c3_current_evidence import load_bounded_observations
-    from repeater_planner import _valid_directory_positions, _los_analysis
+    from repeater_planner import _los_analysis
     radio = _site_radio
     with closing(connect_readonly()) as db:
         directory = [dict(r) for r in db.execute('SELECT public_key,name,lat,lon FROM repeaters ORDER BY public_key LIMIT 10001')]
         if len(directory)>10000:
             raise ValueError('Directory scan limit reached')
-        observations, sampling = load_bounded_observations(db,bounds,10000)
         matcher = load_matcher(db, directory)
-        ids, network = network_scenario(observations,directory,_valid_directory_positions(directory,bounds,120),bounds,{},matcher=matcher)
+        ids, network, sampling = heard_repeaters_near(db,directory,bounds,centre,matcher,limit=8)
         packets, calibration_sampling = load_calibration_packets(db,bounds,directory,ids,matcher=matcher)
     settings = dict(existing_radio_profiles={k:radio(3) for k in ids},receiver_radio_profile=radio(3),radio_frequency_mhz=869.618)
     calibration_deadline = min(deadline,time.monotonic()+1.5)
@@ -2691,26 +2689,23 @@ def _site_survey_evidence(bounds, datasets, budget, deadline):
                 calibration=calibration, sampling=sampling, calibration_sampling=calibration_sampling)
 
 
-def _site_type_losses(bounds, config, deadline):
+def _site_type_losses(bounds, centre, config, deadline):
     """Survey-based extra loss for well-placed and in-town repeaters nearby."""
-    return _site_survey_context(bounds, config, deadline)['types']
+    return _site_survey_context(bounds, centre, config, deadline)['types']
 
 
-def _site_survey_context(bounds, config, deadline):
+def _site_survey_context(bounds, centre, config, deadline):
     """Heard repeaters nearby and how much weaker they are than terrain predicts."""
-    from stage_c3_assessment_service import (network_scenario, load_calibration_packets,
+    from stage_c3_assessment_service import (heard_repeaters_near, load_calibration_packets,
         calibrate_existing_profiles)
-    from stage_c3_current_evidence import load_bounded_observations
-    from repeater_planner import _valid_directory_positions
     from site_heatmap import (EVIDENCE_PATHS, EVIDENCE_REPEATERS, native_evidence_losses, site_types)
     with closing(connect_readonly()) as db:
         directory = [dict(r) for r in db.execute('SELECT public_key,name,lat,lon FROM repeaters ORDER BY public_key LIMIT 10001')]
         if len(directory)>10000:
             raise ValueError('Directory scan limit reached')
-        observations, _ = load_bounded_observations(db,bounds,10000)
         matcher = load_matcher(db, directory)
-        ids, network = network_scenario(observations,directory,_valid_directory_positions(directory,bounds,120),
-                                        bounds,{},matcher=matcher,limit=EVIDENCE_REPEATERS)
+        working = working_repeaters(db)
+        ids, network, _ = heard_repeaters_near(db,directory,bounds,centre,matcher,limit=EVIDENCE_REPEATERS)
         packets, _ = load_calibration_packets(db,bounds,directory,ids,matcher=matcher,max_paths=EVIDENCE_PATHS)
     losses = native_evidence_losses(config,packets,directory,matcher,869.618,min(deadline,time.monotonic()+3))
     settings = dict(existing_radio_profiles={k:_site_radio(3) for k in ids},
@@ -2719,8 +2714,7 @@ def _site_survey_context(bounds, config, deadline):
         max_paths=EVIDENCE_PATHS,
         terrain_loss=lambda rec,y,x: losses.get((rec['public_key'],y,x)))
     names = {r['public_key']:r['name'] for r in network['selected_repeaters']}
-    positions = {r['public_key']:(r['lat'],r['lon']) for r in directory if r['public_key'] in names}
-    return dict(types=site_types(calibration, names), names=names, positions=positions, matcher=matcher,
+    return dict(types=site_types(calibration, names), directory=directory, working=working, matcher=matcher,
                 network=dict(network, existing_radio_profiles=profiles, coverage_calibration=calibration))
 
 
@@ -2750,7 +2744,7 @@ def lab_signal_plan():
     """Sites that would give good signal where drives found it weak."""
     from stage_c3_planner_endpoint import _busy
     from crc_engine_config import EngineConfig
-    from signal_planner import ASSUMED_EXTRA_LOSS_DB, PlannerBusy, native_simulator, plan
+    from signal_planner import ASSUMED_EXTRA_LOSS_DB, PlannerBusy, existing_repeaters, native_simulator, plan
     body, failure = _signal_plan_request()
     if failure:
         return failure
@@ -2764,11 +2758,16 @@ def lab_signal_plan():
         if not datasets:
             return jsonify(error='Terrain unavailable', detail=warning), 422
         area, deadline = body['area'], time.monotonic()+35
-        bounds, problem = _site_bounds(datasets, (area['south']+area['north'])/2, (area['west']+area['east'])/2)
+        centre = (area['south']+area['north'])/2, (area['west']+area['east'])/2
+        bounds, problem = _site_bounds(datasets, *centre)
         if problem:
             return jsonify(error='The middle of this area is outside your terrain data'), 422
         config = EngineConfig.from_env()
-        survey = _site_survey_context(bounds, config, deadline)
+        survey = _site_survey_context(bounds, centre, config, deadline)
+        directory, working = survey['directory'], survey['working']
+        # Keep clear of every repeater that exists, but only promise a link to one that
+        # has been heard, on repeated drives or by kingnode's radio.
+        heard = set(survey['network']['selected_ids']) | (working.heard if working else set())
         with closing(connect_readonly()) as db:
             rows = [dict(r) for r in db.execute(
                 "SELECT kind,ts,lat,lon,rssi,payload_hex FROM observations WHERE lat BETWEEN ? AND ? "
@@ -2779,11 +2778,12 @@ def lab_signal_plan():
         here, walker = _site_radio(body['gain']), _site_radio(3)
         sent = here['transmit_power_dbm'] + here['transmit_antenna_gain_dbi'] - here['transmit_system_loss_db']
         level = sent + walker['receive_antenna_gain_dbi'] - walker['receive_system_loss_db']
-        report = plan(rows, survey['matcher'], survey['positions'], survey['names'], datasets, area,
+        report = plan(rows, survey['matcher'], existing_repeaters(directory, area, working),
+                      {r['public_key']: r['name'] for r in directory}, datasets, area,
                       native_simulator(config, 869.618), height_m=body['height'],
                       gains=dict(walker=level, repeater=level),
                       extra_loss_db=basis['extra_loss_db'] if basis else ASSUMED_EXTRA_LOSS_DB[body['site_type']],
-                      deadline=deadline)
+                      deadline=deadline, linkable=heard)
         return jsonify(**report, extra_loss_basis=basis['repeaters'] if basis else None,
                        network_aware=survey['network'], verified_connectivity=False)
     except PlannerBusy as error:
@@ -2825,7 +2825,7 @@ def lab_site_heatmap():
             return jsonify(error=problem), 422
         deadline = time.monotonic()+30
         config = EngineConfig.from_env()
-        types = _site_type_losses(bounds, config, deadline)
+        types = _site_type_losses(bounds, (lat, lon), config, deadline)
         here, walker = _site_radio(gain), _site_radio(3)
         fixed = (here['transmit_power_dbm'] + here['transmit_antenna_gain_dbi'] - here['transmit_system_loss_db']
                  + walker['receive_antenna_gain_dbi'] - walker['receive_system_loss_db'])
@@ -2885,7 +2885,7 @@ def lab_site_assessment():
             return item
         budget = stage_budget(100000)
         radio = _site_radio
-        evidence = _site_survey_evidence(bounds, datasets, stage_budget(100000), deadline)
+        evidence = _site_survey_evidence(bounds, (lat, lon), datasets, stage_budget(100000), deadline)
         directory, ids, network, profiles, calibration, sampling, calibration_sampling = (
             evidence[k] for k in ('directory','ids','network','profiles','calibration','sampling','calibration_sampling'))
         links = []

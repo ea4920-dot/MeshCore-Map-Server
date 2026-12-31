@@ -55,8 +55,11 @@ MIN_PACKETS = 3
 MIN_SESSIONS = 2
 
 
-def load_bounded_observations(db, bounds, limit):
+def load_bounded_observations(db, bounds, limit, *, packets_only=False):
     """Return (rows, metadata). Complete fast path; otherwise 4x4 spatial/age sample.
+
+    Track points outnumber receptions several times over, so a caller that only
+    uses receptions should ask for packets_only or most of its limit is wasted.
 
     Queries are bounded in returned rows; SQLite may still scan a large table if
     suitable indexes are absent. Do not call from a write transaction.
@@ -70,8 +73,9 @@ def load_bounded_observations(db, bounds, limit):
     if not all(map(isfinite, (s, n, w, e))) or not (s < n and w < e):
         raise ValueError('invalid planning bounds')
     columns, source, id_col, lat_col, lon_col = _observation_query_source(db)
+    only = f" AND {id_col.removesuffix('id')}kind='packet'" if packets_only else ''
     query = (f'SELECT {columns} FROM {source} WHERE {lat_col} BETWEEN ? AND ? '
-             f'AND {lon_col} BETWEEN ? AND ? ORDER BY {id_col} DESC LIMIT ?')
+             f'AND {lon_col} BETWEEN ? AND ?{only} ORDER BY {id_col} DESC LIMIT ?')
     initial = [dict(r) for r in db.execute(query, (s, n, w, e, limit + 1))]
     if len(initial) <= limit:
         return [_strip_id(r) for r in initial], {
@@ -97,7 +101,7 @@ def load_bounded_observations(db, bounds, limit):
             newer = (quota*3 + 3)//4
             older = quota-newer
             where = (f'{lat_col} >= ? AND {lat_col} {lat_op} ? '
-                     f'AND {lon_col} >= ? AND {lon_col} {lon_op} ?')
+                     f'AND {lon_col} >= ? AND {lon_col} {lon_op} ?{only}')
             base = f'SELECT {columns} FROM {source} WHERE {where} ORDER BY {id_col} '
             recent_rows = [dict(r) for r in db.execute(base+'DESC LIMIT ?', (a,b,c,d,newer+1))]
             capped += int(len(recent_rows)>newer)

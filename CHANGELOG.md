@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Repeater Planner knows every working repeater near the area you draw, not just the few heard on drives. It no longer suggests a place beside one, and can offer a repeater kingnode hears live as the link.
+- Repeaters that have gone no longer count when planning: those no longer listed, or not reported for a month, unless kingnode still hears them. They stay in the directory so old drives can still be read.
+- Planner, Site Assessment and coverage pictures use the repeaters nearest the chosen place. Before, they used the ones nearest the middle of the terrain, and GPS track points used up most of the drive data they read.
+
 - Repeaters update all the time instead of once a day: those kingnode hears live arrive within about a minute, and the full UK list refreshes every 6 hours. Open maps pick up the changes by themselves.
 - `/api/repeaters/directory?since=` sends only what changed, so the WarDriver app can check every minute.
 
