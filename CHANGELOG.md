@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Removed the "activity unverified" notes from the Repeater Planner.
 - The likely reach line is thin and stays the same width at every zoom. It used to get thicker as you zoomed in.
 
 - Repeater Planner knows every working repeater near the area you draw, not just the few heard on drives. It no longer suggests a place beside one, and can offer a repeater kingnode hears live as the link.
