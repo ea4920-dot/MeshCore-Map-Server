@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The likely reach line is thin and stays the same width at every zoom. It used to get thicker as you zoomed in.
+
 - Repeater Planner knows every working repeater near the area you draw, not just the few heard on drives. It no longer suggests a place beside one, and can offer a repeater kingnode hears live as the link.
 - Repeaters that have gone no longer count when planning: those no longer listed, or not reported for a month, unless kingnode still hears them. They stay in the directory so old drives can still be read.
 - Planner, Site Assessment and coverage pictures use the repeaters nearest the chosen place. Before, they used the ones nearest the middle of the terrain, and GPS track points used up most of the drive data they read.

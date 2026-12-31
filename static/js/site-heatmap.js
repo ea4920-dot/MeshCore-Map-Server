@@ -60,37 +60,43 @@
   const basis=data.site_types?.[type],edge=data.sensitivity_dbm;
   return {edge,line:basis?edge+basis.extra_loss_db:edge+data.reliability_reserve_db,adjusted:Boolean(basis)};
  }
+ // The edge of coverage as short lines (marching squares). A picture of the line
+ // would get thicker as the map is zoomed in.
+ function edges(data,grid,type){
+  const {line}=limits(data,type),n=data.size,b=data.bounds,v=despeckle(smooth(grid,n),n,line),out=[];
+  const inside=(r,c)=>Math.hypot(1-2*r/(n-1),2*c/(n-1)-1)<=1;
+  const at=(r,c)=>[b.north-(b.north-b.south)*r/(n-1),b.west+(b.east-b.west)*c/(n-1)];
+  for(let r=0;r<n-1;r++)for(let c=0;c<n-1;c++){
+   const corners=[[r,c],[r,c+1],[r+1,c+1],[r+1,c]],cuts=[];
+   if(!corners.every(([y,x])=>inside(y,x)&&v[y*n+x]===v[y*n+x]))continue;
+   corners.forEach(([y1,x1],k)=>{
+    const [y2,x2]=corners[(k+1)%4],p=v[y1*n+x1],q=v[y2*n+x2];
+    if((p>=line)===(q>=line))return;
+    const t=(line-p)/(q-p);cuts.push(at(y1+(y2-y1)*t,x1+(x2-x1)*t));
+   });
+   for(let k=0;k+1<cuts.length;k+=2)out.push([cuts[k],cuts[k+1]]);
+  }
+  return out;
+ }
  function paint(data,grid,type){
-  const {edge,line}=limits(data,type),n=data.size,b=data.bounds;
+  const {edge}=limits(data,type),n=data.size,b=data.bounds;
   const canvas=document.createElement('canvas');canvas.width=canvas.height=PIXELS;
   const context=canvas.getContext('2d'),image=context.createImageData(PIXELS,PIXELS);
-  const top=mercator(b.north),span=mercator(b.south)-top,outline=new Float32Array(PIXELS*PIXELS),smoothed=despeckle(smooth(grid,n),n,line);
+  const top=mercator(b.north),span=mercator(b.south)-top;
   for(let y=0;y<PIXELS;y++){
    // Leaflet stretches the picture in Web Mercator; the grid is even in latitude.
    const lat=inverse(top+span*(y+.5)/PIXELS),row=(b.north-lat)/(b.north-b.south)*(n-1),north=1-2*row/(n-1);
    for(let x=0;x<PIXELS;x++){
-    const col=(x+.5)/PIXELS*(n-1),i=y*PIXELS+x,o=i*4;
-    if(Math.hypot(north,2*col/(n-1)-1)>1){outline[i]=NaN;continue}
-    const v=sample(grid,n,row,col);outline[i]=sample(smoothed,n,row,col);
+    const col=(x+.5)/PIXELS*(n-1),o=(y*PIXELS+x)*4;
+    if(Math.hypot(north,2*col/(n-1)-1)>1)continue;
+    const v=sample(grid,n,row,col);
     // The full terrain-only picture is the same for every site type.
     if(v>=edge){const [r,g,bl]=colour(v);image.data[o]=r;image.data[o+1]=g;image.data[o+2]=bl;image.data[o+3]=Math.round(255*Math.min(1,.45+(v-edge)/EDGE_FADE_DB))}
     else if(v!==v&&(x+y)%14<3){image.data[o]=71;image.data[o+1]=85;image.data[o+2]=105;image.data[o+3]=200}
    }
   }
   context.putImageData(image,0,0);
-  // The line is a separate picture, so fading the colours leaves it readable.
-  const lines=document.createElement('canvas');lines.width=lines.height=PIXELS;const pen=lines.getContext('2d');
-  const edges=[];
-  for(let y=0;y<PIXELS-1;y++)for(let x=0;x<PIXELS-1;x++){
-   const i=y*PIXELS+x,v=outline[i],right=outline[i+1],below=outline[i+PIXELS];
-   if(v===v&&((right===right&&(right>=line)!==(v>=line))||(below===below&&(below>=line)!==(v>=line))))edges.push(x,y);
-  }
-  // White casing keeps the dark line readable over both map and colour.
-  for(const [fill,width] of [['rgba(255,255,255,.7)',5],['#111827',2]]){
-   pen.fillStyle=fill;
-   for(let k=0;k<edges.length;k+=2)pen.fillRect(edges[k]-(width>>1),edges[k+1]-(width>>1),width,width);
-  }
-  return {colours:canvas.toDataURL(),line:lines.toDataURL()};
+  return canvas.toDataURL();
  }
  // Colours multiply with the map below, so roads and names stay readable.
  let strength=DEFAULT_STRENGTH;
@@ -109,8 +115,11 @@
   });
  }
  function overlay(map,data,grid,type){
-  const b=data.bounds,box=[[b.south,b.west],[b.north,b.east]],picture=paint(data,grid,type);
-  return L.layerGroup([L.imageOverlay(picture.colours,box,{interactive:false,pane:pane(map)}),L.imageOverlay(picture.line,box,{interactive:false})]).addTo(map);
+  const b=data.bounds,box=[[b.south,b.west],[b.north,b.east]],line=edges(data,grid,type);
+  // The line is separate from the colours, so fading them leaves it readable. The
+  // light edge keeps the dark line readable over both map and colour.
+  const stroke=(color,weight,opacity)=>L.polyline(line,{color,weight,opacity,smoothFactor:0,interactive:false});
+  return L.layerGroup([L.imageOverlay(paint(data,grid,type),box,{interactive:false,pane:pane(map)}),stroke('#fff',2.5,.6),stroke('#111827',1,1)]).addTo(map);
  }
  function summary(data,grid,type){
   const {edge,line,adjusted}=limits(data,type),n=data.size,b=data.bounds,cell=(2*data.radius_km/(n-1))**2;

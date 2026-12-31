@@ -366,7 +366,7 @@ p { margin: 0 0 12px; }
 .site-legend span { display:flex; justify-content:space-between; color:var(--muted); }
 .site-legend em { font-style:normal; }
 .site-legend small { display:flex; align-items:center; gap:6px; margin-top:5px; font-size:10.5px; }
-.site-legend u { flex:none; width:18px; height:3px; border:1px solid #fff; background:#111827; }
+.site-legend u { flex:none; width:18px; height:1px; border:1px solid rgba(255,255,255,.6); background:#111827; box-sizing:content-box; }
 .site-legend s { flex:none; width:18px; height:10px; border-radius:2px; background:repeating-linear-gradient(135deg,#94a3b8 0 2px,#334155 2px 6px); }
 #manualSiteRun { width:100%; min-height:44px; margin:8px 0; }
 #manualSiteDiagnostics { white-space:pre-wrap; overflow-wrap:anywhere; }
