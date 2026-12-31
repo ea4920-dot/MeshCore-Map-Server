@@ -162,7 +162,30 @@ def diagnose_route(payload_hex):
         },
     }
 
+def decode_discovery_reply(payload_hex):
+    """Read a repeater's one-hop answer to "which repeaters can hear me?".
+
+    It carries at least 8 bytes of the repeater's key, and how well the
+    repeater heard whoever asked.
+    """
+    raw, reason = _decode_packet_hex(payload_hex)
+    # Direct route, control packet, no hops, then "reply from a repeater".
+    if reason is not None or len(raw) < 16 or raw[:3] != b'\x2e\x00\x92':
+        return None
+    return {
+        'key_prefix': raw[8:16].hex(),
+        'tag': raw[4:8].hex(),
+        'uplink_snr': int.from_bytes(raw[3:4], 'big', signed=True) / 4,
+    }
+
+
 def classify(payload_hex, prefix_index):
+    reply = decode_discovery_reply(payload_hex)
+    if reply:
+        matches = prefix_index.get((8, reply['key_prefix']), [])
+        if len(matches) == 1:
+            return {'evidence': 'likely', 'repeater_key': matches[0], 'width': 8}
+        return {'evidence': 'unknown', 'repeater_key': None, 'width': None}
     route = decode_route(payload_hex)
     if not route or route['route_type'] not in (0, 1) or not route['hops']:
         return {'evidence': 'unknown', 'repeater_key': None, 'width': None}
@@ -176,7 +199,7 @@ def build_index(repeaters):
     index = {}
     for repeater in repeaters:
         key = repeater['public_key']
-        for width in (1, 2, 3):
+        for width in (1, 2, 3, 8):
             index.setdefault((width, key[:width * 2]), []).append(key)
     return index
 

@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from flask import Flask, request, jsonify, render_template, Response
 from werkzeug.exceptions import RequestEntityTooLarge
+from active_probes import ensure_probe_schema, probe_squares, save_probes, validate_probes
 from repeater_matching import load_matcher
 from coverage import (
     MAX_PACKET_HEX_TEXT_SIZE,
@@ -147,6 +148,7 @@ def init():
             if column not in existing:
                 c.execute(f'ALTER TABLE sessions ADD COLUMN {column} {definition}')
         ensure_d2_location_schema(c)
+        ensure_probe_schema(c)
         # Older imports stored "no position" as 0,0, which looked like a real place.
         c.execute('UPDATE repeaters SET lat=NULL, lon=NULL WHERE lat=0 AND lon=0')
         c.execute('''CREATE UNIQUE INDEX IF NOT EXISTS sessions_survey_segment
@@ -967,6 +969,7 @@ def upload():
     if len(packets) + len(track) > 100000: return jsonify(error='Too many observations'), 413
     try:
         survey_id, segment_index, antenna_gain_dbi = validate_survey_metadata(obj, sid)
+        probes = validate_probes(obj.get('probes'))
     except ValueError as error:
         return jsonify(error=str(error)), 400
     rows = []
@@ -1005,6 +1008,7 @@ def upload():
                        str(obj.get('source', 'WarDriver'))[:100], len(packets), len(track),
                        survey_id, segment_index, antenna_gain_dbi))
             c.executemany('INSERT INTO observations(session_id,kind,ts,lat,lon,rssi,snr,accuracy,payload_hex,node_id) VALUES(?,?,?,?,?,?,?,?,?,?)', rows)
+            save_probes(c, sid, probes)
     except sqlite3.IntegrityError:
         return jsonify(error='Survey segment conflict'), 409
     return jsonify(status='saved', session_id=sid, packets=len(packets), track=len(track)), 201
@@ -1282,6 +1286,13 @@ def _coverage_map_parameters():
     if len(sid) > 256 or any(ord(c) < 32 for c in sid):
         raise ValueError('Invalid session filter')
     return sid, limit, period, d1_only == '1'
+
+
+@app.get('/api/probes')
+def active_probe_squares():
+    with connect_readonly() as c:
+        directory = [dict(r) for r in c.execute('SELECT public_key,name FROM repeaters')]
+        return jsonify(squares=probe_squares(c, directory))
 
 
 @app.get('/api/coverage')

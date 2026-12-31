@@ -52,6 +52,7 @@ COPY crc_full_adapter.py .
 COPY --from=native-builder /build/crc1812/libmeshcore_p1812.so ./vendor/crc1812/
 COPY vendor/crc1812/LICENSE.txt vendor/crc1812/LICENSE-3RD-PARTY.txt vendor/crc1812/NOTICE.txt ./vendor/crc1812/
 COPY app.py .
+COPY active_probes.py .
 COPY coverage.py .
 COPY location_lab.py .
 COPY repeater_matching.py .
