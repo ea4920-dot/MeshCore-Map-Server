@@ -23,7 +23,7 @@
       <select id="coveragePeriod" aria-label="Reception period"><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="all" selected>All time</option></select>
       <div id="coverageEvidenceSummary" role="status" aria-live="polite">Loading receptions…</div>
     </div>
-    <div class="toolbar reception-layer-toolbar"><label><input type="checkbox" id="overlap" checked> Highlight overlap</label><label><input type="checkbox" id="d2HeardLayer" checked> Heard repeaters</label><button id="d2Open" type="button" aria-expanded="false" aria-controls="d2MapPanel">Repeater locations</button><details id="d3ConfidenceControls"><summary>Coverage confidence</summary><div class="d3-options">
+    <div class="toolbar reception-layer-toolbar"><label><input type="checkbox" id="overlap" checked> Highlight overlap</label><label><input type="checkbox" id="d2HeardLayer" checked> Heard repeaters</label><label id="twoWayLabel"><input type="checkbox" id="twoWayLayer"> Two-way checks</label><div id="twoWayKey" hidden aria-label="Two-way checks key"></div><span id="twoWayNote" role="status" aria-live="polite"></span><button id="d2Open" type="button" aria-expanded="false" aria-controls="d2MapPanel">Repeater locations</button><details id="d3ConfidenceControls"><summary>Coverage confidence</summary><div class="d3-options">
  <p class="hint">Assess a hypothetical repeater at the current map centre (<span id="d3AreaText">10 km × 10 km, 1 km RF cells</span>). This is not an existing repeater or verified coverage.</p>
  <label for="d3Height">Model antenna height (m) <input id="d3Height" type="number" min="1" max="30" step="1" value="12"></label>
  <label for="d3CellSize">Square size <select id="d3CellSize"><option value="1000" selected>1 km (10 km area)</option><option value="500">500 m (6 km area)</option><option value="250">250 m (3 km area)</option></select></label>
@@ -190,6 +190,7 @@
 <script src="/static/js/smooth-zoom.js?v={{ app_version }}"></script>
 <script src="/static/js/terrain-area.js?v={{ app_version }}"></script>
 <script src="/static/js/reception-map.js?v={{ app_version }}"></script>
+<script src="/static/js/two-way-checks.js?v={{ app_version }}"></script>
 <script src="/static/js/site-heatmap.js?v={{ app_version }}"></script>
 <script src="/static/js/repeater-planner.js?v={{ app_version }}"></script>
 <script src="/static/js/tactical-inspector.js?v={{ app_version }}"></script>

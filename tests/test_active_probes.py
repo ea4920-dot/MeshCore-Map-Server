@@ -148,3 +148,9 @@ def test_the_answer_gives_away_no_times_or_drives(server):
 def test_the_new_module_is_in_the_docker_image():
     dockerfile = (server_module.Path(server_module.__file__).parent / 'Dockerfile').read_text()
     assert 'COPY active_probes.py .' in dockerfile
+
+
+def test_the_map_has_a_two_way_layer_that_is_off_by_default(server):
+    page = server.app.test_client().get('/').get_data(as_text=True)
+    assert '<input type="checkbox" id="twoWayLayer">' in page
+    assert page.index('js/reception-map.js') < page.index('js/two-way-checks.js')

@@ -123,6 +123,14 @@ p { margin: 0 0 12px; }
 #mapView .reception-layer-toolbar > .layer-mode-label { grid-column: 1 / -1; color: var(--muted); font-size: 11px; font-weight: 600; }
 #mapView .reception-layer-toolbar > button[data-layer] { grid-column: span 2; min-width: 0; width: 100%; height: 36px; padding: 0 6px; overflow: hidden; font-size: 12px; text-align: center; }
 #mapView .reception-layer-toolbar > label { grid-column: span 3; display: flex; align-items: center; gap: 6px; min-height: 32px; min-width: 0; font-size: 11px; white-space: normal; }
+#mapView .reception-layer-toolbar > #twoWayLabel,
+#mapView .reception-layer-toolbar > #twoWayKey,
+#mapView .reception-layer-toolbar > #twoWayNote { grid-column: 1 / -1; min-width: 0; }
+#twoWayKey:not([hidden]) { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; font-size: 11px; }
+#twoWayKey span { display: flex; align-items: center; gap: 6px; }
+#twoWayKey i { width: 12px; height: 12px; flex: none; border: 3px solid; border-radius: 50%; }
+#twoWayNote { color: var(--muted); font-size: 11px; }
+#twoWayNote:empty { display: none; }
 #mapView .reception-layer-toolbar > #d2Open { grid-column: 1 / -1; width: 100%; max-width: 100%; }
 #mapView .reception-layer-toolbar > #d3ConfidenceControls,
 #mapView .reception-layer-toolbar > #d3ConfidenceMessage,
