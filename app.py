@@ -1290,9 +1290,22 @@ def _coverage_map_parameters():
 
 @app.get('/api/probes')
 def active_probe_squares():
+    try:
+        sid, _, period, _ = _coverage_map_parameters()
+    except ValueError as error:
+        return jsonify(error='Invalid coverage map filter', detail=str(error)), 400
+    # The same drive and dates as the reception dots
+    where, params = ['1'], []
+    if sid:
+        where.append('session_id=?')
+        params.append(sid)
+    if period != 'all':
+        now = datetime.now(timezone.utc).isoformat()
+        where.append('julianday(ts) >= julianday(?, ?) AND julianday(ts) <= julianday(?, ?)')
+        params.extend([now, '-' + period + ' days', now, '+1 day'])
     with connect_readonly() as c:
         directory = [dict(r) for r in c.execute('SELECT public_key,name FROM repeaters')]
-        return jsonify(squares=probe_squares(c, directory))
+        return jsonify(squares=probe_squares(c, directory, ' AND '.join(where), params))
 
 
 @app.get('/api/coverage')

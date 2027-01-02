@@ -126,9 +126,18 @@ p { margin: 0 0 12px; }
 #mapView .reception-layer-toolbar > #twoWayLabel,
 #mapView .reception-layer-toolbar > #twoWayKey,
 #mapView .reception-layer-toolbar > #twoWayNote { grid-column: 1 / -1; min-width: 0; }
-#twoWayKey:not([hidden]) { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; font-size: 11px; }
-#twoWayKey span { display: flex; align-items: center; gap: 6px; }
-#twoWayKey i { width: 12px; height: 12px; flex: none; border: 3px solid; border-radius: 50%; }
+#twoWayKey:not([hidden]) { display: grid; grid-template-columns: 1fr; gap: 4px; font-size: 11px; line-height: 1.35; }
+#twoWayKey button, #twoWayKey button[aria-pressed] { box-shadow: none; }
+#twoWayKey button { display: flex; align-items: center; gap: 10px; width: 100%; height: auto; min-height: 44px; padding: 5px 8px; background: none; border: 1px solid var(--border); border-radius: 8px; color: var(--text); text-align: left; white-space: normal; font: inherit; }
+#twoWayKey button[aria-pressed='false'] { opacity: .45; }
+#twoWayKey button[aria-pressed='false'] b { text-decoration: line-through; }
+#twoWayKey canvas { width: 22px; height: 29px; flex: none; }
+#twoWayKey button > span { flex: 1; min-width: 0; }
+#twoWayKey b { font-weight: 600; }
+#twoWayKey em { float: right; margin-left: 8px; font-style: normal; font-weight: 600; }
+#twoWayKey small { display: block; }
+#twoWayKey small, #twoWayKey p { margin: 0; color: var(--muted); font-size: 11px; }
+#twoWayKey p { margin-top: 4px; }
 #twoWayNote { color: var(--muted); font-size: 11px; }
 #twoWayNote:empty { display: none; }
 #mapView .reception-layer-toolbar > #d2Open { grid-column: 1 / -1; width: 100%; max-width: 100%; }
