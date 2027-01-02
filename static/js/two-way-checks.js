@@ -3,20 +3,26 @@
 // Rings, not discs, so the reception dots underneath stay readable.
 (()=>{
  const KINDS={
-  two_way:['#00E599','Two-way'],
-  heard_only:['#38BDF8','Heard only'],
-  no_answer:['#7C3AED','Asked, no answer'],
-  likely_dead:['#EF4444','Likely dead spot'],
+  two_way:['#00E599','Two-way','A repeater replied.'],
+  heard_only:['#38BDF8','Heard only','No reply, but packets have been heard here.'],
+  no_answer:['#7C3AED','Asked, no answer','No reply and no packets heard, but only asked once or twice here.'],
+  // The number of tries is DEAD_AFTER_UNANSWERED in active_probes.py
+  likely_dead:['#EF4444','Likely dead spot','No reply in 3 or more tries here, and no packets heard.'],
  };
  const layer=L.featureGroup(),box=$('twoWayLayer'),key=$('twoWayKey'),note=$('twoWayNote');
  let run=0;
- for(const [tint,label] of Object.values(KINDS)){
-  const item=document.createElement('span'),ring=document.createElement('i');
-  ring.style.borderColor=tint;item.append(ring,label);key.appendChild(item);
+ for(const [tint,label,meaning] of Object.values(KINDS)){
+  const item=document.createElement('span'),ring=document.createElement('i'),text=document.createElement('span');
+  const name=document.createElement('b'),why=document.createElement('small');
+  ring.style.borderColor=tint;name.textContent=label;why.textContent=meaning;
+  text.append(name,why);item.append(ring,text);key.appendChild(item);
  }
+ const about=document.createElement('p');
+ about.textContent='Each ring is a spot about 100 m wide. A car passing through usually asks there only once, so a dead stretch of road can stay purple.';
+ key.appendChild(about);
  function popup(square){
   const heardBy=square.repeaters.map(r=>'<br>'+escapeHTML(r.name)+' heard the driver at '+Number(r.uplink_snr).toFixed(1)+' dB');
-  return '<strong>'+KINDS[square.status][1]+'</strong><br>Asked '+Number(square.asked)+
+  return '<strong>'+KINDS[square.status][1]+'</strong><br>'+KINDS[square.status][2]+'<br>Asked '+Number(square.asked)+
    (square.asked===1?' time':' times')+', answered '+Number(square.answered)+heardBy.join('')+
    (square.answered?'':'<br>No answer is not proof: repeaters can be hidden, busy or on old firmware.');
  }

@@ -150,6 +150,13 @@ def test_the_new_module_is_in_the_docker_image():
     assert 'COPY active_probes.py .' in dockerfile
 
 
+def test_the_key_gives_the_number_of_tries_the_server_uses():
+    from pathlib import Path
+    from active_probes import DEAD_AFTER_UNANSWERED
+    script = (Path(__file__).parents[1] / 'static/js/two-way-checks.js').read_text()
+    assert f'No reply in {DEAD_AFTER_UNANSWERED} or more tries here' in script
+
+
 def test_the_map_has_a_two_way_layer_that_is_off_by_default(server):
     page = server.app.test_client().get('/').get_data(as_text=True)
     assert '<input type="checkbox" id="twoWayLayer">' in page
