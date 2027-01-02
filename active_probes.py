@@ -83,15 +83,20 @@ def _cell(lat, lon):
     return floor(lat / CELL_LAT), floor(lon / CELL_LON)
 
 
-def probe_squares(db, directory):
-    """Totals for each 100 m square, without times or drives."""
+def probe_squares(db, directory, where='1', params=()):
+    """Totals for each 100 m square, without times or drives.
+
+    where: which drives and dates to count. It only ever holds fixed text, with
+    the values in params, and applies to both checks and packets.
+    """
     names = {row['public_key'][:16]: row for row in directory}
     replies = {}
     for sid, tag, prefix, snr in db.execute(
             'SELECT session_id,tag,key_prefix,uplink_snr FROM probe_replies'):
         replies.setdefault((sid, tag), []).append((prefix, snr))
     squares = {}
-    for sid, tag, lat, lon in db.execute('SELECT session_id,tag,lat,lon FROM probes'):
+    for sid, tag, lat, lon in db.execute(
+            'SELECT session_id,tag,lat,lon FROM probes WHERE ' + where, params):
         square = squares.setdefault(_cell(lat, lon), {'asked': 0, 'answered': 0, 'uplinks': {}})
         answers = replies.get((sid, tag), ())
         square['asked'] += 1
@@ -102,7 +107,7 @@ def probe_squares(db, directory):
         return []
     heard = {_cell(lat, lon) for lat, lon in db.execute(
         "SELECT lat,lon FROM observations WHERE kind='packet' "
-        'AND lat IS NOT NULL AND lon IS NOT NULL AND rssi IS NOT NULL')}
+        'AND lat IS NOT NULL AND lon IS NOT NULL AND rssi IS NOT NULL AND ' + where, params)}
     result = []
     for cell, square in squares.items():
         if square['answered']:

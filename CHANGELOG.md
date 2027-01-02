@@ -3,7 +3,9 @@
 ## Unreleased
 
 - Coverage Map can show two-way checks from active wardriving: where repeaters could hear the driver, where the driver only heard them, where nobody answered, and likely dead spots after three unanswered tries.
-- The key for two-way checks says what each colour means, and why a dead stretch of road can stay purple.
+- The key for two-way checks says what each colour means, and why a dead stretch of road can stay purple. Tapping a colour hides or shows it.
+- Two-way checks follow the chosen drive and period, like the reception dots. They used to show every drive.
+- Two-way checks are pins with a symbol each, instead of rings that differed only in colour.
 - A repeater's reply to an active check names it exactly, so those receptions no longer need matching by distance.
 
 - Repeater Planner lists the stretches of road most worth driving again: weak places among good ones, and places a newer repeater probably covers. Selecting one outlines its squares on the map.

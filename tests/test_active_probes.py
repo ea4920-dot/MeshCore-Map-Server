@@ -76,8 +76,8 @@ def upload(server, sid='drive', packets=(), **extra):
         json={'session_id': sid, 'packets': list(packets), 'track': [], **extra})
 
 
-def squares(server):
-    response = server.app.test_client().get('/api/probes')
+def squares(server, query=''):
+    response = server.app.test_client().get('/api/probes' + query)
     assert response.status_code == 200
     return response.get_json()['squares']
 
@@ -101,6 +101,31 @@ def test_hearing_anything_there_rules_out_a_dead_spot(server):
     heard = {'timestamp': NOW, **HERE, 'rssi': -110, 'snr': -4, 'payload_hex': '1101a1ffff'}
     upload(server, packets=[heard], probes=[probe(n) for n in range(1, 5)])
     assert squares(server)[0]['status'] == 'heard_only'
+
+
+def test_choosing_a_drive_counts_only_that_drive(server):
+    heard = {'timestamp': NOW, **HERE, 'rssi': -110, 'snr': -4, 'payload_hex': '1101a1ffff'}
+    upload(server, 'answered', probes=[probe(1, answered=True)])
+    upload(server, 'heard', packets=[heard], probes=[probe(2)])
+    upload(server, 'silent', probes=[probe(3)])
+    assert squares(server)[0]['asked'] == 3
+    found = {sid: squares(server, '?session=' + sid) for sid in ('answered', 'heard', 'silent', 'none')}
+    assert [found[sid][0]['status'] for sid in ('answered', 'heard', 'silent')] == [
+        'two_way', 'heard_only', 'no_answer']
+    assert all(found[sid][0]['asked'] == 1 for sid in ('answered', 'heard', 'silent'))
+    assert found['silent'][0]['repeaters'] == []
+    assert found['none'] == []
+
+
+def test_choosing_a_period_leaves_out_older_checks(server):
+    old = {**probe(1), 'timestamp': '2020-01-01T00:00:00.000Z'}
+    upload(server, probes=[old, probe(2)])
+    assert squares(server, '?period=all')[0]['asked'] == 2
+    assert squares(server, '?period=7')[0]['asked'] == 1
+
+
+def test_a_bad_filter_is_refused(server):
+    assert server.app.test_client().get('/api/probes?period=1').status_code == 400
 
 
 def test_places_100_m_apart_are_separate_squares(server):
